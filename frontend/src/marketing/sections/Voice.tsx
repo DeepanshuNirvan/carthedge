@@ -33,7 +33,7 @@ export function Voice() {
   const reply = `${voice.replies[tone][address]}${emoji ? ` ${voice.emoji[tone]}` : ''}`;
 
   return (
-    <section id="voice" className="relative mx-auto w-full max-w-6xl px-5 py-16 sm:px-8 sm:py-20">
+    <section id="voice" className="relative mx-auto w-full max-w-6xl px-5 py-12 sm:px-8 sm:py-20">
       <SectionHead title={voice.title} sub={voice.sub} />
 
       <Reveal>

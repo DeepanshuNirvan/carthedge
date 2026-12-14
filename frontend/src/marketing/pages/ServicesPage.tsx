@@ -18,7 +18,7 @@ import { FinalCta } from '../sections/FinalCta';
 const ease = [0.16, 1, 0.3, 1] as const;
 /** Signup opens already set to services, so the first screen a visitor sees matches this page. */
 const signup = '/app/register?sells=services';
-const section = 'relative mx-auto w-full max-w-6xl px-5 py-16 sm:px-8 sm:py-20';
+const section = 'relative mx-auto w-full max-w-6xl px-5 py-12 sm:px-8 sm:py-20';
 
 // title, description and the FAQ schema match what the server injects for
 // crawlers (internal/web servicesMeta); the questions are the ones rendered below

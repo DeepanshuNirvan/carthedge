@@ -17,7 +17,7 @@ export default function LegalPage({ doc }: { doc: LegalDocId }) {
       <Seo title={seoTitle} description={description} path={path} />
       <MarketingBackground />
       <MarketingNav />
-      <main className="mx-auto w-full max-w-5xl px-5 pb-20 pt-[calc(7.5rem+env(safe-area-inset-top))] sm:px-8 sm:pb-24">
+      <main className="mx-auto w-full max-w-5xl px-5 pb-12 pt-[calc(7.5rem+env(safe-area-inset-top))] sm:px-8 sm:pb-24">
         <header className="max-w-[68ch]">
           <h1 className="text-d2 font-semibold text-hi">{title}</h1>
           <p className="mt-4 text-lg leading-relaxed text-mid">{intro}</p>

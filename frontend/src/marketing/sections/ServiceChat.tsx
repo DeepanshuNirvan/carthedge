@@ -116,7 +116,7 @@ export function ServiceChat() {
 /** The home page's word on services: the same demo, and the way to the full page. */
 export function ServicesTeaser() {
   return (
-    <section id="services" className="relative mx-auto w-full max-w-6xl px-5 py-16 sm:px-8 sm:py-20">
+    <section id="services" className="relative mx-auto w-full max-w-6xl px-5 py-12 sm:px-8 sm:py-20">
       <SectionHead title={services.home.title} sub={services.home.sub} />
       <Reveal>
         <ServiceChat />

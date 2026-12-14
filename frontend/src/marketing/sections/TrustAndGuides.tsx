@@ -34,7 +34,7 @@ export function Steps({ items }: { items: { title: string; copy: string }[] }) {
 export function Guides() {
   const faqs = useSite().data?.faqs ?? guides.faqs;
   return (
-    <section id="guides" className="relative mx-auto w-full max-w-6xl px-5 py-16 sm:px-8 sm:py-20">
+    <section id="guides" className="relative mx-auto w-full max-w-6xl px-5 py-12 sm:px-8 sm:py-20">
       <SectionHead title={guides.title} />
       <Steps items={guides.steps} />
 

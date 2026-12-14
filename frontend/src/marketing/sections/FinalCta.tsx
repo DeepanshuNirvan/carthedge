@@ -21,7 +21,7 @@ export function FinalCta({ title = finalCta.title, sub = finalCta.sub, cta = fin
   const imgY = useTransform(scrollYProgress, [0, 1], ['-8%', '8%']);
 
   return (
-    <section ref={ref} className="relative px-3 py-16 sm:px-5 sm:py-24">
+    <section ref={ref} className="relative px-3 py-12 sm:px-5 sm:py-24">
       <div className="relative mx-auto max-w-6xl overflow-hidden rounded-2xl bg-ink-950 shadow-float" data-theme="dark">
         <motion.img
           src="/demo/auth-seller.webp"

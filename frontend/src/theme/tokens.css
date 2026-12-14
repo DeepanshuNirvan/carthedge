@@ -95,18 +95,21 @@
   --line-a: 0.08;
   --line-strong-a: 0.15;
 
-  /* smoked obsidian glass: dark tint, cool rim, deep shadow underneath */
-  --glass-bg: 20 25 30;
-  --glass-a: 0.56;
-  --glass-thick-a: 0.78;
-  --glass-clear-a: 0.4;
+  /* liquid glass at night: a clear pane a shade lighter than the lane, lifted
+     by the light it bends (brightness, saturation, a glow inside its edge) */
+  --glass-bg: 38 46 54;
+  --glass-a: 0.36;
+  --glass-thick-a: 0.62;
+  --glass-clear-a: 0.22;
   --lamp-a: 1;
   --glass-hi: 255 255 255;
-  --glass-hi-a: 0.13;
-  --glass-rim-a: 0.1;
+  --glass-hi-a: 0.15;
+  --glass-rim-a: 0.12;
   --glass-lo: 0 0 0;
   --glass-lo-a: 0.45;
-  --glass-sat: 1.6;
+  --glass-sat: 1.9;
+  --glass-bright: 1.08;
+  --glass-lens-a: 0.08;
 
   --field: 255 255 255;
   --field-a: 0.05;
@@ -154,18 +157,20 @@
   --line-a: 0.09;
   --line-strong-a: 0.15;
 
-  /* frosted white glass: bright fill, white top light, a fine cool edge */
+  /* liquid glass by day: a clear white pane, bright rims, colour lifted through it */
   --glass-bg: 255 255 255;
-  --glass-a: 0.62;
-  --glass-thick-a: 0.8;
-  --glass-clear-a: 0.46;
+  --glass-a: 0.5;
+  --glass-thick-a: 0.7;
+  --glass-clear-a: 0.34;
   --lamp-a: 0.65;
   --glass-hi: 255 255 255;
   --glass-hi-a: 0.95;
-  --glass-rim-a: 0.08;
+  --glass-rim-a: 0.1;
   --glass-lo: 30 52 60;
   --glass-lo-a: 0.09;
-  --glass-sat: 1.8;
+  --glass-sat: 2;
+  --glass-bright: 1.04;
+  --glass-lens-a: 0.55;
 
   --field: 12 18 20;
   --field-a: 0.045;

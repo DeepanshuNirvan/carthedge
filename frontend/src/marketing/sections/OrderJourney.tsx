@@ -83,7 +83,7 @@ export function OrderJourney() {
 
   if (flat) {
     return (
-      <section id="journey" ref={root} className="relative mx-auto w-full max-w-6xl px-5 py-16 sm:px-8 sm:py-20">
+      <section id="journey" ref={root} className="relative mx-auto w-full max-w-6xl px-5 py-12 sm:px-8 sm:py-20">
         <SectionHead title={journey.title} sub={journey.sub} />
         <OrderCard status="delivered" className="mb-10 max-w-sm" />
         <JourneyList />

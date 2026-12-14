@@ -73,7 +73,7 @@ export function RtoCalculator() {
   const maxBar = Math.max(lossNow, 1);
 
   return (
-    <section id="calculator" className="relative mx-auto w-full max-w-4xl px-5 py-16 sm:px-8 sm:py-20">
+    <section id="calculator" className="relative mx-auto w-full max-w-4xl px-5 py-12 sm:px-8 sm:py-20">
       <Reveal className="mb-8">
         <h2 className="text-d3 font-semibold text-hi">{calculator.title}</h2>
         <p className="mt-3 max-w-[52ch] text-base leading-relaxed text-mid">{calculator.sub}</p>

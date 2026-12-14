@@ -14,56 +14,62 @@
   box-shadow: inset 0 0 0 1px rgb(var(--line) / var(--line-strong-a));
 }
 
-/* ---------- glass: regular material ----------
-   Three edges make it read as a pane with thickness: a cool rim all round, a
-   bright specular line on top where the light hits, and a darker line
-   underneath. Fill is tinted, never fully clear, so text over it stays AA. */
+/* ---------- liquid glass ----------
+   Apple's Liquid Glass, in CSS cheap enough for the Instagram browser: a clear
+   pane that lifts what is behind it (blur, saturation, a touch of brightness),
+   a specular bloom where the light lands top-left, a lens glow just inside the
+   edge where the glass bends light, and a rim that is bright on top and
+   catches light again at the bottom. Fill stays tinted so text keeps AA. */
+.glass,
+.glass-nav {
+  --lens: inset 0 0 0 1px rgb(var(--line) / var(--glass-rim-a)),
+    inset 0 1px 0 0 rgb(var(--glass-hi) / calc(var(--glass-hi-a) * 2.2)),
+    inset 0 -1px 0 0 rgb(var(--glass-hi) / calc(var(--glass-hi-a) * 0.55)),
+    inset 0 0 18px 0 rgb(var(--glass-hi) / var(--glass-lens-a));
+}
 .glass {
   position: relative;
   background:
-    linear-gradient(180deg, rgb(var(--glass-hi) / calc(var(--glass-hi-a) * 0.35)), transparent 42%),
+    radial-gradient(130% 90% at 12% -12%, rgb(var(--glass-hi) / calc(var(--glass-hi-a) * 0.8)), transparent 52%),
+    linear-gradient(180deg, rgb(var(--glass-hi) / calc(var(--glass-hi-a) * 0.3)), transparent 40%),
     rgb(var(--glass-bg) / var(--glass-a));
-  backdrop-filter: blur(var(--blur-md)) saturate(var(--glass-sat));
-  -webkit-backdrop-filter: blur(var(--blur-md)) saturate(var(--glass-sat));
-  box-shadow:
-    inset 0 0 0 1px rgb(var(--line) / var(--glass-rim-a)),
-    inset 0 1px 0 0 rgb(var(--glass-hi) / var(--glass-hi-a)),
-    inset 0 -1px 0 0 rgb(var(--glass-lo) / var(--glass-lo-a)),
-    var(--shadow-raised);
+  backdrop-filter: blur(var(--blur-md)) saturate(var(--glass-sat)) brightness(var(--glass-bright));
+  -webkit-backdrop-filter: blur(var(--blur-md)) saturate(var(--glass-sat)) brightness(var(--glass-bright));
+  box-shadow: var(--lens), var(--shadow-raised);
 }
 
 /* thick material: bars and sheets that sit over moving content */
 .glass-nav {
   background:
-    linear-gradient(180deg, rgb(var(--glass-hi) / calc(var(--glass-hi-a) * 0.3)), transparent 60%),
+    radial-gradient(130% 80% at 12% -14%, rgb(var(--glass-hi) / calc(var(--glass-hi-a) * 0.7)), transparent 50%),
+    linear-gradient(180deg, rgb(var(--glass-hi) / calc(var(--glass-hi-a) * 0.25)), transparent 55%),
     rgb(var(--glass-bg) / var(--glass-thick-a));
-  backdrop-filter: blur(var(--blur-lg)) saturate(var(--glass-sat));
-  -webkit-backdrop-filter: blur(var(--blur-lg)) saturate(var(--glass-sat));
-  box-shadow:
-    inset 0 0 0 1px rgb(var(--line) / var(--glass-rim-a)),
-    inset 0 1px 0 0 rgb(var(--glass-hi) / var(--glass-hi-a)),
-    var(--shadow-soft);
+  backdrop-filter: blur(var(--blur-lg)) saturate(var(--glass-sat)) brightness(var(--glass-bright));
+  -webkit-backdrop-filter: blur(var(--blur-lg)) saturate(var(--glass-sat)) brightness(var(--glass-bright));
+  box-shadow: var(--lens), var(--shadow-soft);
 }
 
 /* a bar pinned to an edge: only the inner edge gets a line */
 .glass-bar {
   background: rgb(var(--glass-bg) / var(--glass-thick-a));
-  backdrop-filter: blur(var(--blur-lg)) saturate(var(--glass-sat));
-  -webkit-backdrop-filter: blur(var(--blur-lg)) saturate(var(--glass-sat));
+  backdrop-filter: blur(var(--blur-lg)) saturate(var(--glass-sat)) brightness(var(--glass-bright));
+  -webkit-backdrop-filter: blur(var(--blur-lg)) saturate(var(--glass-sat)) brightness(var(--glass-bright));
 }
 
-/* the floating desktop header: a thinner pane than the edge bars so the lane
-   lights read through it, with a lit top edge. Below lg it stays an edge bar. */
+/* the floating desktop header: the clearest pane, so the lane lights read
+   through it, with the same lit rim. Below lg it stays an edge bar. */
 @media (min-width: 1024px) {
   .glass-float {
     background:
-      linear-gradient(180deg, rgb(var(--glass-hi) / calc(var(--glass-hi-a) * 0.4)), transparent 70%),
+      radial-gradient(120% 140% at 10% -40%, rgb(var(--glass-hi) / calc(var(--glass-hi-a) * 0.8)), transparent 55%),
       rgb(var(--glass-bg) / var(--glass-clear-a));
-    backdrop-filter: blur(var(--blur-md)) saturate(var(--glass-sat));
-    -webkit-backdrop-filter: blur(var(--blur-md)) saturate(var(--glass-sat));
+    backdrop-filter: blur(var(--blur-md)) saturate(var(--glass-sat)) brightness(var(--glass-bright));
+    -webkit-backdrop-filter: blur(var(--blur-md)) saturate(var(--glass-sat)) brightness(var(--glass-bright));
     box-shadow:
       inset 0 0 0 1px rgb(var(--line) / var(--glass-rim-a)),
-      inset 0 1px 0 0 rgb(var(--glass-hi) / var(--glass-hi-a)),
+      inset 0 1px 0 0 rgb(var(--glass-hi) / calc(var(--glass-hi-a) * 2.2)),
+      inset 0 -1px 0 0 rgb(var(--glass-hi) / calc(var(--glass-hi-a) * 0.55)),
+      inset 0 0 18px 0 rgb(var(--glass-hi) / var(--glass-lens-a)),
       var(--shadow-raised);
   }
 }
@@ -73,7 +79,8 @@
   }
 }
 
-/* specular ring: a lit edge that is brighter top-left, fading round the pane */
+/* specular rim: light catches the top-left edge hardest and the bottom-right
+   again, the way a curved pane of glass shows two highlights */
 .sheen::before {
   content: '';
   position: absolute;
@@ -81,11 +88,12 @@
   border-radius: inherit;
   padding: 1px;
   background: linear-gradient(
-    150deg,
-    rgb(var(--glass-hi) / calc(var(--glass-hi-a) * 2.4)),
-    rgb(var(--glass-hi) / 0.02) 34%,
-    rgb(var(--glass-hi) / 0.02) 66%,
-    rgb(var(--glass-hi) / calc(var(--glass-hi-a) * 0.9))
+    135deg,
+    rgb(var(--glass-hi) / calc(var(--glass-hi-a) * 3)),
+    rgb(var(--glass-hi) / calc(var(--glass-hi-a) * 0.4)) 28%,
+    rgb(var(--glass-hi) / 0.02) 50%,
+    rgb(var(--glass-hi) / calc(var(--glass-hi-a) * 0.4)) 72%,
+    rgb(var(--glass-hi) / calc(var(--glass-hi-a) * 1.6))
   );
   -webkit-mask:
     linear-gradient(#000 0 0) content-box,

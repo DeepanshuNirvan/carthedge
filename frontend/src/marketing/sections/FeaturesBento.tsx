@@ -67,7 +67,7 @@ export function FeaturesBento() {
   };
 
   return (
-    <section id="features" className="relative mx-auto w-full max-w-6xl px-5 py-16 sm:px-8 sm:py-20">
+    <section id="features" className="relative mx-auto w-full max-w-6xl px-5 py-12 sm:px-8 sm:py-20">
       <SectionHead title={features.title} sub={features.sub} />
 
       <Reveal>
