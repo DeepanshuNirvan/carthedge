@@ -5,7 +5,7 @@ import { formatPaise } from '@/lib/money';
 import { Reveal } from '../Section';
 
 const CARTHEDGE_RTO = 8; // refusal rate assumed after COD confirmation
-const GROWTH_PLAN_PAISE = 99900;
+const GROWTH_PLAN_PAISE = 129900;
 
 function Slider({
   label,

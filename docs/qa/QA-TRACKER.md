@@ -143,6 +143,9 @@ BUG-001, BUG-002 and BUG-007 re-checked read-only on the live DB: all three stil
 | BUG-082 | P2 | Billing | Autopay overage marked "billed" before Razorpay accepted the add-on, so a failed call dropped that month's overage | FIXED — un-marked on failure, retried next tick |
 | BUG-083 | P3 | Orders | A COD confirmation link could stamp "buyer confirmed" on a cancelled order | FIXED — only open orders confirm |
 | BUG-084 | P2 | DM assistant | The grounding check stopped invented prices and links but not invented times ("2-3 din me aa jayega") | FIXED — any days/hours figure in a reply must already be in the shop's delivery or return policy facts, else the draft is rewritten (unit test) |
+| BUG-085 | P1 | Billing | A negotiated price on a standard plan showed on Billing but checkout charged the list price | FIXED — renewing the plan the price was set on charges it |
+| BUG-086 | P1 | Billing | Admin "Extend days" (a free month) wiped the seller's negotiated price when the price box was left empty, and turned a trial into "active" | FIXED — same plan keeps its price and its trial status |
+| BUG-087 | P1 | Plans | AI auto-reply cost was uncapped per plan (and locked to Pro only) | FIXED — migration 0020: plans v2 (₹499 / ₹1,299 / ₹2,999, ₹2 overage) with 300 / 2,000 / 6,000 AI replies a month; past it the assistant only drafts and the seller is told once; QA plans retired |
 
 ## Product gaps noticed (not built — need an owner call)
 

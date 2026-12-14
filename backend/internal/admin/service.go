@@ -305,12 +305,15 @@ func (s *Service) AssignPlan(ctx context.Context, bizID, planCode string, custom
 	}
 	var current string
 	s.pool.QueryRow(ctx, `select p.code from subscriptions s join plans p on p.id = s.plan_id where s.business_id=$1`, bizID).Scan(&current)
-	// a different plan is a new quota period; extending the same one is not
+	// a different plan is a new quota period; extending the same one is not.
+	// Extending the same plan (a free month) keeps its negotiated price unless
+	// a new one is given, and keeps a trial a trial.
 	ct, err := s.pool.Exec(ctx, `update subscriptions set
 		plan_id = (select id from plans where code=$2 and active),
 		starts_at = case when plan_id = (select id from plans where code=$2) then starts_at else now() end,
-		custom_price = $3,
-		status = 'active',
+		custom_price = case when $3::int is not null then $3::int
+			when plan_id = (select id from plans where code=$2) then custom_price end,
+		status = case when status = 'trial' and plan_id = (select id from plans where code=$2) then 'trial' else 'active' end,
 		ends_at = greatest(ends_at, now()) + make_interval(days => $4),
 		updated_at = now()
 		where business_id = $1`, bizID, planCode, customPrice, extendDays)
@@ -344,13 +347,16 @@ type PlanInput struct {
 	Capabilities []string `json:"capabilities"` // enforced entitlements
 	IsCustom     bool     `json:"isCustom"`
 	Active       *bool    `json:"active"`
+	// AIReplies is the monthly AI allowance (0 = no cap); omitted on an
+	// update keeps the stored one, so an older client never lifts the cap
+	AIReplies *int `json:"aiReplies"`
 }
 
 func (in *PlanInput) validate() error {
 	if in.Code == "" || in.Name == "" {
 		return errors.New("code and name are required")
 	}
-	if in.PriceMonthly < 0 || in.OrderQuota < 0 || in.PerOrderFee < 0 {
+	if in.PriceMonthly < 0 || in.OrderQuota < 0 || in.PerOrderFee < 0 || (in.AIReplies != nil && *in.AIReplies < 0) {
 		return errors.New("amounts cannot be negative")
 	}
 	for _, c := range in.Capabilities {
@@ -363,7 +369,7 @@ func (in *PlanInput) validate() error {
 
 func (s *Service) Plans(ctx context.Context) ([]httpx.M, error) {
 	rows, err := s.pool.Query(ctx, `select p.id, p.code, p.name, p.price_monthly, p.order_quota, p.per_order_fee,
-		p.features, p.capabilities, p.is_custom, p.active,
+		p.features, p.capabilities, p.is_custom, p.active, p.ai_replies,
 		(select count(*) from subscriptions s where s.plan_id = p.id and s.ends_at > now())
 		from plans p order by p.is_custom, p.price_monthly`)
 	if err != nil {
@@ -373,10 +379,10 @@ func (s *Service) Plans(ctx context.Context) ([]httpx.M, error) {
 	var out []httpx.M
 	for rows.Next() {
 		var id, code, name string
-		var price, quota, fee, subs int
+		var price, quota, fee, aiReplies, subs int
 		var features, capabilities []byte
 		var isCustom, active bool
-		if err := rows.Scan(&id, &code, &name, &price, &quota, &fee, &features, &capabilities, &isCustom, &active, &subs); err != nil {
+		if err := rows.Scan(&id, &code, &name, &price, &quota, &fee, &features, &capabilities, &isCustom, &active, &aiReplies, &subs); err != nil {
 			return nil, err
 		}
 		var feats, caps []string
@@ -384,7 +390,7 @@ func (s *Service) Plans(ctx context.Context) ([]httpx.M, error) {
 		json.Unmarshal(capabilities, &caps)
 		out = append(out, httpx.M{"id": id, "code": code, "name": name, "priceMonthly": price,
 			"orderQuota": quota, "perOrderFee": fee, "features": feats, "capabilities": caps,
-			"isCustom": isCustom, "active": active, "activeSubscriptions": subs})
+			"isCustom": isCustom, "active": active, "aiReplies": aiReplies, "activeSubscriptions": subs})
 	}
 	return out, rows.Err()
 }
@@ -395,9 +401,13 @@ func (s *Service) CreatePlan(ctx context.Context, in PlanInput) error {
 	}
 	features, _ := json.Marshal(orEmpty(in.Features))
 	caps, _ := json.Marshal(orEmpty(in.Capabilities))
-	_, err := s.pool.Exec(ctx, `insert into plans (code, name, price_monthly, order_quota, per_order_fee, features, capabilities, is_custom)
-		values ($1,$2,$3,$4,$5,$6::jsonb,$7::jsonb,$8)`, in.Code, in.Name, in.PriceMonthly, in.OrderQuota,
-		in.PerOrderFee, string(features), string(caps), in.IsCustom)
+	aiReplies := 0
+	if in.AIReplies != nil {
+		aiReplies = *in.AIReplies
+	}
+	_, err := s.pool.Exec(ctx, `insert into plans (code, name, price_monthly, order_quota, per_order_fee, features, capabilities, is_custom, ai_replies)
+		values ($1,$2,$3,$4,$5,$6::jsonb,$7::jsonb,$8,$9)`, in.Code, in.Name, in.PriceMonthly, in.OrderQuota,
+		in.PerOrderFee, string(features), string(caps), in.IsCustom, aiReplies)
 	if err != nil {
 		return errors.New("plan code already exists")
 	}
@@ -412,8 +422,9 @@ func (s *Service) UpdatePlan(ctx context.Context, id string, in PlanInput) error
 	caps, _ := json.Marshal(orEmpty(in.Capabilities))
 	active := in.Active == nil || *in.Active
 	ct, err := s.pool.Exec(ctx, `update plans set code=$2, name=$3, price_monthly=$4, order_quota=$5,
-		per_order_fee=$6, features=$7::jsonb, capabilities=$8::jsonb, is_custom=$9, active=$10 where id=$1`,
-		id, in.Code, in.Name, in.PriceMonthly, in.OrderQuota, in.PerOrderFee, string(features), string(caps), in.IsCustom, active)
+		per_order_fee=$6, features=$7::jsonb, capabilities=$8::jsonb, is_custom=$9, active=$10,
+		ai_replies=coalesce($11, ai_replies) where id=$1`,
+		id, in.Code, in.Name, in.PriceMonthly, in.OrderQuota, in.PerOrderFee, string(features), string(caps), in.IsCustom, active, in.AIReplies)
 	if err != nil {
 		return errors.New("plan code already exists")
 	}

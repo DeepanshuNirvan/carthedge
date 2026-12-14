@@ -13,9 +13,9 @@ import { Reveal, SectionHead } from '../Section';
 
 // live prices from GET /api/v1/plans; static fallback keeps the page whole offline
 const fallbackPlans = [
-  { code: 'starter', name: 'Starter', priceMonthly: 49900, orderQuota: 100, perOrderFee: 300, features: ['Storefront and share links', 'Order board', 'COD confirmation', 'Phone OTP checkout'], isCustom: false, id: 'starter' },
-  { code: 'growth', name: 'Growth', priceMonthly: 99900, orderQuota: 500, perOrderFee: 250, features: ['Everything in Starter', 'AI order capture from DMs', 'Broadcasts', 'Offers and reseller pricing', 'Invoices and reports'], isCustom: false, id: 'growth' },
-  { code: 'pro', name: 'Pro', priceMonthly: 199900, orderQuota: 2000, perOrderFee: 200, features: ['Everything in Growth', 'AI sales assistant with auto-reply', 'Courier handoff', 'Back-in-stock waitlists', 'Priority support'], isCustom: false, id: 'pro' },
+  { code: 'starter', name: 'Starter', priceMonthly: 49900, orderQuota: 150, perOrderFee: 200, features: ['AI replies to 300 DMs a month', 'Storefront, share links and order board', 'COD confirmation and WhatsApp updates', 'GST invoices, returns and customer ledger'], isCustom: false, id: 'starter' },
+  { code: 'growth', name: 'Growth', priceMonthly: 129900, orderQuota: 600, perOrderFee: 200, features: ['Everything in Starter', 'AI replies to 2,000 DMs a month', 'Coupon codes with limits', 'Broadcast drops to buyers who opted in', 'Abandoned cart reminders and back-in-stock lists'], isCustom: false, id: 'growth' },
+  { code: 'pro', name: 'Pro', priceMonthly: 299900, orderQuota: 2500, perOrderFee: 200, features: ['Everything in Growth', 'AI replies to 6,000 DMs a month', 'Courier handoff through Shiprocket', 'Priority support'], isCustom: false, id: 'pro' },
 ];
 
 // Every public plan is shown (an admin-created fourth tier must not vanish);

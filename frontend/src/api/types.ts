@@ -153,6 +153,8 @@ export type Plan = {
   isCustom: boolean;
   active?: boolean;
   activeSubscriptions?: number;
+  /** monthly AI allowance; 0 = no cap */
+  aiReplies?: number;
 };
 export type Subscription = {
   planCode: string;
@@ -165,6 +167,9 @@ export type Subscription = {
   endsAt: string;
   capabilities: Capability[];
   ordersUsed: number;
+  /** monthly AI allowance (0 = no cap) and what this month used */
+  aiReplies?: number;
+  aiRepliesUsed?: number;
   /** Razorpay mandate: '' never set up | pending | active | halted | cancelled */
   autopay: '' | 'pending' | 'active' | 'halted' | 'cancelled';
   autopayPlan?: string;

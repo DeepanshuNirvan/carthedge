@@ -61,7 +61,7 @@ func (s *Service) handle(ctx context.Context, c dueConv) {
 	open := profile.Hours.OpenAt(time.Now())
 	// "only while I am closed": the seller answers during business hours
 	sellerHours := profile.ReplyWhen == "closed" && open
-	if !autoReply || paused || sellerHours || !s.can(ctx, c.biz, "aiReply") {
+	if !autoReply || paused || sellerHours || !s.can(ctx, c.biz, "aiReply") || !s.aiLeft(ctx, c.biz) {
 		if !open && !paused && profile.Away != "" {
 			s.sendAway(ctx, c, profile.Away)
 		}
@@ -498,7 +498,7 @@ func (s *Service) nudgeQuiet(ctx context.Context) {
 	}
 	rows.Close()
 	for _, d := range list {
-		if !s.can(ctx, d.c.biz, "aiReply") || s.sellerAnswering(ctx, d.c.biz) {
+		if !s.can(ctx, d.c.biz, "aiReply") || s.sellerAnswering(ctx, d.c.biz) || !s.aiLeft(ctx, d.c.biz) {
 			continue
 		}
 		s.converse(ctx, d.c, d.autoOrder, true)
@@ -515,6 +515,23 @@ func (s *Service) sellerAnswering(ctx context.Context, bizID string) bool {
 	var p shop.AIProfile
 	json.Unmarshal(raw, &p)
 	return p.ReplyWhen == "closed" && p.Hours.OpenAt(time.Now())
+}
+
+// aiLeft reports whether the plan's AI replies for the month are left. When
+// they run out the assistant stops answering on its own (chats still become
+// order drafts) and the seller is told once.
+func (s *Service) aiLeft(ctx context.Context, bizID string) bool {
+	if s.allowance == nil {
+		return true
+	}
+	within, ranOut := s.allowance(ctx, bizID)
+	if ranOut {
+		s.alerts.Seller(bizID, alert.Alert{Kind: "aiAllowance",
+			Title: "Your AI replies for this month are used up",
+			Body:  "The assistant has stopped replying on its own until next month; buyer chats still turn into order drafts on the AI desk. Upgrade your plan to keep it answering.",
+			Path:  "/app/billing"})
+	}
+	return within
 }
 
 // askOwner tells the seller the assistant promised a buyer the shop would

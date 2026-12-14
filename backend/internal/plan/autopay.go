@@ -32,19 +32,18 @@ func (s *Service) renewalPrice(ctx context.Context, bizID, planCode string) (pri
 	if err != nil {
 		return 0, "", s.tryAgain("plan lookup", err)
 	}
-	// a custom plan is renewable only by the business it was assigned to, at
-	// the negotiated price on its subscription
-	if isCustom {
-		var customPrice *int
-		var current string
-		err := s.pool.QueryRow(ctx, `select custom_price, plan_id::text from subscriptions where business_id = $1`,
-			bizID).Scan(&customPrice, &current)
-		if err != nil || current != planID {
-			return 0, "", errors.New("custom plans are set up by CartHedge — request one from this page")
-		}
-		if customPrice != nil {
-			price = *customPrice
-		}
+	// a negotiated price belongs to the plan it was set on: renewing that plan
+	// charges it (what Billing shows). A custom plan is renewable only by the
+	// business it was assigned to.
+	var customPrice *int
+	var current string
+	s.pool.QueryRow(ctx, `select custom_price, plan_id::text from subscriptions where business_id = $1`,
+		bizID).Scan(&customPrice, &current)
+	if isCustom && current != planID {
+		return 0, "", errors.New("custom plans are set up by CartHedge — request one from this page")
+	}
+	if current == planID && customPrice != nil {
+		price = *customPrice
 	}
 	return price, name, nil
 }

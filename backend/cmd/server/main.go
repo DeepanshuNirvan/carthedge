@@ -116,6 +116,7 @@ func main() {
 	metaClient.YCloudKey = cfg.YCloudAPIKey
 	enquirySvc := enquiry.NewService(pool)
 	messagingSvc := messaging.NewService(pool, metaClient, aiSvc, bus, cipher, alerts, enquirySvc, planSvc.HasFeature, log)
+	messagingSvc.SetAllowance(planSvc.AIAllowance)
 	messagingSvc.Start(ctx)
 	// a quoted price reaches the buyer on the chat their enquiry came from
 	enquirySvc.SetMessenger(messagingSvc.SendToConversation)

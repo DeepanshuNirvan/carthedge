@@ -54,6 +54,9 @@ type Service struct {
 	// can answers plan entitlements (plan.Service.HasFeature): drafts need
 	// "ai", automatic replies need "aiReply"
 	can func(ctx context.Context, bizID, feature string) bool
+	// allowance reports whether the plan's monthly AI replies are left, and
+	// whether they just ran out (plan.Service.AIAllowance); nil = no cap
+	allowance func(ctx context.Context, bizID string) (within, ranOut bool)
 	// busy holds the chats a turn is running on right now — one at a time
 	// per chat. ponytail: in-process, fine for one instance; a Redis lock if
 	// the service ever runs as several replicas.
@@ -63,6 +66,11 @@ type Service struct {
 func NewService(pool *pgxpool.Pool, client *Client, aiSvc *ai.Service, bus *events.Bus, cipher *secure.Cipher,
 	alerts *alert.Service, enquiries *enquiry.Service, can func(ctx context.Context, bizID, feature string) bool, log *slog.Logger) *Service {
 	return &Service{pool: pool, client: client, ai: aiSvc, bus: bus, cipher: cipher, alerts: alerts, enquiries: enquiries, can: can, log: log}
+}
+
+// SetAllowance caps automatic replies at the plan's monthly AI allowance.
+func (s *Service) SetAllowance(fn func(ctx context.Context, bizID string) (within, ranOut bool)) {
+	s.allowance = fn
 }
 
 // Start runs the debounce loop: quiet conversations with new messages get one

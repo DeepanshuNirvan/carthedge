@@ -235,6 +235,14 @@ export default function BillingPage() {
                   max={sub.orderQuota}
                   tone={sub.ordersUsed > sub.orderQuota ? 'gold' : 'jade'}
                 />
+                {!!sub.aiReplies && (
+                  <div className="mt-4 flex items-baseline justify-between text-sm">
+                    <span className="text-mid">AI replies this month</span>
+                    <span className={sub.aiRepliesUsed! >= sub.aiReplies ? 'font-semibold tnum text-gold-ink' : 'font-semibold tnum text-hi'}>
+                      {Math.min(sub.aiRepliesUsed ?? 0, sub.aiReplies)} <span className="font-normal text-low">of {sub.aiReplies}</span>
+                    </span>
+                  </div>
+                )}
                 {/* the per-order fee is charged at renewal, so it has to be visible before the seller is asked to pay it */}
                 {!!info?.overageOrders && (
                   <p className="mt-3 text-xs text-gold-ink">

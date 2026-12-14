@@ -44,6 +44,7 @@ type Plan struct {
 	Features     []string `json:"features"`
 	Capabilities []string `json:"capabilities"`
 	IsCustom     bool     `json:"isCustom"`
+	AIReplies    int      `json:"aiReplies"` // a month; 0 = no cap
 }
 
 type Subscription struct {
@@ -57,6 +58,10 @@ type Subscription struct {
 	EndsAt       string   `json:"endsAt"`
 	Capabilities []string `json:"capabilities"` // what the UI may show unlocked
 	OrdersUsed   int      `json:"ordersUsed"`
+	// AIReplies is the plan's monthly AI allowance (0 = no cap) and
+	// AIRepliesUsed what this IST month has used of it
+	AIReplies     int `json:"aiReplies"`
+	AIRepliesUsed int `json:"aiRepliesUsed"`
 	// Autopay is the Razorpay mandate: "" (never) | pending | active | halted | cancelled
 	Autopay     string `json:"autopay"`
 	AutopayPlan string `json:"autopayPlan,omitempty"`
@@ -64,7 +69,7 @@ type Subscription struct {
 
 func (s *Service) List(ctx context.Context) ([]Plan, error) {
 	rows, err := s.pool.Query(ctx, `select id, code, name, price_monthly, order_quota, per_order_fee,
-		features, capabilities, is_custom
+		features, capabilities, is_custom, ai_replies
 		from plans where active and not is_custom order by price_monthly`)
 	if err != nil {
 		return nil, err
@@ -75,7 +80,7 @@ func (s *Service) List(ctx context.Context) ([]Plan, error) {
 		var p Plan
 		var features, caps []byte
 		if err := rows.Scan(&p.ID, &p.Code, &p.Name, &p.PriceMonthly, &p.OrderQuota, &p.PerOrderFee,
-			&features, &caps, &p.IsCustom); err != nil {
+			&features, &caps, &p.IsCustom, &p.AIReplies); err != nil {
 			return nil, err
 		}
 		json.Unmarshal(features, &p.Features)
@@ -93,10 +98,11 @@ func (s *Service) Current(ctx context.Context, bizID string) (*Subscription, err
 	err := s.pool.QueryRow(ctx, `select p.code, p.name, s.status, p.price_monthly, s.custom_price, p.order_quota, p.per_order_fee, s.starts_at, s.ends_at,
 		p.capabilities, s.autopay, s.autopay_plan,
 		(select count(*) from orders o where o.business_id = s.business_id
-			and o.created_at >= s.starts_at and o.status <> 'cancelled' and o.replacement_of is null)
+			and o.created_at >= s.starts_at and o.status <> 'cancelled' and o.replacement_of is null),
+		p.ai_replies, `+aiUsedSQL+`
 		from subscriptions s join plans p on p.id = s.plan_id where s.business_id = $1`, bizID).Scan(
 		&sub.PlanCode, &sub.PlanName, &sub.Status, &sub.PriceMonthly, &customPrice, &sub.OrderQuota, &sub.PerOrderFee, &startsAt, &endsAt,
-		&caps, &sub.Autopay, &sub.AutopayPlan, &sub.OrdersUsed)
+		&caps, &sub.Autopay, &sub.AutopayPlan, &sub.OrdersUsed, &sub.AIReplies, &sub.AIRepliesUsed)
 	if err != nil {
 		return nil, err
 	}
@@ -113,6 +119,29 @@ func (s *Service) Current(ctx context.Context, bizID string) (*Subscription, err
 	sub.StartsAt = startsAt.Format(time.RFC3339)
 	sub.EndsAt = endsAt.Format(time.RFC3339)
 	return &sub, nil
+}
+
+// aiUsedSQL is the AI replies a business has used this IST month: a reply is
+// one turn of two model calls (understand, write); a draft is one call, so it
+// counts as half. Used in queries over subscriptions s.
+const aiUsedSQL = `(select coalesce(sum(u.calls), 0)::int / 2 from ai_usage u where u.business_id = s.business_id
+	and u.day >= date_trunc('month', now() at time zone 'Asia/Kolkata')::date)`
+
+// AIAllowance reports whether the business may still have the assistant
+// reply on its own this month, and whether this is the first time it found
+// the allowance used up (so the seller is told once, not on every chat).
+func (s *Service) AIAllowance(ctx context.Context, bizID string) (within, ranOut bool) {
+	var limit, used int
+	if err := s.pool.QueryRow(ctx, `select p.ai_replies, `+aiUsedSQL+`
+		from subscriptions s join plans p on p.id = s.plan_id where s.business_id = $1`, bizID).Scan(&limit, &used); err != nil {
+		return true, false // the plan gate already decided access; a lookup blip must not mute the shop
+	}
+	if limit == 0 || used < limit {
+		return true, false
+	}
+	month := time.Now().In(time.FixedZone("IST", 5*3600+1800)).Format("2006-01")
+	first, _ := s.rdb.SetNX(ctx, "aiAllowance:"+bizID+":"+month, 1, 40*24*time.Hour).Result()
+	return false, first
 }
 
 // Checkout creates a platform Razorpay order for one month of the given plan

@@ -21,6 +21,7 @@ type PlanFormState = {
   priceMonthly: string;
   orderQuota: string;
   perOrderFee: string;
+  aiReplies: string;
   features: string;
   capabilities: Capability[];
   isCustom: boolean;
@@ -33,6 +34,7 @@ const empty: PlanFormState = {
   priceMonthly: '',
   orderQuota: '',
   perOrderFee: '',
+  aiReplies: '',
   features: '',
   capabilities: [],
   isCustom: false,
@@ -58,6 +60,7 @@ export default function PlansPage() {
             priceMonthly: paiseToRupees(plan.priceMonthly),
             orderQuota: String(plan.orderQuota),
             perOrderFee: paiseToRupees(plan.perOrderFee),
+            aiReplies: String(plan.aiReplies ?? 0),
             features: plan.features.join('\n'),
             capabilities: plan.capabilities ?? [],
             isCustom: plan.isCustom,
@@ -87,6 +90,7 @@ export default function PlansPage() {
       priceMonthly: price,
       orderQuota: Number(form.orderQuota) || 0,
       perOrderFee: fee,
+      aiReplies: Number(form.aiReplies) || 0,
       features: form.features.split('\n').map((f) => f.trim()).filter(Boolean),
       capabilities: form.capabilities,
       isCustom: form.isCustom,
@@ -193,6 +197,9 @@ export default function PlansPage() {
               <Input inputMode="decimal" value={form.perOrderFee} onChange={(e) => setForm({ ...form, perOrderFee: e.target.value })} />
             </Field>
           </div>
+          <Field label="AI replies / month" hint="0 means no cap. Past it the assistant only drafts orders until next month">
+            <Input inputMode="numeric" value={form.aiReplies} onChange={(e) => setForm({ ...form, aiReplies: e.target.value })} />
+          </Field>
           <div className="sm:col-span-2">
             <fieldset>
               <legend className="mb-1.5 text-sm font-medium text-hi">Included features</legend>
