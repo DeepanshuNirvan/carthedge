@@ -30,6 +30,10 @@ func New(cfg *config.Config, log *slog.Logger) *Notifier {
 	return &Notifier{cfg: cfg, log: log, hc: &http.Client{Timeout: 10 * time.Second}, graph: cfg.MetaGraphURL}
 }
 
+// EmailOn says whether an email can go anywhere: SMTP is configured, or this
+// is not production and it is logged instead.
+func (n *Notifier) EmailOn() bool { return n.cfg.SMTPHost != "" || n.cfg.Env != "production" }
+
 // ErrEmailOff: production has no SMTP server configured.
 var ErrEmailOff = errors.New("email is not set up yet")
 

@@ -103,6 +103,7 @@ func (h *Handler) StoreCode(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) SignupOtp(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Phone string `json:"phone"`
+		Email string `json:"email"`
 	}
 	if !httpx.Bind(w, r, &in) {
 		return
@@ -112,7 +113,11 @@ func (h *Handler) SignupOtp(w http.ResponseWriter, r *http.Request) {
 		httpx.Err(w, http.StatusBadRequest, "invalid phone number")
 		return
 	}
-	if err := h.svc.SendSignupOtp(r.Context(), phone); err != nil {
+	email := strings.TrimSpace(in.Email)
+	if email != "" && !httpx.ValidEmail(email) {
+		email = ""
+	}
+	if err := h.svc.SendSignupOtp(r.Context(), phone, email); err != nil {
 		if errors.Is(err, ErrTaken) {
 			httpx.Err(w, http.StatusConflict, err.Error())
 			return

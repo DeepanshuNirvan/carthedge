@@ -1,7 +1,6 @@
 import { useRef } from 'react';
 import { Link } from 'react-router-dom';
 import { motion, useInView, useReducedMotion, useScroll, useTransform } from 'framer-motion';
-import { ArrowRight } from 'lucide-react';
 import { finalCta } from '@/strings/marketing';
 import { buttonLink } from '@/ui/buttonLink';
 import { Tilt } from '@/ui/Tilt';
@@ -65,7 +64,6 @@ export function FinalCta({ title = finalCta.title, sub = finalCta.sub, cta = fin
             <Tilt>
               <Link to={to} className={buttonLink('primary', 'lg')}>
                 {cta}
-                <ArrowRight className="size-4 transition-transform duration-std ease-spring group-hover:translate-x-0.5" />
               </Link>
             </Tilt>
           </div>

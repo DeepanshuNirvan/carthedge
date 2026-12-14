@@ -16,7 +16,7 @@ import {
   Package,
   Podcast,
   Settings,
-  Sparkles,
+  Lightbulb,
   Users,
   Wallet,
 } from 'lucide-react';
@@ -69,7 +69,7 @@ function navFor(sells: Sells | undefined) {
     title: 'Assistant',
     items: [
       { to: '/app/ai', label: 'AI Desk', icon: Bot, cap: 'ai' },
-      { to: '/app/insights', label: 'Insights', icon: Sparkles },
+      { to: '/app/insights', label: 'Insights', icon: Lightbulb },
       { to: '/app/broadcasts', label: 'Broadcasts', icon: Podcast, cap: 'broadcasts' },
     ],
   },

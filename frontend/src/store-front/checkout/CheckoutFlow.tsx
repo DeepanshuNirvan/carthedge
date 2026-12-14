@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { AnimatePresence, motion } from 'framer-motion';
+import { motion } from 'framer-motion';
 import { BadgeCheck, Banknote, CreditCard, MapPinOff, ShieldCheck, Smartphone, Tag, Truck } from 'lucide-react';
 import type { Address, CheckoutInfo, MarketingConsent, OnlinePayment, OrderRef, PlacedOrder, Quote } from '@/api/types';
 import {
@@ -134,7 +134,7 @@ export function CheckoutFlow({ ctx, onDone }: { ctx: CheckoutContext; onDone: ()
 
   const validateDetails = () => {
     const next: Record<string, string> = {};
-    if (name.trim().length < 2) next.name = 'Tell us who to deliver to';
+    if (name.trim().length < 2 || !/\p{L}/u.test(name)) next.name = 'Tell us who to deliver to';
     const phoneResult = phoneSchema.safeParse(phone);
     if (!phoneResult.success) next.phone = phoneResult.error.issues[0].message;
     const addressResult = addressSchema.safeParse(address);
@@ -268,7 +268,8 @@ export function CheckoutFlow({ ctx, onDone }: { ctx: CheckoutContext; onDone: ()
     <div className="flex flex-col gap-5">
       {step !== 'done' && <Stepper steps={steps} current={stepIndex[step]} />}
 
-      <AnimatePresence mode="wait">
+      {/* no exit wait: a buyer or seller who leaves for WhatsApp to read a code must come back to the next step, and a backgrounded page can stall an exit animation */}
+      <>
         {step === 'details' && (
           <motion.div key="details" {...slide} className="flex flex-col gap-4">
             <Field label="Full name" error={errors.name}>
@@ -634,7 +635,7 @@ export function CheckoutFlow({ ctx, onDone }: { ctx: CheckoutContext; onDone: ()
             </Link>
           </motion.div>
         )}
-      </AnimatePresence>
+      </>
     </div>
   );
 }

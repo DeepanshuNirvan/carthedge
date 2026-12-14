@@ -1,5 +1,4 @@
 import type { HTMLAttributes, ReactNode } from 'react';
-import { motion, useReducedMotion } from 'framer-motion';
 import { cn } from '@/lib/cn';
 
 export function Section({ className, ...rest }: HTMLAttributes<HTMLElement>) {
@@ -38,67 +37,35 @@ export function SectionHead({
 }
 
 /**
- * Scroll reveal: rises and settles. Transform + opacity only, so it stays on
- * the compositor; used for section heads and key blocks, not every element.
+ * Kept as plain wrappers: sections no longer fade in on scroll (a page that
+ * assembles itself as you scroll reads as a template). The props stay so
+ * every caller keeps working; the hero's one entrance lives in Hero.
  */
 export function Reveal({
   children,
   className,
-  delay = 0,
-  y = 24,
 }: {
   children: ReactNode;
   className?: string;
   delay?: number;
   y?: number;
 }) {
-  const reduced = useReducedMotion();
-  return (
-    <motion.div
-      className={className}
-      initial={reduced ? false : { opacity: 0, y }}
-      whileInView={{ opacity: 1, y: 0 }}
-      viewport={{ once: true, margin: '-72px' }}
-      transition={{ duration: 0.7, delay, ease: [0.16, 1, 0.3, 1] }}
-    >
-      {children}
-    </motion.div>
-  );
+  return <div className={className}>{children}</div>;
 }
 
-/** Stagger container: children cascade instead of arriving together. */
 export function RevealGroup({
   children,
   className,
-  gap = 0.07,
 }: {
   children: ReactNode;
   className?: string;
   gap?: number;
 }) {
-  const reduced = useReducedMotion();
-  return (
-    <motion.div
-      className={className}
-      initial={reduced ? false : 'hidden'}
-      whileInView="shown"
-      viewport={{ once: true, margin: '-72px' }}
-      variants={{ hidden: {}, shown: { transition: { staggerChildren: gap } } }}
-    >
-      {children}
-    </motion.div>
-  );
+  return <div className={className}>{children}</div>;
 }
 
-export const revealItem = {
-  hidden: { opacity: 0, y: 18 },
-  shown: { opacity: 1, y: 0, transition: { duration: 0.6, ease: [0.16, 1, 0.3, 1] } },
-};
+export const revealItem = { hidden: {}, shown: {} };
 
 export function RevealItem({ children, className }: { children: ReactNode; className?: string }) {
-  return (
-    <motion.div className={className} variants={revealItem}>
-      {children}
-    </motion.div>
-  );
+  return <div className={className}>{children}</div>;
 }

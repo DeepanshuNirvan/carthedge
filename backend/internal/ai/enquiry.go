@@ -195,7 +195,7 @@ func (st Store) recap(l enquiry.Lead) string {
 func leadTask(u Understanding, updated bool, opens string) string {
 	var asked []string
 	for _, q := range u.Questions {
-		if l := strings.ToLower(q); !containsAny(l, "phone", "number", "name", "contact") {
+		if l := strings.ToLower(q); !containsAny(l, "phone", "number", "name", "contact", "payment") {
 			asked = append(asked, q)
 		}
 	}

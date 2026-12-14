@@ -22,8 +22,7 @@ export function Steps({ items }: { items: { title: string; copy: string }[] }) {
             data-lit={inView}
             style={{ transitionDelay: `${i * 260}ms` }}
           />
-          <p className="text-note font-medium tnum text-low">Step {i + 1}</p>
-          <h3 className="mt-1 text-base font-semibold tracking-snug text-hi">{step.title}</h3>
+          <h3 className="text-base font-semibold tracking-snug text-hi">{step.title}</h3>
           <p className="mt-1.5 text-sm leading-relaxed text-mid">{step.copy}</p>
         </li>
       ))}

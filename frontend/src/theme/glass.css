@@ -139,17 +139,11 @@
 .lane-wash {
   background: radial-gradient(110% 55% at 50% -8%, rgb(var(--bulb) / 0.13), transparent 62%);
 }
-.lane-wash-jade {
-  background: radial-gradient(70% 40% at 82% 0%, rgb(var(--jade-500) / 0.07), transparent 60%);
-}
 .lane-vignette {
   background: radial-gradient(140% 100% at 50% 30%, transparent 55%, rgb(var(--ink-950) / 0.22) 100%);
 }
 .lamp-warm {
   background: radial-gradient(55% 48% at 100% 62%, rgb(var(--bulb) / 0.2), transparent 72%);
-}
-.lamp-jade {
-  background: radial-gradient(55% 45% at 0% 82%, rgb(var(--jade-500) / 0.16), transparent 72%);
 }
 
 /* Instagram's own avatar ring colours, for the sample DMs */
@@ -221,16 +215,6 @@
 /* ---------- film grain: fixed layer, never on scrolling content ---------- */
 .grain > main section[id] {
   scroll-margin-top: 96px;
-}
-.grain::after {
-  content: '';
-  position: fixed;
-  inset: 0;
-  pointer-events: none;
-  z-index: 60;
-  opacity: 0.032;
-  mix-blend-mode: overlay;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
 }
 
 /* ---------- accent ink (was a gradient; emphasis now comes from colour + weight) ---------- */

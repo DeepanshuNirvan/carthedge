@@ -34,7 +34,7 @@ func New(rdb *redis.Client, n *notify.Notifier) *Service {
 
 func (s *Service) Send(ctx context.Context, bizCode, phone, email string) error {
 	// say so now rather than send the buyer to wait for a code that cannot come
-	if !s.notify.WhatsAppOn() && email == "" {
+	if !s.notify.WhatsAppOn() && (email == "" || !s.notify.EmailOn()) {
 		return ErrUnavailable
 	}
 	sendKey := fmt.Sprintf("otpsend:%s:%s", bizCode, phone)

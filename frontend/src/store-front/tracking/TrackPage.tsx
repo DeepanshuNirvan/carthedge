@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link, useLocation, useParams } from 'react-router-dom';
-import { AnimatePresence, motion } from 'framer-motion';
+import { motion } from 'framer-motion';
 import { Check, Copy, Truck } from 'lucide-react';
 import type { CheckoutInfo, TrackedOrder } from '@/api/types';
 import { buyerPay, buyerVerifyPayment, trackOrder } from '@/api/storefront';
@@ -119,7 +119,8 @@ function TrackView() {
       </header>
 
       <main className="mx-auto w-full max-w-2xl px-4 pb-[calc(2.5rem+env(safe-area-inset-bottom))] pt-6 sm:pt-10">
-        <AnimatePresence mode="wait">
+        {/* no exit wait: a buyer or seller who leaves for WhatsApp to read a code must come back to the next step, and a backgrounded page can stall an exit animation */}
+        <>
           {!order ? (
             <motion.form
               key="lookup"
@@ -372,7 +373,7 @@ function TrackView() {
               </div>
             </motion.div>
           )}
-        </AnimatePresence>
+        </>
       </main>
     </div>
   );

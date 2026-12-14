@@ -288,3 +288,10 @@ func TestTranscriptCapsAPastedEssay(t *testing.T) {
 		t.Errorf("len=%d", len([]rune(out)))
 	}
 }
+
+func TestLeadTaskAsksNothingMore(t *testing.T) {
+	task := leadTask(Understanding{Questions: []string{"preferred payment method?", "your phone number", "is breakfast included?"}}, false, "")
+	if strings.Contains(task, "payment method") || strings.Contains(task, "your phone number") || !strings.Contains(task, "breakfast") {
+		t.Errorf("the hand-over must answer real questions and ask nothing the owner handles: %q", task)
+	}
+}

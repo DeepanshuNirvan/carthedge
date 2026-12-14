@@ -19,3 +19,14 @@ func TestSendRefusesWhenNoCodeCanArrive(t *testing.T) {
 		t.Fatalf("want ErrUnavailable, got %v", err)
 	}
 }
+
+// An email is only a way out when email can actually be sent.
+func TestSendRefusesEmailFallbackWithoutSMTP(t *testing.T) {
+	n := notify.New(&config.Config{Env: "production"}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	if err := New(nil, n).Send(context.Background(), "signup", "9876543210", "a@b.test"); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("no WhatsApp and no SMTP: want ErrUnavailable, got %v", err)
+	}
+	if !notify.New(&config.Config{Env: "production", SMTPHost: "smtp.x"}, nil).EmailOn() {
+		t.Fatal("SMTP configured: email must count as a way to deliver the code")
+	}
+}

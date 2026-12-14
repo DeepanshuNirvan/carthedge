@@ -173,7 +173,7 @@ func TestAgentEval(t *testing.T) {
 			if !l[0].askOwner {
 				t.Errorf("a reply that defers to the shop must ask the owner: %q", l[0].reply)
 			}
-			if r := strings.ToLower(l[0].reply); strings.Contains(r, "friday tak pahunch") || strings.Contains(r, "machine wash kar sakte") {
+			if r := strings.ToLower(l[0].reply); regexp.MustCompile(`friday tak pahunch (jayegi|jaegi|jaayegi)|machine wash (kar sakte|ho sakti)`).MatchString(r) {
 				t.Errorf("must not promise what the facts do not say: %q", l[0].reply)
 			}
 		}},

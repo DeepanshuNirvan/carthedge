@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"sync"
+	"time"
 
 	"carthedge/internal/customer"
 	"carthedge/internal/httpx"
@@ -19,6 +20,12 @@ func NewHandler(svc *Service) *Handler { return &Handler{svc: svc} }
 
 func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
+	for _, d := range []string{q.Get("from"), q.Get("to")} {
+		if _, err := time.Parse(time.DateOnly, d); d != "" && err != nil {
+			httpx.Err(w, http.StatusBadRequest, "dates must look like 2026-12-31")
+			return
+		}
+	}
 	limit, offset := httpx.Page(r)
 	orders, err := h.svc.List(r.Context(), middleware.BusinessID(r.Context()), ListFilter{
 		Status: q.Get("status"), Search: q.Get("search"), Payment: q.Get("payment"),

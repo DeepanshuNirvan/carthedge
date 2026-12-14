@@ -108,7 +108,7 @@ type Session struct {
 // SendSignupOtp starts mobile verification for a new seller. Numbers already on
 // a business are rejected here so the SMS is never spent and the seller is told
 // to log in instead.
-func (s *Service) SendSignupOtp(ctx context.Context, phone string) error {
+func (s *Service) SendSignupOtp(ctx context.Context, phone, email string) error {
 	var exists bool
 	if err := s.pool.QueryRow(ctx, `select exists(select 1 from businesses where phone = $1)`, phone).Scan(&exists); err != nil {
 		return err
@@ -116,7 +116,8 @@ func (s *Service) SendSignupOtp(ctx context.Context, phone string) error {
 	if exists {
 		return fmt.Errorf("this mobile number %w — log in instead", ErrTaken)
 	}
-	return s.otp.Send(ctx, signupScope, phone, "")
+	// the email they typed is the fallback when WhatsApp cannot deliver the code
+	return s.otp.Send(ctx, signupScope, phone, email)
 }
 
 // VerifySignupOtp exchanges the code for a token that Register consumes.

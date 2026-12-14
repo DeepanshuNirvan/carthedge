@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
-import { Instagram, Sparkles } from 'lucide-react';
+import { BookOpen, Instagram } from 'lucide-react';
 import { voice } from '@/strings/marketing';
 import { Tabs } from '@/ui/Tabs';
 import { Switch } from '@/ui/Switch';
@@ -91,7 +91,7 @@ export function Voice() {
                     >
                       {reply}
                       <span className="mt-1 flex items-center gap-1 text-nano font-medium text-jade-ink">
-                        <Sparkles className="size-3" aria-hidden /> From your catalog and settings
+                        <BookOpen className="size-3" aria-hidden /> From your catalog and settings
                       </span>
                     </motion.p>
                   )}

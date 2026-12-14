@@ -28,10 +28,10 @@ export const strand = [
 export const hero = {
   title: 'Every DM answered',
   titleAccent: 'Every order closed in the chat',
-  sub: 'CartHedge replies to buyers in their language from your real catalog, collects the order and confirms it. You approve with a tap.',
+  sub: 'CartHedge replies to buyers in their language from your catalog, collects the order and confirms it. You approve with a tap.',
   ctaPrimary: 'Start free trial',
   ctaSecondary: 'See the automations',
-  trial: '30 days free. No card.',
+  trial: '30 days free, no card needed',
 };
 
 // the hero counter: one real-shaped conversation, played on a loop
@@ -73,7 +73,7 @@ export const counter = {
 };
 
 export const problem = {
-  title: 'Your inbox has quietly become a full-time job',
+  title: 'Your inbox has become a full-time job',
   copy: 'The same few questions, hundreds of times a week, often after midnight. Leave a buyer on seen for an hour and they have usually bought somewhere else.',
   pile: [
     { from: 'riya.k', text: 'Price?' },
@@ -140,7 +140,7 @@ export const autopilot = {
     {
       key: 'followup',
       title: 'One gentle follow-up',
-      on: 'If a buyer goes quiet halfway through an order, one polite nudge. Never a second.',
+      on: 'If a buyer stops replying halfway through an order, they get one polite nudge and never a second.',
       off: 'Unfinished chats stay as they are.',
       defaultOn: true,
     },
@@ -160,7 +160,7 @@ export const voice = {
   title: 'It sells in your voice, by your rules',
   sub: 'Set the tone once. It quotes your policies, keeps your hours and hands you the chats you choose.',
   store: 'Ritika’s Closet',
-  practice: 'Practice chat. Nothing is sent.',
+  practice: 'Practice chat, nothing is sent',
   toneLabel: 'Tone',
   tones: [
     { value: 'polite', label: 'Polite' },
@@ -319,7 +319,7 @@ export const features = {
       label: 'GST & payments',
       lede: 'Paid into your account, invoiced the way your CA expects',
       items: [
-        { title: 'Real GST invoices', copy: 'Tax invoice or bill of supply, HSN and rate per product, numbered fresh each financial year.' },
+        { title: 'GST invoices your CA can file', copy: 'Tax invoice or bill of supply, HSN and rate per product, numbered fresh each financial year.' },
         { title: 'CGST and SGST, or IGST', copy: 'Split by the place of supply on the delivery address, with the buyer’s GSTIN for B2B.' },
         { title: 'Your own Razorpay', copy: 'Buyer money settles in your account. CartHedge never holds it and takes no cut.' },
         { title: 'UPI, cards and COD', copy: 'UPI opens GPay or PhonePe directly. COD can ask for a ₹50 to ₹100 token first.' },

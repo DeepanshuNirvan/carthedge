@@ -25,15 +25,21 @@ function CountUp({ to }: { to: number }) {
 /** The inbox at midnight: the same questions piling up like a lock screen nobody can clear. */
 export function Problem() {
   const live = useSite().data?.stats;
-  // untouched seed placeholders are not measured numbers: use the figures from the product brief instead
-  const stats = !live || live.every((s) => seededStatLabels.includes(s.label)) ? problem.stats : live;
+  // only numbers the owner entered in admin: seeded placeholders and the
+  // brief's estimates are not measured, and an unsourced stat reads as made up
+  const stats = (live ?? []).filter(
+    (s) => !seededStatLabels.includes(s.label) && !problem.stats.some((p) => p.label === s.label),
+  );
   const reduced = useReducedMotion();
   const pileRef = useRef<HTMLDivElement>(null);
   const { scrollYProgress } = useScroll({ target: pileRef, offset: ['start end', 'end start'] });
   const drift = useTransform(scrollYProgress, [0, 1], [40, -40]);
 
   return (
-    <section id="problem" className="relative mx-auto w-full max-w-6xl px-5 pb-12 pt-10 sm:px-8 sm:pb-20 sm:pt-12">
+    <section
+      id="problem"
+      className="relative mx-auto w-full max-w-6xl px-5 pb-12 pt-10 sm:px-8 sm:pb-20 sm:pt-12"
+    >
       <div className="grid items-center gap-14 lg:grid-cols-[1.05fr_0.95fr] lg:gap-16">
         <Reveal>
           <h2 className="max-w-[16ch] text-d2 font-semibold text-hi">{problem.title}</h2>
@@ -55,7 +61,12 @@ export function Problem() {
               key={n.from}
               variants={{
                 hidden: { opacity: 0, y: -24, scale: 0.94 },
-                shown: { opacity: 1, y: 0, scale: 1, transition: { type: 'spring', stiffness: 260, damping: 24 } },
+                shown: {
+                  opacity: 1,
+                  y: 0,
+                  scale: 1,
+                  transition: { type: 'spring', stiffness: 260, damping: 24 },
+                },
               }}
               className="glass-nav sheen flex items-center gap-3 rounded-lg p-3"
               style={{ marginLeft: `${(i % 3) * 10}px`, marginRight: `${((i + 1) % 3) * 8}px` }}
@@ -76,19 +87,21 @@ export function Problem() {
       </div>
 
       {/* the cost, said as sentences rather than a row of big numbers */}
-      <ul className="mt-16 grid gap-x-10 gap-y-4 border-t pt-8 md:grid-cols-3">
-        {stats.map((stat, i) => (
-          <Reveal key={stat.label} delay={i * 0.06}>
-            <li className="text-title leading-relaxed text-mid">
-              <span className="mr-1.5 text-lead font-semibold tnum text-hi">
-                <CountUp to={stat.value} />
-                {stat.suffix}
-              </span>
-              {stat.label}
-            </li>
-          </Reveal>
-        ))}
-      </ul>
+      {stats.length > 0 && (
+        <ul className="mt-16 grid gap-x-10 gap-y-4 border-t pt-8 md:grid-cols-3">
+          {stats.map((stat, i) => (
+            <Reveal key={stat.label} delay={i * 0.06}>
+              <li className="text-title leading-relaxed text-mid">
+                <span className="mr-1.5 text-lead font-semibold tnum text-hi">
+                  <CountUp to={stat.value} />
+                  {stat.suffix}
+                </span>
+                {stat.label}
+              </li>
+            </Reveal>
+          ))}
+        </ul>
+      )}
     </section>
   );
 }

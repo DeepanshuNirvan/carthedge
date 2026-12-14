@@ -15,8 +15,8 @@ export async function login(email: string, password: string) {
 
 // Seller mobile verification. The trial is only issued against a number that
 // answered an OTP, which is what stops one person farming trials.
-export const sendSignupOtp = (phone: string) =>
-  post<{ ok: boolean }>('/api/v1/auth/signup/otp', { phone }, 'none');
+export const sendSignupOtp = (phone: string, email?: string) =>
+  post<{ ok: boolean }>('/api/v1/auth/signup/otp', { phone, email }, 'none');
 
 export const verifySignupOtp = (phone: string, code: string) =>
   post<{ phoneToken: string }>('/api/v1/auth/signup/otp/verify', { phone, code }, 'none');

@@ -1,6 +1,5 @@
 import { Link } from 'react-router-dom';
 import { motion, useReducedMotion } from 'framer-motion';
-import { ArrowRight } from 'lucide-react';
 import { Seo } from '@/lib/seo';
 import { hero as homeHero, services } from '@/strings/marketing';
 import { cn } from '@/lib/cn';
@@ -67,7 +66,6 @@ export default function ServicesPage() {
               <Tilt className="w-full sm:w-auto">
                 <Link to={signup} className={cn(buttonLink('primary', 'lg'), 'w-full sm:w-auto')}>
                   {hero.ctaPrimary}
-                  <ArrowRight className="size-4 transition-transform duration-std ease-spring group-hover:translate-x-0.5" />
                 </Link>
               </Tilt>
               <a href="#demo" className={buttonLink('glass', 'lg')}>

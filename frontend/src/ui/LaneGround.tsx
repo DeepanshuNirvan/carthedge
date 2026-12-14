@@ -14,9 +14,7 @@ export function LaneGround({ strand = true }: { strand?: boolean }) {
     <div aria-hidden className="pointer-events-none fixed inset-0 -z-10 overflow-hidden bg-bg">
       {/* the light the strand throws down onto the lane */}
       <div className="absolute inset-x-0 top-0 h-[75vh] bg-[radial-gradient(85%_65%_at_50%_0%,rgb(var(--bulb)/0.17),transparent_72%)]" />
-      <div className="absolute inset-x-0 top-0 h-[60vh] bg-[radial-gradient(38%_55%_at_90%_0%,rgb(var(--jade-500)/0.12),transparent_72%)]" />
-      {/* the wet-lane reflection pool */}
-      <div className="absolute inset-x-0 bottom-0 h-[50vh] bg-[radial-gradient(60%_85%_at_25%_115%,rgb(var(--jade-500)/0.13),transparent_72%)]" />
+      {/* the warm lamp light pooling on the lane */}
       <div className="absolute inset-x-0 bottom-0 h-[42vh] bg-[radial-gradient(45%_75%_at_78%_118%,rgb(var(--bulb)/0.11),transparent_72%)]" />
 
       {strand && <LampStrand />}

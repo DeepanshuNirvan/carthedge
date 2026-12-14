@@ -9,7 +9,7 @@ import {
   useTransform,
   type MotionValue,
 } from 'framer-motion';
-import { Check, Instagram, Sparkles } from 'lucide-react';
+import { Check, Clock3, Instagram } from 'lucide-react';
 import { counter } from '@/strings/marketing';
 import { formatPaise } from '@/lib/money';
 import { cn } from '@/lib/cn';
@@ -210,7 +210,7 @@ export function HeroCounter() {
                     {m.text}
                     {m.from === 'ai' && i === 1 && (
                       <span className="mt-1 flex items-center gap-1 text-nano font-medium text-jade-ink">
-                        <Sparkles className="size-3" aria-hidden /> {counter.replied}
+                        <Clock3 className="size-3" aria-hidden /> {counter.replied}
                       </span>
                     )}
                   </motion.div>

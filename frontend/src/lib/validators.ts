@@ -46,8 +46,9 @@ export const emailSchema = z.string().trim().email('Enter a valid email');
 
 export const addressSchema = z.object({
   line: z.string().min(6, 'Full address helps delivery succeed'),
-  city: z.string().min(2, 'City is required'),
-  state: z.string().min(2, 'State is required'),
+  // a letter in any script: "12345" is a typo, "दिल्ली" is a city
+  city: z.string().min(2, 'City is required').regex(/\p{L}/u, 'Enter the city name'),
+  state: z.string().min(2, 'State is required').regex(/\p{L}/u, 'Enter the state name'),
   pincode: pincodeSchema,
 });
 

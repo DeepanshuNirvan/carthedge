@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Link, useSearchParams } from 'react-router-dom';
-import { Bot, Check, Inbox as InboxIcon, Lock, MessageSquareText, Pause, Play, Send, Sparkles, Trash2, Wand2 } from 'lucide-react';
+import { Bot, Check, Inbox as InboxIcon, Lock, MessageSquareText, Pause, Play, ScanText, Send, Target, Trash2, Wand2 } from 'lucide-react';
 import type { AiDraft, ChatCart, ConversationMessage, ConversationSummary, DraftData } from '@/api/types';
 import { useAiMutations, useDrafts } from '@/api/ai';
 import { useConversation, useConversations, useChannelMutations } from '@/api/messaging';
@@ -291,7 +291,7 @@ function DraftReview({ draft, onClose }: { draft: AiDraft | null; onClose: () =>
     <Modal open onClose={onClose} title="Review draft order" wide>
       <div className="mb-4 flex items-center gap-2">
         <Badge tone={draft.confidence >= 80 ? 'jade' : 'gold'}>
-          <Sparkles className="size-3" /> {draft.confidence}% confident
+          <Target className="size-3" /> {draft.confidence}% confident
         </Badge>
         <span className="text-xs text-low">{timeAgo(draft.createdAt)}</span>
       </div>
@@ -485,7 +485,7 @@ export default function AiDeskPage() {
               subtitle="Hinglish works: item, size, address, payment"
               action={
                 <span className="grid size-9 place-items-center rounded-full bg-jade-500/15 text-jade-ink">
-                  <Sparkles className="size-4.5" />
+                  <ScanText className="size-4.5" />
                 </span>
               }
             />

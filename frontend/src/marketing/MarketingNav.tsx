@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { AnimatePresence, motion, useMotionValueEvent, useScroll } from 'framer-motion';
-import { ArrowUpRight, Menu, X } from 'lucide-react';
+import { Menu, X } from 'lucide-react';
 import { nav } from '@/strings/marketing';
 import { useSite } from '@/api/site';
 import { useScrollLock } from '@/hooks/useScrollLock';
@@ -114,7 +114,6 @@ export function MarketingNav() {
                     className="flex items-center justify-between py-4 text-d4 font-semibold text-hi"
                   >
                     {l.label}
-                    <ArrowUpRight className="size-5 text-low" aria-hidden />
                   </SectionLink>
                 </motion.div>
               ))}

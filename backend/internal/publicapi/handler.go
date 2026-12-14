@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strings"
+	"unicode"
 
 	"carthedge/internal/aftersale"
 	"carthedge/internal/courier"
@@ -167,6 +169,12 @@ func (in orderInput) phone() (string, error) {
 	}
 	if !httpx.ValidPincode(in.Address.Pincode) {
 		return "", errors.New("invalid pincode — please recheck, wrong pincodes cause failed deliveries")
+	}
+	// "000000" as a name or "12345" as a city is a typo the courier cannot deliver to
+	for _, f := range []struct{ v, msg string }{{in.Name, "enter the name to deliver to"}, {in.Address.City, "enter the city name"}} {
+		if !strings.ContainsFunc(f.v, unicode.IsLetter) {
+			return "", errors.New(f.msg)
+		}
 	}
 	if in.Email != "" && !httpx.ValidEmail(in.Email) {
 		return "", errors.New("invalid email")

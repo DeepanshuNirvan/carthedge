@@ -315,8 +315,20 @@ func TestAskOwnerTokenNeverReachesTheBuyer(t *testing.T) {
 			t.Errorf("%q → %q asked=%v", in, text, asked)
 		}
 	}
-	if text, asked := withoutAskOwner("Haan ji, M available hai"); asked || text != "Haan ji, M available hai" {
-		t.Errorf("a plain reply was flagged: %q %v", text, asked)
+	if text, _ := withoutAskOwner("Hum check karke batate hain [ASK OWNER]."); text != "Hum check karke batate hain." {
+		t.Errorf("token removal left a gap: %q", text)
+	}
+	for _, plain := range []string{"Haan ji, M available hai", "Aap check kar lijiye size chart", "Delivery 4-6 din me hoti hai"} {
+		if text, asked := withoutAskOwner(plain); asked || text != plain {
+			t.Errorf("a plain reply was flagged: %q %v", text, asked)
+		}
+	}
+	// the model forgot the token but still promised to come back
+	for _, in := range []string{"Washing ka hum check karke batate hain", "Machine wash ke liye hum check kar ke bataenge",
+		"We'll check and get back to you", "Owner se puchke batate hain", "हम पता करके बताते हैं"} {
+		if text, asked := withoutAskOwner(in); !asked || text != in {
+			t.Errorf("a promise to check was not flagged: %q", in)
+		}
 	}
 }
 

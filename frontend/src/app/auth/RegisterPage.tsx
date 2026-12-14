@@ -3,7 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { AnimatePresence, motion } from 'framer-motion';
+import { motion } from 'framer-motion';
 import { Check, Smartphone, X } from 'lucide-react';
 import type { StoreCodeStatus } from '@/api/types';
 import { Seo } from '@/lib/seo';
@@ -219,7 +219,7 @@ export default function RegisterPage() {
     if (!parsed.success) return;
     setBusy(true);
     try {
-      await sendSignupOtp(parsed.data);
+      await sendSignupOtp(parsed.data, getValues('email'));
       setStep(1);
       setResendIn(30);
       setTimeout(() => otpRef.current?.focus(), 320);
@@ -231,10 +231,14 @@ export default function RegisterPage() {
   };
 
   const next = async () => {
-    if (!(await trigger(detailFields))) return;
+    // focus the first field that needs fixing: on a phone it may be off screen
+    if (!(await trigger(detailFields, { shouldFocus: true }))) return;
     // block on a link we know is taken; if the lookup never answered, let the
     // API decide rather than stranding the seller on a network hiccup
-    if (codeStatus && !codeStatus.available) return;
+    if (codeStatus && !codeStatus.available) {
+      toast('error', 'That store link is taken', 'Pick another link for your store to continue.');
+      return;
+    }
     await requestOtp();
   };
 
@@ -278,7 +282,8 @@ export default function RegisterPage() {
       </div>
 
       <form onSubmit={handleSubmit(onSubmit)} className="mt-8" noValidate>
-        <AnimatePresence mode="wait">
+        {/* no exit wait: a buyer or seller who leaves for WhatsApp to read a code must come back to the next step, and a backgrounded page can stall an exit animation */}
+        <>
           {step === 0 && (
             <motion.div
               key="s0"
@@ -334,8 +339,9 @@ export default function RegisterPage() {
                   <Smartphone className="size-6" aria-hidden />
                 </span>
                 <p className="text-sm text-mid">
-                  Code sent to <span className="font-mono font-medium text-hi">+91 {cleanPhone().data ?? ''}</span>
+                  Code sent to <span className="font-mono font-medium text-hi">+91 {cleanPhone().data ?? ''}</span> on WhatsApp
                 </p>
+                <p className="text-xs text-low">Not there in a minute? Check your email inbox too.</p>
                 <button type="button" onClick={() => setStep(0)} className="text-xs text-jade-ink hover:underline">
                   Change number
                 </button>
@@ -418,7 +424,7 @@ export default function RegisterPage() {
               <p className="text-sm text-mid">Your trial has started. Taking you to your dashboard.</p>
             </motion.div>
           )}
-        </AnimatePresence>
+        </>
       </form>
 
       {step < 3 && (
