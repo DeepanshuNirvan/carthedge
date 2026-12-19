@@ -56,7 +56,7 @@ export function CheckoutCharges() {
 
   return (
     <Card>
-      <CardHeader title="Checkout charges and discounts" subtitle="Applied by the server to every order, shown to buyers before they pay" />
+      <CardHeader title="Checkout charges and discounts" subtitle="Added to every order. Buyers see them before they pay." />
       <div className="flex flex-col gap-6 p-5 pt-4">
         <RupeeField
           label="Free delivery on orders above"

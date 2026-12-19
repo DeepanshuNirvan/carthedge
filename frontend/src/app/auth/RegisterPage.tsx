@@ -79,7 +79,7 @@ function StoreLinkField({
           autoCapitalize="none"
           spellCheck={false}
           aria-describedby="storeCodeState"
-          placeholder="ritika-closet"
+          placeholder="your-shop-name"
           onChange={(e) => onChange(storeCodeSlug(e.target.value))}
           className="font-mono"
         />
@@ -294,7 +294,7 @@ export default function RegisterPage() {
               className="flex flex-col gap-4"
             >
               <Field label="Business name" error={errors.businessName?.message}>
-                <Input placeholder="Ritika's Closet" {...register('businessName')} />
+                <Input placeholder="Your shop or brand name" {...register('businessName')} />
               </Field>
               <SellsPicker value={watch('sells')} onChange={(v) => setValue('sells', v)} />
               <StoreLinkField
@@ -314,7 +314,7 @@ export default function RegisterPage() {
                 <Input type="email" autoComplete="email" {...register('email')} />
               </Field>
               <Field label="Phone" error={errors.phone?.message}>
-                <Input type="tel" autoComplete="tel" placeholder="98xxxxxxx0" {...register('phone')} />
+                <Input type="tel" autoComplete="tel" placeholder="10-digit mobile number" {...register('phone')} />
               </Field>
               <Field label="Password" error={errors.password?.message} hint="8+ characters">
                 <PasswordInput autoComplete="new-password" {...register('password')} />
@@ -397,7 +397,7 @@ export default function RegisterPage() {
                   <Input inputMode="numeric" {...register('pincode')} />
                 </Field>
                 <Field label="UPI ID" optional error={errors.upiId?.message}>
-                  <Input placeholder="you@upi" {...register('upiId')} />
+                  <Input placeholder="yourname@okaxis" {...register('upiId')} />
                 </Field>
               </div>
               <div className="flex gap-3">

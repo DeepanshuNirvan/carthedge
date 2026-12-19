@@ -59,7 +59,7 @@ function Inbox({ onOpen }: { onOpen: (id: string) => void }) {
   const { data: convos, isLoading } = useConversations();
   return (
     <Card>
-      <CardHeader title="Inbox" subtitle="DMs captured automatically from your connected channels" />
+      <CardHeader title="Inbox" subtitle="Chats from your Instagram and WhatsApp, saved here automatically" />
       <div className="p-5 pt-4">
         {isLoading ? (
           <SkeletonRows rows={3} />
@@ -432,7 +432,7 @@ export default function AiDeskPage() {
         <div className="flex min-w-0 flex-col gap-4">
           <Inbox onOpen={setOpenConvId} />
           <Card>
-            <CardHeader title="Pending drafts" subtitle="Parsed orders from DMs or a paste, waiting for your one-tap confirm" />
+            <CardHeader title="Pending drafts" subtitle="Orders read from chats, waiting for you to confirm with one tap" />
             <div className="p-5 pt-4">
               {isLoading ? (
                 <SkeletonRows rows={3} />
@@ -468,7 +468,7 @@ export default function AiDeskPage() {
                 <EmptyState
                   icon={<Bot className="size-5" />}
                   title="No drafts waiting"
-                  message="Parsed chats appear here until you confirm or discard them."
+                  message="Orders read from chats wait here until you confirm or remove them."
                 />
               )}
             </div>
@@ -481,8 +481,8 @@ export default function AiDeskPage() {
               className="absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-jade-400 to-transparent"
             />
             <CardHeader
-              title="Parse a DM thread"
-              subtitle="Hinglish works: item, size, address, payment"
+              title="Turn a chat into an order"
+              subtitle="Paste any chat, Hinglish too. It finds the item, address and payment."
               action={
                 <span className="grid size-9 place-items-center rounded-full bg-jade-500/15 text-jade-ink">
                   <ScanText className="size-4.5" />
@@ -492,7 +492,7 @@ export default function AiDeskPage() {
             <div className="relative flex flex-col gap-4 p-5 pt-4">
               <Textarea
                 rows={7}
-                placeholder={'pink wali kurti M size chahiye\nCOD karwa do\n45 Civil Lines Delhi 110054\nPriya 98110 43210'}
+                placeholder={"Paste the buyer's messages here. Example:\nye wala 2 piece chahiye, COD karwa do\nFlat 4, MG Road, Pune 411001\nRahul 98xxxxxxx0"}
                 value={conversation}
                 onChange={(e) => setConversation(e.target.value)}
                 aria-label="DM conversation"
@@ -504,11 +504,11 @@ export default function AiDeskPage() {
           </Card>
 
           <Card>
-            <CardHeader title="Reply assistant" subtitle="Draft a pre-sales answer in your tone" />
+            <CardHeader title="Reply assistant" subtitle="Get a ready reply to a buyer's question, in your tone" />
             <div className="flex flex-col gap-4 p-5 pt-4">
               <Field label="Buyer's question">
                 <Input
-                  placeholder="kya isme XL milega? delivery kitne din?"
+                  placeholder="Like: price kya hai?"
                   value={question}
                   onChange={(e) => setQuestion(e.target.value)}
                   disabled={!canReply}

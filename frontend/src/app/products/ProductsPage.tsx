@@ -96,7 +96,7 @@ function ProductCard({
             product.variants.length > 0 &&
               (isPlainList(product.options)
                 ? `${product.variants.length} options`
-                : `${product.options.map((o) => o.name).join(' × ')}, ${product.variants.length} combinations`),
+                : `${product.options.map((o) => o.name).join(' × ')}, ${product.variants.length} versions`),
           ]
             .filter(Boolean)
             .join(', ')}

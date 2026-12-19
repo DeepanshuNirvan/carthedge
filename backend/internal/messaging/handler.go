@@ -27,22 +27,26 @@ type Handler struct {
 	// WHATSAPP_SELLER_CHANNEL); off, WhatsApp is assisted and only
 	// Instagram connects
 	whatsappSellers bool
+	// ycloudSecret signs YCloud's webhook (YCLOUD_WEBHOOK_SECRET)
+	ycloudSecret string
 }
 
 type HandlerDeps struct {
-	Service         *Service
-	Client          *Client
-	Rdb             *redis.Client
-	VerifyToken     string
-	JWTSecret       string
-	AppBaseURL      string
-	OAuth           OAuthConfig
-	WhatsAppSellers bool
+	Service             *Service
+	Client              *Client
+	Rdb                 *redis.Client
+	VerifyToken         string
+	JWTSecret           string
+	AppBaseURL          string
+	OAuth               OAuthConfig
+	WhatsAppSellers     bool
+	YCloudWebhookSecret string
 }
 
 func NewHandler(d HandlerDeps) *Handler {
 	return &Handler{svc: d.Service, client: d.Client, rdb: d.Rdb, verifyToken: d.VerifyToken,
-		jwtSecret: d.JWTSecret, appBaseURL: d.AppBaseURL, oauth: d.OAuth, whatsappSellers: d.WhatsAppSellers}
+		jwtSecret: d.JWTSecret, appBaseURL: d.AppBaseURL, oauth: d.OAuth, whatsappSellers: d.WhatsAppSellers,
+		ycloudSecret: d.YCloudWebhookSecret}
 }
 
 // errWhatsAppClosed: sellers cannot connect WhatsApp yet.
@@ -79,6 +83,22 @@ func (h *Handler) Webhook(w http.ResponseWriter, r *http.Request) {
 	}
 	h.svc.Receive(r.Context(), body)
 	httpx.OK(w, httpx.M{"ok": true})
+}
+
+// YCloudWebhook ingests buyer messages for sellers on "CartHedge pays", as
+// YCloud forwards them. Without a signing secret it refuses everything.
+func (h *Handler) YCloudWebhook(w http.ResponseWriter, r *http.Request) {
+	body, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+	if err != nil {
+		httpx.Err(w, http.StatusBadRequest, "unreadable body")
+		return
+	}
+	if !VerifyYCloud(body, r.Header.Get("YCloud-Signature"), h.ycloudSecret, time.Now()) {
+		httpx.Err(w, http.StatusUnauthorized, "bad signature")
+		return
+	}
+	h.svc.ReceivePartner(r.Context(), body)
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // Deauthorize runs when a seller removes CartHedge in Instagram's settings.
@@ -154,9 +174,11 @@ func (h *Handler) EmbeddedConnect(w http.ResponseWriter, r *http.Request) {
 		httpx.Err(w, http.StatusConflict, errWhatsAppClosed.Error())
 		return
 	}
-	partner := in.Billing == "partner"
+	// with a partner solution configured CartHedge pays for every seller:
+	// sellers never add a card in Meta, whatever the request says
+	partner := in.Billing == "partner" || h.oauth.WASolutionID != ""
 	if partner && (h.oauth.WASolutionID == "" || !middleware.HasFeature(ctx, "waManaged")) {
-		httpx.Err(w, http.StatusForbidden, "CartHedge-paid WhatsApp is not on your plan. Connect on your own Meta billing, or upgrade in Billing.")
+		httpx.Err(w, http.StatusForbidden, "WhatsApp auto-replies are not on your plan. Upgrade in Billing to connect your number.")
 		return
 	}
 	if in.Code == "" {
@@ -164,6 +186,10 @@ func (h *Handler) EmbeddedConnect(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a, err := h.client.exchangeWhatsApp(ctx, h.oauth, in.Code, "")
+	if err == nil {
+		// refused before the partner bills it or the number is registered
+		err = h.svc.Taken(ctx, middleware.BusinessID(ctx), "whatsapp", a.PhoneID, a.Phone)
+	}
 	billing := ""
 	switch {
 	case err != nil:

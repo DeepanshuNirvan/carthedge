@@ -160,7 +160,7 @@ func main() {
 		Messaging: messaging.NewHandler(messaging.HandlerDeps{
 			Service: messagingSvc, Client: metaClient, Rdb: rdb,
 			VerifyToken: cfg.MetaVerifyToken, JWTSecret: cfg.JWTSecret, AppBaseURL: cfg.PublicBaseURL,
-			WhatsAppSellers: cfg.WhatsAppSellers,
+			WhatsAppSellers: cfg.WhatsAppSellers, YCloudWebhookSecret: cfg.YCloudWebhookSecret,
 			OAuth: messaging.OAuthConfig{
 				AppID: cfg.MetaAppID, AppSecret: cfg.MetaAppSecret,
 				IgAppID: cfg.MetaIgAppID, IgAppSecret: cfg.MetaIgAppSecret,

@@ -119,7 +119,7 @@ export function PoliciesTab() {
                 <Textarea
                   rows={2}
                   maxLength={500}
-                  placeholder="Unused, tags on, in the original packing. Unboxing video for damage claims."
+                  placeholder="Unused and in the original packing. Unboxing video needed for damage claims."
                   value={returns.conditions}
                   onChange={(e) => setReturns({ conditions: e.target.value })}
                 />
@@ -165,7 +165,7 @@ export function PoliciesTab() {
               </Field>
               <div className="sm:col-span-3">
                 <Field label="Anything else about delivery" optional>
-                  <Textarea rows={2} maxLength={500} placeholder="We ship with Delhivery and DTDC. No delivery on Sundays." value={draft.delivery.note} onChange={(e) => update({ delivery: { ...draft.delivery, note: e.target.value } })} />
+                  <Textarea rows={2} maxLength={500} placeholder="Like which courier you use, or days you do not deliver" value={draft.delivery.note} onChange={(e) => update({ delivery: { ...draft.delivery, note: e.target.value } })} />
                 </Field>
               </div>
             </div>
@@ -182,7 +182,7 @@ export function PoliciesTab() {
               </Field>
               <div className="sm:col-span-2">
                 <Field label="Warranty or care" optional>
-                  <Textarea rows={2} maxLength={500} placeholder="Dry clean only. 6-month warranty on plating." value={draft.warranty} onChange={(e) => update({ warranty: e.target.value })} />
+                  <Textarea rows={2} maxLength={500} placeholder="Like 6-month warranty, or how to care for it" value={draft.warranty} onChange={(e) => update({ warranty: e.target.value })} />
                 </Field>
               </div>
               <div className="sm:col-span-2">

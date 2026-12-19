@@ -93,7 +93,7 @@ export function InvoiceDialog({ order, open, onClose }: { order: Order; open: bo
             </Select>
           </Field>
           <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="Buyer GSTIN" optional error={gstinError} hint="For a business buyer claiming input credit">
+            <Field label="Buyer GSTIN" optional error={gstinError} hint="Only if the buyer is a business with GST">
               <Input value={gstin} maxLength={15} onChange={(e) => setGstin(e.target.value)} />
             </Field>
             <Field label="Buyer's business name" optional>

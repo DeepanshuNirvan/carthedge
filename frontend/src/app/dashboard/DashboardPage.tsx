@@ -57,7 +57,7 @@ function RtoMeter() {
       <div className="mt-5 space-y-3">
         <div>
           <div className="flex justify-between text-xs text-mid">
-            <span>Baseline refusals</span>
+            <span>Refusals before</span>
             <span className="tnum text-danger-ink">{baseline}%</span>
           </div>
           <div className="mt-1.5 h-1.5 rounded-full bg-danger/70" />

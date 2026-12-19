@@ -43,7 +43,8 @@ function ChannelRow({ channel }: { channel: 'whatsapp' | 'instagram' }) {
   // Meta's Embedded Signup popup; offers "CartHedge pays" only with a partner solution
   const signup = channel === 'whatsapp' ? data?.whatsappSignup : null;
   const managed = useCan('waManaged');
-  const [choosing, setChoosing] = useState(false);
+  // with a partner solution CartHedge pays Meta, so the plan must include it
+  const needsPlan = !!signup?.solutionId && !managed.allowed;
   // a failed token refresh flips status to 'error'; DMs stop until reconnect
   const broken = !!existing && existing.status !== 'connected';
   const oauthReady = !!data?.oauth?.[channel];
@@ -78,7 +79,6 @@ function ChannelRow({ channel }: { channel: 'whatsapp' | 'instagram' }) {
     try {
       const code = await whatsappSignup(signup, partner);
       await connectWhatsApp.mutateAsync({ code, billing: partner ? 'partner' : '' });
-      setChoosing(false);
       toast('success', 'WhatsApp connected', 'The assistant answers your buyers from the next message.');
     } catch (e) {
       toast('error', 'Could not connect', e instanceof Error ? e.message : undefined);
@@ -86,9 +86,9 @@ function ChannelRow({ channel }: { channel: 'whatsapp' | 'instagram' }) {
       setStarting(false);
     }
   };
-  // one way to pay: straight to Meta's popup; two: let the seller pick first
-  const connectWa = () => (signup?.solutionId ? setChoosing((v) => !v) : startSignup(false));
-  const reconnect = signup ? () => startSignup(existing?.billing === 'partner') : startOauth;
+  // CartHedge pays whenever a partner solution is set up; sellers never add a card
+  const connectWa = () => startSignup(!!signup?.solutionId);
+  const reconnect = signup ? connectWa : startOauth;
 
   const doConnect = () => {
     if (!externalId.trim() || !accessToken.trim()) {
@@ -148,9 +148,13 @@ function ChannelRow({ channel }: { channel: 'whatsapp' | 'instagram' }) {
           </>
         ) : assisted ? (
           <Badge tone="neutral">Auto-replies soon</Badge>
+        ) : signup && needsPlan ? (
+          <Link to="/app/billing" className="text-xs font-medium text-jade-ink hover:underline">
+            Upgrade to connect
+          </Link>
         ) : signup ? (
-          <Button size="sm" variant={choosing ? 'ghost' : 'primary'} loading={starting && !choosing} onClick={connectWa}>
-            {choosing ? 'Cancel' : 'Connect WhatsApp'}
+          <Button size="sm" loading={starting} onClick={connectWa}>
+            Connect WhatsApp
           </Button>
         ) : oauthReady ? (
           <Button size="sm" loading={starting} onClick={startOauth}>
@@ -174,40 +178,20 @@ function ChannelRow({ channel }: { channel: 'whatsapp' | 'instagram' }) {
           </Link>
         </p>
       )}
-      {signup && !existing && !choosing && (
-        <p className="mt-3 text-xs leading-relaxed text-low">
-          You keep your number and the WhatsApp Business app on your phone.
-          {!signup.solutionId && ' Meta bills your WhatsApp account directly: the first 1,000 replies a month are free, then about ₹0.12 each.'}
-        </p>
-      )}
-      {signup && !existing && choosing && (
-        <div className="mt-4 grid gap-3 sm:grid-cols-2">
-          <button
-            type="button"
-            disabled={starting}
-            onClick={() => startSignup(false)}
-            className="rounded-xl bg-surface p-4 text-left shadow-soft transition-colors duration-std hover:bg-surface-2 disabled:opacity-50"
-          >
-            <span className="block text-sm font-medium text-hi">Meta bills you</span>
-            <span className="mt-1 block text-xs leading-relaxed text-low">
-              Add a card in Meta. The first 1,000 replies a month are free, then about ₹0.12 each.
-            </span>
-          </button>
-          <button
-            type="button"
-            disabled={starting || !managed.allowed}
-            onClick={() => startSignup(true)}
-            className="rounded-xl bg-surface p-4 text-left shadow-soft transition-colors duration-std hover:bg-surface-2 disabled:opacity-50"
-          >
-            <span className="block text-sm font-medium text-hi">CartHedge pays Meta</span>
-            <span className="mt-1 block text-xs leading-relaxed text-low">
-              {managed.allowed ? 'No card and no Meta bill. It is part of your plan.' : 'No card and no Meta bill. Not on your current plan.'}
-            </span>
-          </button>
-          {!managed.allowed && (
-            <Link to="/app/billing" className="text-xs font-medium text-jade-ink hover:underline sm:col-start-2">
-              See plans with CartHedge-paid WhatsApp
-            </Link>
+      {signup && !existing && (
+        <div className="mt-3 text-xs leading-relaxed text-low">
+          <p>
+            You keep your number and the WhatsApp Business app on your phone.{' '}
+            {signup.solutionId
+              ? 'No card and no Meta bill: WhatsApp is part of your plan.'
+              : 'Meta bills your WhatsApp account directly: the first 1,000 replies a month are free, then about ₹0.12 each.'}
+          </p>
+          {!needsPlan && (
+            <ul className="mt-2 flex list-disc flex-col gap-1 pl-4">
+              <li>You will log in with Facebook once. No Facebook Page and no payment needed.</li>
+              <li>Keep your phone ready with the WhatsApp Business app open; Meta sends it a code.</li>
+              <li>When asked, create a new WhatsApp account rather than picking an old one.</li>
+            </ul>
           )}
         </div>
       )}
@@ -452,7 +436,7 @@ function PaymentsSection() {
                 upiId: dirtyFields.upiId ? data.upiId : undefined,
               },
               {
-                onSuccess: () => toast('success', 'Payment settings saved', 'Keys are encrypted at rest.'),
+                onSuccess: () => toast('success', 'Payment settings saved', 'Your keys are saved encrypted.'),
                 onError: (e) => toast('error', 'Save failed', e.message),
               },
             ),
@@ -461,13 +445,13 @@ function PaymentsSection() {
         >
           <div className="sm:col-span-2">
             <Field label="UPI ID" hint="Enough on its own, no gateway account needed. GPay, PhonePe, Paytm and every UPI app can pay it.">
-              <Input placeholder="you@okhdfcbank" {...register('upiId')} />
+              <Input placeholder="yourname@okaxis" {...register('upiId')} />
             </Field>
           </div>
-          <Field label="Razorpay Key ID" optional hint="rzp_live_…, adds cards and auto-confirmation">
+          <Field label="Razorpay Key ID" optional hint="Starts with rzp_live_. Adds card payments and confirms them by itself.">
             <Input {...register('razorpayKeyId')} autoComplete="off" />
           </Field>
-          <Field label="Razorpay Key Secret" optional hint="Stored AES-encrypted, never shown again">
+          <Field label="Razorpay Key Secret" optional hint="Saved encrypted. It is never shown again.">
             <Input type="password" placeholder="••••••••" {...register('razorpayKeySecret')} autoComplete="off" />
           </Field>
           <Button type="submit" loading={updatePayments.isPending} className="self-end sm:justify-self-start">
@@ -484,7 +468,7 @@ function PaymentsSection() {
             />
             Accept COD
           </span>
-          <Field label="COD token ₹" hint="Optional advance that filters refusers">
+          <Field label="COD token ₹" hint="A small advance before COD ships. Buyers who pay it rarely refuse.">
             <Input
               inputMode="decimal"
               defaultValue={business.codTokenAmount ? paiseToRupees(business.codTokenAmount) : ''}
@@ -506,7 +490,7 @@ function PaymentsSection() {
               }}
             />
           </Field>
-          <Field label="Baseline RTO %" hint="Used by your savings meter, industry default 25">
+          <Field label="Past RTO %" hint="COD orders that came back before. Most sellers: about 25.">
             <Input
               inputMode="numeric"
               defaultValue={String(business.baselineRtoPercent)}

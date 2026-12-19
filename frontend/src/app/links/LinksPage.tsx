@@ -168,7 +168,7 @@ export default function LinksPage() {
         <EmptyState
           icon={<Link2 className="size-5" />}
           title="No links yet"
-          message="A product link in a DM converts better than 'DM to order'. Make your first one."
+          message="Buyers order more when you send a product link instead of 'DM to order'. Make your first one."
           action={
             <Button icon={<Plus className="size-4" />} onClick={() => setOpen(true)}>
               New link
@@ -250,7 +250,7 @@ export default function LinksPage() {
           {kind === 'custom' ? (
             <>
               <Field label="What is it for?">
-                <Input placeholder="Custom kurti stitching, Priya" value={title} onChange={(e) => setTitle(e.target.value)} />
+                <Input placeholder="Like Advance for a custom order" value={title} onChange={(e) => setTitle(e.target.value)} />
               </Field>
               <Field label="Amount ₹">
                 <Input inputMode="decimal" placeholder="1499" value={amount} onChange={(e) => setAmount(e.target.value)} />

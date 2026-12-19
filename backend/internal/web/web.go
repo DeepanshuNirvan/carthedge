@@ -329,13 +329,13 @@ type siteFAQ struct {
 func homeFallback(faqs []siteFAQ) string {
 	var b strings.Builder
 	b.WriteString(`<main><h1>Every DM answered. Every order closed in the chat.</h1>` +
-		`<p>CartHedge replies to buyers in their language from your real catalog, collects the order and confirms it. You approve with a tap.</p>` +
+		`<p>CartHedge replies to buyers in their language from your catalog, collects the order and confirms it. You approve with a tap.</p>` +
 		`<h2>What it does for Instagram and WhatsApp sellers</h2><ul>` +
 		`<li>Auto-reply: answers every Instagram DM in seconds, day and night, in Hinglish, Hindi, English and regional scripts. Prices, sizes and stock come from your catalog, never invented.</li>` +
 		`<li>Order capture and auto-confirm: the buyer says haan to the exact order summary and the order is placed, or waits for your one-tap approval.</li>` +
 		`<li>One board for every order, from DM to doorstep, with status updates sent to the buyer on WhatsApp.</li>` +
 		`<li>A storefront and checkout links in your name: phone OTP, UPI, card or cash on delivery, no app and no account.</li>` +
-		`<li>COD confirmation before dispatch, with an optional small UPI token, to cut refused deliveries.</li>` +
+		`<li>COD confirmation before dispatch, with an optional small UPI advance, to cut refused deliveries.</li>` +
 		`<li>Returns, refunds, GST invoices, reports, and handover to you for complaints, refunds and bargaining.</li>` +
 		`<li>Money settles in your own Razorpay account or UPI. CartHedge never holds it and takes no cut.</li>` +
 		`<li>Sell a service, not a parcel? The same assistant answers enquiries, collects the details you need and hands them to you ready to quote. <a href="/services">CartHedge for service businesses</a>.</li></ul>`)
@@ -524,6 +524,7 @@ func (h *Handler) head(m meta, path string) string {
 	}
 	tag(`<meta property="og:type" content="%s"/>`, kind)
 	tag(`<meta property="og:site_name" content="%s"/>`, siteName)
+	b.WriteString(`<meta property="og:locale" content="en_IN"/>`)
 	tag(`<meta property="og:title" content="%s"/>`, m.Title)
 	tag(`<meta property="og:description" content="%s"/>`, m.Description)
 	tag(`<meta property="og:url" content="%s"/>`, url)

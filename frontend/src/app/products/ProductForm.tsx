@@ -106,6 +106,7 @@ const askPresets: { name: string; labels: string[] }[] = [
   { name: 'Event', labels: ['Event date', 'Venue and city', 'Number of guests'] },
   { name: 'Transport', labels: ['Pickup location', 'Drop location', 'Date and time'] },
   { name: 'Appointment', labels: ['Preferred date and time', 'What you need done'] },
+  { name: 'Class', labels: ['Preferred days and time', 'Beginner or experienced'] },
 ];
 const MAX_QUESTIONS = 8;
 
@@ -259,8 +260,12 @@ export function ProductForm({ open, onClose, editing }: { open: boolean; onClose
           </div>
         )}
         <div className="sm:col-span-2">
-          <Field label="Name" error={errors.name?.message}>
-            <Input placeholder={isService ? 'Goa Beach Trip, 3 nights' : 'Rose Pink Chikankari Kurti'} {...register('name')} />
+          <Field
+            label="Name"
+            error={errors.name?.message}
+            hint={isService ? 'Like: Bridal makeup, Home cleaning, Guitar class' : 'Like: Cotton kurti, Chocolate cake, Silver earrings'}
+          >
+            <Input placeholder={isService ? 'Name of your service' : 'Name of your product'} {...register('name')} />
           </Field>
         </div>
         <div className="sm:col-span-2">
@@ -269,7 +274,7 @@ export function ProductForm({ open, onClose, editing }: { open: boolean; onClose
           </Field>
         </div>
         <Field label="Category" optional hint="Helps buyers filter your store" error={errors.category?.message}>
-          <Input placeholder={isService ? 'Trips' : 'Kurtis'} {...register('category')} />
+          <Input placeholder={isService ? 'Like Classes or Repairs' : 'Like Tops, Cakes or Earrings'} {...register('category')} />
         </Field>
         {isService ? (
           <Field label="How is it priced?">
@@ -282,7 +287,7 @@ export function ProductForm({ open, onClose, editing }: { open: boolean; onClose
             </Select>
           </Field>
         ) : (
-          <Field label="SKU" optional>
+          <Field label="Item code" optional>
             <Input {...register('sku')} />
           </Field>
         )}
@@ -308,10 +313,10 @@ export function ProductForm({ open, onClose, editing }: { open: boolean; onClose
               </div>
             ) : (
               <div className="grid grid-cols-2 gap-4">
-                <Field label="Reseller ₹" optional error={errors.resellerPrice?.message}>
+                <Field label="Reseller ₹" optional hint="Lower price for resellers" error={errors.resellerPrice?.message}>
                   <Input inputMode="decimal" {...register('resellerPrice')} />
                 </Field>
-                <Field label="Compare-at ₹" optional error={errors.comparePrice?.message}>
+                <Field label="Old price ₹" optional hint="Shown crossed out" error={errors.comparePrice?.message}>
                   <Input inputMode="decimal" {...register('comparePrice')} />
                 </Field>
               </div>
@@ -320,7 +325,9 @@ export function ProductForm({ open, onClose, editing }: { open: boolean; onClose
         )}
 
         <div className="sm:col-span-2">
-          <p className="mb-1.5 text-sm font-medium text-hi">Images</p>
+          <p className="mb-1.5 text-sm font-medium text-hi">
+            Images<span className="ml-1.5 text-xs font-normal text-low">Optional</span>
+          </p>
           <FileDropzone images={images} max={MAX_PHOTOS} onChange={(imgs) => setValue('images', imgs, { shouldDirty: true })} />
         </div>
 
@@ -348,16 +355,20 @@ export function ProductForm({ open, onClose, editing }: { open: boolean; onClose
               {isService ? 'Taking bookings' : 'In stock'}
             </span>
             <span className="flex items-center gap-2.5 text-sm text-hi">
-              <Switch checked={trending} onChange={(v) => setValue('trending', v, { shouldDirty: true })} label="Trending" />
-              Trending
+              <Switch checked={trending} onChange={(v) => setValue('trending', v, { shouldDirty: true })} label="Show in Trending" />
+              Show in Trending
             </span>
           </div>
           {!isService && (
             <Field
-              label="Pieces in stock"
+              label={options.rows.length ? 'Shared pieces in stock' : 'Pieces in stock'}
               optional
               error={errors.stockQty?.message}
-              hint="Orders reduce it and it shows sold out at 0. Leave empty to manage with the switch."
+              hint={
+                options.rows.length
+                  ? 'Used by versions with no pieces of their own. Leave empty if you don\'t count.'
+                  : 'Orders reduce it and it shows sold out at 0. Leave empty if you don\'t count.'
+              }
             >
               <Input inputMode="numeric" placeholder="Not counted" className="sm:max-w-48" {...register('stockQty')} />
             </Field>
@@ -368,7 +379,9 @@ export function ProductForm({ open, onClose, editing }: { open: boolean; onClose
         {isService && (
           <div className="sm:col-span-2">
             <div className="mb-2 flex items-center justify-between gap-3">
-              <p className="text-sm font-medium text-hi">Ask before handing over</p>
+              <p className="text-sm font-medium text-hi">
+                Ask before handing over<span className="ml-1.5 text-xs font-normal text-low">Optional</span>
+              </p>
               {ask.fields.length < MAX_QUESTIONS && (
                 <Button type="button" variant="ghost" size="sm" icon={<Plus className="size-4" />} onClick={() => ask.append({ label: '', required: true })}>
                   Add question
@@ -396,7 +409,7 @@ export function ProductForm({ open, onClose, editing }: { open: boolean; onClose
               <div className="mt-3 flex flex-col gap-2">
                 {ask.fields.map((f, i) => (
                   <div key={f.id} className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-2">
-                    <Input placeholder="Event date" aria-label={`Question ${i + 1}`} maxLength={60} {...register(`ask.${i}.label`)} />
+                    <Input placeholder="Like Date or Place" aria-label={`Question ${i + 1}`} maxLength={60} {...register(`ask.${i}.label`)} />
                     <span className="flex items-center gap-2 text-xs text-mid">
                       <Switch
                         checked={watch(`ask.${i}.required`)}
@@ -419,7 +432,9 @@ export function ProductForm({ open, onClose, editing }: { open: boolean; onClose
         {/* what buyers ask before they buy; the assistant quotes these too */}
         <div className="sm:col-span-2">
           <div className="mb-2 flex items-center justify-between">
-            <p className="text-sm font-medium text-hi">Details</p>
+            <p className="text-sm font-medium text-hi">
+              Details<span className="ml-1.5 text-xs font-normal text-low">Optional</span>
+            </p>
             {details.fields.length < 20 && (
               <Button type="button" variant="ghost" size="sm" icon={<Plus className="size-4" />} onClick={() => details.append({ label: '', value: '' })}>
                 Add detail
@@ -430,15 +445,15 @@ export function ProductForm({ open, onClose, editing }: { open: boolean; onClose
             <p className="text-xs text-low">
               {isService
                 ? 'Duration, what is included, what is not, where it happens. Buyers see them on the page and the assistant answers from them.'
-                : 'Fabric, fit, length, care, what is in the box. Buyers see them on the product page.'}
+                : 'Material, size, weight, how to use or care for it, what is in the box. Buyers see them on the product page.'}
             </p>
           ) : (
             <div className="flex flex-col gap-2">
               {details.fields.map((f, i) => (
                 <div key={f.id} className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)_auto] items-center gap-2">
-                  <Input placeholder={isService ? 'Included' : 'Fabric'} aria-label="Detail label" maxLength={40} {...register(`details.${i}.label`)} />
+                  <Input placeholder={isService ? 'Duration' : 'Material'} aria-label="Detail label" maxLength={40} {...register(`details.${i}.label`)} />
                   <Input
-                    placeholder={isService ? 'Stay, breakfast, airport transfers' : 'Pure cotton, hand block print'}
+                    placeholder={isService ? '2 hours' : 'Pure cotton'}
                     aria-label="Detail value"
                     maxLength={300}
                     {...register(`details.${i}.value`)}
@@ -455,7 +470,9 @@ export function ProductForm({ open, onClose, editing }: { open: boolean; onClose
         {!isService && (
         <>
         <div className="flex flex-col gap-1.5 sm:col-span-2">
-          <p className="text-sm font-medium text-hi">Size chart</p>
+          <p className="text-sm font-medium text-hi">
+            Size chart<span className="ml-1.5 text-xs font-normal text-low">Optional</span>
+          </p>
           {sizeChart ? (
             <div className="flex items-center gap-3">
               <img src={sizeChart} alt="Size chart" className="h-20 w-28 rounded-md object-cover hairline" />
@@ -473,10 +490,12 @@ export function ProductForm({ open, onClose, editing }: { open: boolean; onClose
 
         {/* label details: what India's e-commerce and packaged-goods rules ask a listing to show */}
         <div className="border-t pt-4 sm:col-span-2">
-          <p className="text-sm font-medium text-hi">Label details</p>
+          <p className="text-sm font-medium text-hi">
+            Label details<span className="ml-1.5 text-xs font-normal text-low">Optional</span>
+          </p>
           <p className="mt-0.5 text-xs text-low">What a product label states. Buyers see these on the product page; fill in what applies.</p>
         </div>
-        <Field label="MRP (₹)" optional error={errors.mrp?.message} hint="Inclusive of all taxes. Your price can't be above it.">
+        <Field label="MRP (₹)" optional error={errors.mrp?.message} hint="Including all taxes. Your price cannot be more than this.">
           <Input inputMode="decimal" placeholder="1999" {...register('mrp')} />
         </Field>
         <Field label="Country of origin" optional error={errors.originCountry?.message}>
@@ -494,7 +513,7 @@ export function ProductForm({ open, onClose, editing }: { open: boolean; onClose
             error={errors.manufacturer?.message}
             hint="Name and address of the maker, packer or importer"
           >
-            <Textarea rows={2} maxLength={300} placeholder="Rangrez Handlooms, 12 Johari Bazaar, Jaipur, Rajasthan 302003" {...register('manufacturer')} />
+            <Textarea rows={2} maxLength={300} placeholder="Name, full address and PIN code" {...register('manufacturer')} />
           </Field>
           {business?.address && (
             <Button type="button" variant="ghost" size="sm" className="mt-1.5" icon={<Building2 className="size-4" />} onClick={fillFromBusiness}>
@@ -505,8 +524,8 @@ export function ProductForm({ open, onClose, editing }: { open: boolean; onClose
         </>
         )}
 
-        <Field label={isService ? 'SAC code' : 'HSN code'} optional error={errors.hsn?.message} hint="Printed on GST invoices">
-          <Input inputMode="numeric" maxLength={8} placeholder={isService ? '998555' : '6204'} {...register('hsn')} />
+        <Field label={isService ? 'SAC code' : 'HSN code'} optional error={errors.hsn?.message} hint="Printed on GST bills. Ask your CA if you are not sure.">
+          <Input inputMode="numeric" maxLength={8} placeholder={isService ? '6 digits' : '4 to 8 digits'} {...register('hsn')} />
         </Field>
         <Field label="GST rate" hint="Store default comes from Settings → GST">
           <Select {...register('gstRate')}>

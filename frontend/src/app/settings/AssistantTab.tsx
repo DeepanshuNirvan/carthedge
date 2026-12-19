@@ -71,12 +71,12 @@ function AutomationCard() {
         </ToggleRow>
         <Field
           label="What the assistant should know"
-          hint="Fabric care, sizing, anything not covered by your policies. It never makes these up; anything not here, it checks with you."
+          hint="Things buyers often ask that your policies do not cover. It only says what is written here. For anything else, it asks you."
         >
           <Textarea
             rows={4}
             maxLength={2000}
-            placeholder={'Kurtis are true to size.\nWe dispatch from Jaipur.'}
+            placeholder={'One point per line. Example:\nWe pack orders the same day.\nWe are closed on Sundays.'}
             value={notesValue}
             onChange={(e) => setNotes(e.target.value)}
           />

@@ -3,21 +3,141 @@ package messaging
 import (
 	"bytes"
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
+	"time"
 )
 
 // YCloud is CartHedge's WhatsApp Solution Partner for sellers on "CartHedge
 // pays": their WhatsApp account carries YCloud's credit line, and the joint
 // solution lets only the partner send, so those sellers' replies go out here.
-// Buyer messages still arrive on /webhooks/meta in Meta's own format, because
-// CartHedge's app subscribes to the account at signup. Everything
+// Buyer messages arrive on /webhooks/meta in Meta's own format, because
+// CartHedge's app subscribes to the account at signup, and also on
+// /webhooks/ycloud when YCloud's webhook is configured: whichever lands first
+// is kept, the other is a duplicate by message id. Everything
 // partner-specific lives in this file, so a partner switch touches only it.
 const ycloudAPI = "https://api.ycloud.com/v2"
+
+// ycloudSkew is how old a signed YCloud event may be. It bounds replay of a
+// captured request; YCloud's own retries are re-signed when they are sent.
+const ycloudSkew = 5 * time.Minute
+
+// VerifyYCloud checks a YCloud-Signature header ("t=unix,s=hex") against the
+// raw body: HMAC-SHA256 over "t.body" with the endpoint's signing secret.
+func VerifyYCloud(body []byte, header, secret string, now time.Time) bool {
+	if secret == "" {
+		return false
+	}
+	var ts string
+	var sigs []string
+	for _, part := range strings.Split(header, ",") {
+		k, v, ok := strings.Cut(strings.TrimSpace(part), "=")
+		if !ok {
+			continue
+		}
+		switch k {
+		case "t":
+			if ts != "" {
+				return false
+			}
+			ts = v
+		case "s":
+			sigs = append(sigs, v)
+		}
+	}
+	sec, err := strconv.ParseInt(ts, 10, 64)
+	if err != nil {
+		return false
+	}
+	if d := now.Sub(time.Unix(sec, 0)); d > ycloudSkew || d < -ycloudSkew {
+		return false
+	}
+	mac := hmac.New(sha256.New, []byte(secret))
+	mac.Write([]byte(ts + "."))
+	mac.Write(body)
+	want := mac.Sum(nil)
+	for _, s := range sigs {
+		if got, err := hex.DecodeString(s); err == nil && hmac.Equal(want, got) {
+			return true
+		}
+	}
+	return false
+}
+
+// parseYCloud reads a YCloud event into the same Inbound the Meta parser
+// produces. Its routing key is the business number (to / from), not Meta's
+// phone_number_id, so ExternalID carries that number in E.164 and the
+// service resolves it. ContactID is the buyer's number without "+", the shape
+// Meta's wa_id has, so both feeds land in the same thread.
+func parseYCloud(body []byte) []Inbound {
+	type message struct {
+		Wamid string `json:"wamid"`
+		From  string `json:"from"`
+		To    string `json:"to"`
+		Type  string `json:"type"`
+		Text  struct {
+			Body string `json:"body"`
+		} `json:"text"`
+		Image struct {
+			Caption string `json:"caption"`
+		} `json:"image"`
+		Button struct {
+			Text string `json:"text"`
+		} `json:"button"`
+		Interactive struct {
+			ButtonReply struct {
+				Title string `json:"title"`
+			} `json:"button_reply"`
+			ListReply struct {
+				Title string `json:"title"`
+			} `json:"list_reply"`
+		} `json:"interactive"`
+		CustomerProfile struct {
+			Name string `json:"name"`
+		} `json:"customerProfile"`
+	}
+	var ev struct {
+		Type     string   `json:"type"`
+		Inbound  *message `json:"whatsappInboundMessage"`
+		Outbound *message `json:"whatsappMessage"`
+	}
+	if json.Unmarshal(body, &ev) != nil {
+		return nil
+	}
+	digits := func(n string) string { return strings.TrimPrefix(e164(n), "+") }
+	switch {
+	case ev.Type == "whatsapp.inbound_message.received" && ev.Inbound != nil:
+		m := ev.Inbound
+		text := firstNonEmpty(m.Text.Body, m.Image.Caption, m.Interactive.ButtonReply.Title,
+			m.Interactive.ListReply.Title, m.Button.Text)
+		// a buyer hidden behind a username has no number to reply to
+		if text == "" || m.From == "" || m.To == "" {
+			return nil
+		}
+		if m.Type == "image" {
+			text = "[sent a photo] " + text
+		}
+		return []Inbound{{Channel: "whatsapp", ExternalID: e164(m.To), ContactID: digits(m.From),
+			Name: m.CustomerProfile.Name, MessageID: m.Wamid, Text: text}}
+	case ev.Type == "whatsapp.smb.message.echoes" && ev.Outbound != nil:
+		// the seller typing in the WhatsApp Business app (coexistence)
+		m := ev.Outbound
+		if m.Text.Body == "" || m.From == "" || m.To == "" {
+			return nil
+		}
+		return []Inbound{{Channel: "whatsapp", ExternalID: e164(m.From), ContactID: digits(m.To),
+			MessageID: m.Wamid, Text: m.Text.Body, Echo: true}}
+	}
+	return nil
+}
 
 // errPartner marks a refusal from YCloud; its detail is logged, never shown.
 var errPartner = errors.New("ycloud request failed")

@@ -82,7 +82,7 @@ export function GstTab() {
               ))}
             </Select>
           </Field>
-          <Field label="Usual HSN code" optional hint="4, 6 or 8 digits, like 6204 for women's garments">
+          <Field label="Usual HSN code" optional hint="4, 6 or 8 digits. Your CA can tell you yours.">
             <Input inputMode="numeric" maxLength={8} value={draft.defaultHsn} onChange={(e) => update({ defaultHsn: e.target.value.replace(/\D/g, '') })} />
           </Field>
           <Field label="Invoice prefix" hint={`Next invoice looks like ${prefix}/${fyShort()}/0001. Numbering restarts each April`}>

@@ -19,6 +19,7 @@ import (
 	"carthedge/internal/secure"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -187,6 +188,9 @@ func (s *Service) ConnectChannel(ctx context.Context, bizID, channel, externalID
 	if externalID == "" || token == "" {
 		return errors.New("account id and access token are required")
 	}
+	if err := s.Taken(ctx, bizID, channel, externalID, phone); err != nil {
+		return err
+	}
 	if channel == "instagram" {
 		if err := s.client.SubscribeInstagram(ctx, token); err != nil {
 			s.log.Error("instagram webhook subscribe failed", "businessId", bizID, "err", err)
@@ -210,10 +214,38 @@ func (s *Service) ConnectChannel(ctx context.Context, bizID, channel, externalID
 		  access_token=excluded.access_token, status='connected',
 		  expires_at=excluded.expires_at, billing=excluded.billing, phone=excluded.phone, updated_at=now()`,
 		bizID, channel, externalID, displayName, enc, expiresAt, billing, phone)
+	// unique (channel, external_id) and the WhatsApp number index: one
+	// Instagram account or WhatsApp number belongs to one business only
+	if pgErr := (*pgconn.PgError)(nil); errors.As(err, &pgErr) && pgErr.Code == "23505" {
+		if channel == "whatsapp" {
+			return errors.New("this WhatsApp number is already connected to another CartHedge store")
+		}
+		return errors.New("this Instagram account is already connected to another CartHedge store")
+	}
 	if err != nil {
-		return errors.New("this account is already connected to another business")
+		s.log.Error("store channel connection failed", "businessId", bizID, "channel", channel, "err", err)
+		return errors.New("could not save the connection — try again")
 	}
 	return nil
+}
+
+// Taken refuses an account another business already holds, before anything is
+// done with it on Meta's or the partner's side. The unique indexes stay the
+// guarantee under a race; this is the early, readable answer.
+func (s *Service) Taken(ctx context.Context, bizID, channel, externalID, phone string) error {
+	var other bool
+	if err := s.pool.QueryRow(ctx, `select exists(select 1 from channel_connections
+		where channel=$1 and business_id<>$2 and (external_id=$3 or ($1='whatsapp' and $4<>'' and phone=$4)))`,
+		channel, bizID, externalID, phone).Scan(&other); err != nil {
+		return errors.New("could not check the account — try again")
+	}
+	if !other {
+		return nil
+	}
+	if channel == "whatsapp" {
+		return errors.New("this WhatsApp number is already connected to another CartHedge store")
+	}
+	return errors.New("this Instagram account is already connected to another CartHedge store")
 }
 
 func (s *Service) Disconnect(ctx context.Context, bizID, channel string) error {
@@ -263,7 +295,29 @@ func (s *Service) ListChannels(ctx context.Context, bizID string) ([]httpx.M, er
 // Receive routes each inbound DM to its business, appends it to the thread and
 // marks the conversation for the next parse pass.
 func (s *Service) Receive(ctx context.Context, body []byte) {
-	for _, in := range parseWebhook(body) {
+	s.receive(ctx, parseWebhook(body))
+}
+
+// ReceivePartner takes a YCloud event. YCloud names the business by its
+// number, so the number is resolved to the connection's routing key, and only
+// for a seller connected through the partner: a number on a seller's own Meta
+// billing is never reached this way.
+func (s *Service) ReceivePartner(ctx context.Context, body []byte) {
+	ins := parseYCloud(body)
+	keep := ins[:0]
+	for _, in := range ins {
+		if err := s.pool.QueryRow(ctx, `select external_id from channel_connections
+			where channel='whatsapp' and billing='partner' and phone=$1 and status='connected'`, in.ExternalID).Scan(&in.ExternalID); err != nil {
+			s.log.Warn("partner inbound for unknown number")
+			continue
+		}
+		keep = append(keep, in)
+	}
+	s.receive(ctx, keep)
+}
+
+func (s *Service) receive(ctx context.Context, ins []Inbound) {
+	for _, in := range ins {
 		// Meta retries until it gets a 200. Without this a retry re-bumps the
 		// unread count and re-triggers the AI parse on the same message.
 		if s.alreadySeen(ctx, in.MessageID) {

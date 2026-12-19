@@ -6,6 +6,45 @@ Background and the reasons for this route: [WHATSAPP-INSTAGRAM-GO-LIVE.md](WHATS
 
 ---
 
+## Status on 19 December 2026 (read this first)
+
+Done, checked in both dashboards:
+
+| Thing | Value |
+|---|---|
+| YCloud Tech Partner | **Approved**, Free plan, 0 / 20 channels. Menu is now **Partners** (not "Partner → Tech Partner") |
+| Meta partner solution | `CartHedge` with YCloud app `2892949377516980`, **Solution ID `1832922721304254`**, status **Pending** until YCloud accepts |
+| YCloud → Partners → Self-Hosted Embedded Signup → Solution ID | `1832922721304254` saved |
+| Meta configuration | Template "WhatsApp Embedded Signup Configuration With 60 Expiration Token", **Configuration ID `1171510469079258`** (the manual wizard only offers "General", so the template is the way) |
+| Meta WhatsApp webhook | `https://carthedge.in/webhooks/meta`, fields `messages`, `smb_message_echoes`, `account_update`, `message_template_status_update`, `partner_solutions` |
+| YCloud API key | Created, kept by the owner |
+
+Code (19 Dec): sellers only ever see "CartHedge pays" when the Solution ID is set; one WhatsApp number and one Instagram account can belong to one store only (checked before anything is billed, and a database rule under it); every paid plan includes WhatsApp (`waManaged`, migration 0021); a second route `/webhooks/ycloud` receives buyer messages from YCloud as well, in case Meta does not deliver a partner seller's messages to CartHedge's own webhook.
+
+**Left to do, in order:**
+
+1. **YCloud accepts the solution.** YCloud → Partners → Overview → Get support → ticket: "Please accept Meta partner solution 1832922721304254 (CartHedge, Meta app 1701370170936187)." Meta → Partner Solutions then shows **Active**. Never click "Cancel request".
+2. **YCloud webhook** (5 minutes):
+   - YCloud → **Developers** → **Webhook** → **Add Endpoints**.
+   - Endpoints URL: `https://carthedge.in/webhooks/ycloud`
+   - Events: `whatsapp.inbound_message.received` and `whatsapp.smb.message.echoes` → **Confirm**.
+   - Copy the endpoint's signing **secret** (starts `whsec_`). It becomes `YCLOUD_WEBHOOK_SECRET`.
+3. **Top up** YCloud → Settings → Billing → Recharge ($10–20 to test, about $50 for real sellers). Turn on the low-balance alert if offered. At $0 sellers' replies stop.
+4. **Server** (Lightsail, `~/carthedge/deploy/.env`), add:
+   ```
+   META_WA_CONFIG_ID=1171510469079258
+   META_WA_SOLUTION_ID=1832922721304254
+   YCLOUD_API_KEY=<the key>
+   YCLOUD_WEBHOOK_SECRET=<the whsec_ secret>
+   WHATSAPP_SELLER_CHANNEL=on
+   ```
+   then `cd ~/carthedge && git pull && sudo docker compose -f deploy/docker-compose.prod.yml --env-file deploy/.env up -d --build`. Only after step 1 is Active, or sellers will see the button and fail.
+5. **Test with one phone** (Part E below). YCloud → Partners → Overview should then show 1 / 20 channels.
+
+The older sections below are kept for the record; where they say Render, read Lightsail `deploy/.env`.
+
+---
+
 ## Where you stand today (checked in your Meta dashboard, 15 Nov 2026)
 
 | Thing | State |

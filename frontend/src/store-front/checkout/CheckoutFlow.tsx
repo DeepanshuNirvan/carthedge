@@ -280,7 +280,7 @@ export function CheckoutFlow({ ctx, onDone }: { ctx: CheckoutContext; onDone: ()
                 type="tel"
                 inputMode="numeric"
                 autoComplete="tel"
-                placeholder="98xxxxxxx0"
+                placeholder="10-digit mobile number"
                 value={phone}
                 onChange={(e) => setPhone(e.target.value)}
               />

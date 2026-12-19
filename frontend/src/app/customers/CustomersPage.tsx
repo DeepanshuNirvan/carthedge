@@ -246,7 +246,7 @@ export default function CustomersPage() {
     <>
       <PageHeader
         title="Customers"
-        subtitle="Your buyer ledger, with COD risk built in"
+        subtitle="Everyone who bought from you, and who may refuse COD"
         actions={
           <>
             <div className="relative basis-full sm:basis-auto">
@@ -312,7 +312,7 @@ export default function CustomersPage() {
         <EmptyState
           icon={<Users className="size-5" />}
           title="No customers yet"
-          message="Every order automatically builds your ledger, LTV, repeat rate and COD behaviour included."
+          message="Each order adds the buyer here, with what they spent, how often they come back and how they handle COD."
         />
       )}
 

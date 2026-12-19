@@ -99,7 +99,7 @@ export default function BroadcastsPage() {
 
   return (
     <>
-      <PageHeader title="Broadcasts" subtitle="Collection drops and announcements over WhatsApp, to buyers who asked for them" />
+      <PageHeader title="Broadcasts" subtitle="New stock and offers on WhatsApp, sent only to buyers who asked for them" />
       <div className="grid items-start gap-4 lg:grid-cols-5 lg:items-stretch">
         <Card className="lg:col-span-3">
           <CardHeader title="Compose a drop" />
@@ -115,7 +115,7 @@ export default function BroadcastsPage() {
             )}
             <div className="grid gap-4 sm:grid-cols-2">
               <Field label="Name">
-                <Input placeholder="Diwali collection drop" maxLength={80} value={name} onChange={(e) => setName(e.target.value)} />
+                <Input placeholder="Like New arrivals or Festive sale" maxLength={80} value={name} onChange={(e) => setName(e.target.value)} />
               </Field>
               <Field label="Audience">
                 <Select value={segment} onChange={(e) => setSegment(e.target.value as Broadcast['segment'])}>
@@ -141,11 +141,11 @@ export default function BroadcastsPage() {
                 . They tick a box at checkout or reply START, and every message ends with their own stop link.
               </span>
             </p>
-            <Field label="Message" hint={`Keep it personal, broadcasts that read like DMs convert best. ${STORE_LINK} becomes your store link.`}>
+            <Field label="Message" hint={`Write it like a normal chat message, those get the most replies. ${STORE_LINK} becomes your store link.`}>
               <Textarea
                 rows={5}
                 maxLength={1000}
-                placeholder={'Naya collection aa gaya! ✨\nPehle 20 orders pe free shipping.\n' + STORE_LINK}
+                placeholder={'Naya stock aa gaya! ✨\nPehle 20 orders pe free delivery.\n' + STORE_LINK}
                 value={message}
                 onChange={(e) => setMessage(e.target.value)}
               />
@@ -283,7 +283,7 @@ export default function BroadcastsPage() {
             <EmptyState
               icon={<Podcast className="size-5" />}
               title="No broadcasts yet"
-              message="Your past buyers are your warmest audience. Announce the next drop to the ones who asked for offers."
+              message="Past buyers are the most likely to buy again. Tell the ones who asked for offers about your new stock."
             />
           )}
         </div>

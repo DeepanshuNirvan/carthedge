@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Check, ImagePlus, Images, Plus, RotateCcw, Trash2, X } from 'lucide-react';
 import type { Product, ProductOption, Variant } from '@/api/types';
 import { uploadFile } from '@/api/uploads';
@@ -53,6 +53,17 @@ function suggestionsFor(name: string): string[] {
 }
 
 const groupNames = ['Size', 'Colour', 'Material', 'Style', 'Storage', 'Finish', 'Weight', 'Pack'];
+
+/** Shows a small label above the control on the first row only, so the columns explain themselves. */
+function Cell({ label, show, children }: { label: string; show: boolean; children: ReactNode }) {
+  if (!show) return <>{children}</>;
+  return (
+    <label className="flex min-w-0 flex-col gap-1 text-xs text-low">
+      {label}
+      {children}
+    </label>
+  );
+}
 
 export const emptyOptions: OptionsState = { groups: [], rows: [], removed: [] };
 
@@ -143,7 +154,7 @@ export function checkOptions(state: OptionsState, mrp: number | null): string | 
       values.add(value.toLowerCase());
     }
   }
-  if (state.groups.length > 0 && state.rows.length === 0) return 'Bring back at least one combination, or remove the options.';
+  if (state.groups.length > 0 && state.rows.length === 0) return 'Bring back at least one version, or remove the options.';
   for (const r of state.rows) {
     const label = comboLabel(state.groups, r.combo);
     const price = r.price === '' ? 0 : rupeesToPaise(r.price);
@@ -308,7 +319,9 @@ export function OptionsEditor({
   return (
     <div className="sm:col-span-2">
       <div className="flex items-center justify-between gap-3">
-        <p className="text-sm font-medium text-hi">Options</p>
+        <p className="text-sm font-medium text-hi">
+          Options<span className="ml-1.5 text-xs font-normal text-low">Optional</span>
+        </p>
         {groups.length > 0 && groups.length < MAX_GROUPS && (
           <Button type="button" variant="ghost" size="sm" icon={<Plus className="size-4" />} onClick={() => addGroup('')}>
             Add option
@@ -316,7 +329,7 @@ export function OptionsEditor({
         )}
       </div>
       <p className="mt-0.5 text-xs text-low">
-        What a buyer picks: size, colour, storage, finish. Every combination gets its own price and stock.
+        Only if buyers choose something, like a size or a colour. Each version (like M / Red) can have its own price and stock.
       </p>
 
       {groups.length === 0 && (
@@ -351,7 +364,7 @@ export function OptionsEditor({
                   maxLength={30}
                   placeholder="Option name, like Size"
                   aria-label="Option name"
-                  className="h-10 min-w-0 flex-1 sm:max-w-60"
+                  className="h-10 min-w-0 flex-1 basis-full sm:basis-auto sm:max-w-60"
                   // naming it Colour, Finish or Print turns its photo slots on; never off, so a seller's own choice stands
                   onChange={(e) => updateGroup(g.key, { name: e.target.value, photos: g.photos || looksVisual(e.target.value) })}
                 />
@@ -361,9 +374,10 @@ export function OptionsEditor({
                     label={`Photos for each ${g.name || 'choice'}`}
                     onChange={(photos) => updateGroup(g.key, { photos })}
                   />
-                  Photos per choice
+                  Photo for each choice
                 </span>
                 <IconButton
+                  className="ml-auto sm:ml-0"
                   label={`Remove ${g.name || 'option'}`}
                   onClick={() => {
                     setGroups(groups.filter((x) => x.key !== g.key));
@@ -415,7 +429,7 @@ export function OptionsEditor({
                 {g.values.length < MAX_VALUES && (
                   <Input
                     value={drafts[g.key] ?? ''}
-                    placeholder={g.values.length ? 'Add another' : `Add ${g.name ? g.name.toLowerCase() : 'choices'}, comma between`}
+                    placeholder={g.values.length ? 'Add more' : 'Type and press Enter'}
                     aria-label={`Add a ${g.name || 'choice'}`}
                     className="h-10 w-auto min-w-0 flex-1 basis-40"
                     onChange={(e) => setDrafts((d) => ({ ...d, [g.key]: e.target.value }))}
@@ -429,6 +443,8 @@ export function OptionsEditor({
                   />
                 )}
               </div>
+
+              {g.values.length === 0 && <p className="mt-2 text-xs text-low">Add many at once with commas, like S, M, L</p>}
 
               {unused.length > 0 && (
                 <div className="mt-2 flex flex-wrap items-center gap-1.5">
@@ -468,7 +484,7 @@ export function OptionsEditor({
         <div className="mt-4">
           <div className="mb-2 flex items-center justify-between gap-3">
             <p className="text-xs font-medium text-mid">
-              {rows.length} {rows.length === 1 ? 'combination' : 'combinations'}
+              {rows.length} {rows.length === 1 ? 'version' : 'versions'} to sell
             </p>
             {removed.length > 0 && (
               <button type="button" onClick={restore} className="inline-flex items-center gap-1 text-xs font-medium text-jade-ink hover:underline">
@@ -479,28 +495,38 @@ export function OptionsEditor({
           <div className="flex flex-col gap-2">
             {rows.map((r, i) => {
               const label = comboLabel(groups, r.combo);
+              const head = i === 0;
               return (
                 <div
                   key={comboKey(groups, r.combo)}
-                  className="grid grid-cols-[1fr_1fr_1fr_auto_auto] items-center gap-2 sm:grid-cols-[minmax(0,1fr)_90px_90px_80px_auto_auto]"
+                  className="grid grid-cols-[1fr_1fr_1fr_auto_auto] items-end gap-2 sm:grid-cols-[minmax(0,1fr)_90px_90px_80px_auto_auto]"
                 >
-                  <span className="col-span-5 truncate text-sm font-medium text-hi sm:col-span-1">{label}</span>
-                  <Input
-                    placeholder={basePrice || 'Same'}
-                    aria-label={`Price of ${label}`}
-                    inputMode="decimal"
-                    value={r.price}
-                    onChange={(e) => setRow(i, { price: e.target.value })}
-                  />
-                  <Input placeholder="SKU" aria-label={`SKU of ${label}`} value={r.sku} onChange={(e) => setRow(i, { sku: e.target.value })} />
-                  <Input
-                    placeholder="Qty"
-                    aria-label={`Pieces of ${label} (empty = not counted)`}
-                    inputMode="numeric"
-                    value={r.stockQty}
-                    onChange={(e) => setRow(i, { stockQty: e.target.value.replace(/\D/g, '') })}
-                  />
-                  <Switch checked={r.inStock} onChange={(inStock) => setRow(i, { inStock })} label={`${label} in stock`} />
+                  <span className="col-span-5 truncate text-sm font-medium text-hi sm:col-span-1 sm:pb-3">{label}</span>
+                  <Cell label="Price ₹" show={head}>
+                    <Input
+                      placeholder={basePrice || 'Same'}
+                      aria-label={`Price of ${label}`}
+                      inputMode="decimal"
+                      value={r.price}
+                      onChange={(e) => setRow(i, { price: e.target.value })}
+                    />
+                  </Cell>
+                  <Cell label="Item code" show={head}>
+                    <Input aria-label={`Item code of ${label}`} value={r.sku} onChange={(e) => setRow(i, { sku: e.target.value })} />
+                  </Cell>
+                  <Cell label="Pieces" show={head}>
+                    <Input
+                      aria-label={`Pieces of ${label} (empty = not counted)`}
+                      inputMode="numeric"
+                      value={r.stockQty}
+                      onChange={(e) => setRow(i, { stockQty: e.target.value.replace(/\D/g, '') })}
+                    />
+                  </Cell>
+                  <Cell label="In stock" show={head}>
+                    <span className="flex h-11 items-center">
+                      <Switch checked={r.inStock} onChange={(inStock) => setRow(i, { inStock })} label={`${label} in stock`} />
+                    </span>
+                  </Cell>
                   <IconButton label={`Remove ${label}`} onClick={() => removeRow(i)}>
                     <Trash2 className="size-4" />
                   </IconButton>
@@ -509,8 +535,8 @@ export function OptionsEditor({
             })}
           </div>
           <p className="mt-1.5 text-xs text-low">
-            Empty price uses the product price. Qty is the pieces you have of that combination; orders draw it down, empty means not
-            counted. Remove a combination you don&apos;t make.
+            Empty price uses the product price. Pieces is how many you have; orders reduce it. Leave it empty if you don&apos;t count.
+            Delete a version you don&apos;t sell.
           </p>
         </div>
       )}

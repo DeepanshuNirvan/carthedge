@@ -101,12 +101,12 @@ export function UpiPayPanel({ info, onClaimed }: { info: CheckoutInfo; onClaimed
       <div className="border-t pt-3">
         <Field
           label="Payment reference / UTR"
-          hint="Your UPI app shows it on the success screen, the seller checks it against their bank"
+          hint="Your UPI app shows this number after you pay. The seller uses it to find your payment."
         >
           <Input
             value={reference}
             autoComplete="off"
-            placeholder="e.g. 418923456789"
+            placeholder="12-digit number"
             onChange={(e) => setReference(e.target.value)}
             className="font-mono"
           />

@@ -153,7 +153,7 @@ function TrackView() {
                   />
                 </Field>
                 <Field label="Mobile number">
-                  <Input type="tel" inputMode="numeric" autoComplete="tel" placeholder="98xxxxxxx0" value={phone} onChange={(e) => setPhone(e.target.value)} />
+                  <Input type="tel" inputMode="numeric" autoComplete="tel" placeholder="10-digit mobile number" value={phone} onChange={(e) => setPhone(e.target.value)} />
                 </Field>
                 <Button type="submit" size="lg" loading={busy} className="mt-1">
                   Track order

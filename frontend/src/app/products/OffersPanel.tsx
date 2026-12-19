@@ -182,7 +182,7 @@ function OffersList() {
           <EmptyState
             icon={<BadgePercent className="size-5" />}
             title="No offers yet"
-            message="A first-order code like WELCOME10 nudges hesitant buyers."
+            message="A code like WELCOME10 helps new buyers place their first order."
           />
         )}
       </div>

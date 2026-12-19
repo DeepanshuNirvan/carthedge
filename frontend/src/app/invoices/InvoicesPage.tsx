@@ -88,7 +88,7 @@ export default function InvoicesPage() {
     <>
       <PageHeader
         title="Invoices"
-        subtitle="GST invoices from your orders, numbered by financial year. Create one from the order drawer; refunds add credit notes."
+        subtitle="GST bills for your orders, numbered fresh each April. Open an order to create one. Refunds add a credit note."
       />
       {isLoading ? (
         <Skeleton className="h-64" />

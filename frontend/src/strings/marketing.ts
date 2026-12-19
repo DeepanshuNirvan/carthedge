@@ -125,7 +125,7 @@ export const autopilot = {
     {
       key: 'cod',
       title: 'COD confirmation',
-      on: 'Link and store orders re-confirm intent before dispatch, with an optional ₹50 to ₹100 UPI token.',
+      on: 'Before a COD order ships, the buyer confirms they still want it. You can also ask for a ₹50 to ₹100 UPI advance.',
       off: 'COD orders ship as placed.',
       defaultOn: true,
     },
@@ -223,10 +223,10 @@ export const journey = {
   sub: 'Orders from chats, links and your store land in the same place, and the buyer hears about every step on the chat they came from.',
   columns: [
     { status: 'new', label: 'New', note: 'Order code and payment link sent in the chat' },
-    { status: 'confirmed', label: 'Confirmed', note: 'Paid by UPI, or COD intent re-confirmed' },
+    { status: 'confirmed', label: 'Confirmed', note: 'Paid by UPI, or COD confirmed by the buyer' },
     { status: 'packed', label: 'Packed', note: 'Packing slip and invoice ready' },
     { status: 'shipped', label: 'Shipped', note: 'Courier and tracking id sent on WhatsApp' },
-    { status: 'delivered', label: 'Delivered', note: 'Buyer told, invoice numbered, customer ledger updated' },
+    { status: 'delivered', label: 'Delivered', note: 'Buyer told, invoice ready, customer list updated' },
   ],
   card: { buyer: 'Priya', item: 'Rose Chikankari Kurti, M', code: 'CH-4F7K2Q', total: 149900, source: 'Instagram' },
   // the other orders already on the board, one per lane, from every way an order arrives
@@ -248,7 +248,7 @@ export const calculator = {
   sub: 'Re-confirming COD before dispatch is one of the switches above. Put in your numbers to see what it keeps.',
   orders: 'Orders per month',
   aov: 'Average order value',
-  rto: 'Current refusal rate',
+  rto: 'COD orders refused now',
   savedLabel: 'Kept every month',
   lossNow: 'Lost to refusals today',
   withUs: 'With COD confirmation',
@@ -259,7 +259,7 @@ export const calculator = {
 // the whole shop behind the chat: one desk per job, each with a sample of the real screen
 export const features = {
   title: 'The whole shop, already built',
-  sub: 'Catalog, links, orders, returns, GST and reports live in the same app the assistant works from. Open any desk.',
+  sub: 'Catalog, links, orders, returns, GST and reports, all in the same app. Tap any one to see it.',
   sample: 'Sample data',
   desks: [
     {
@@ -267,10 +267,10 @@ export const features = {
       label: 'Catalog & stock',
       lede: 'Every size, colour and photo, with stock that keeps itself honest',
       items: [
-        { title: 'Options that fit the product', copy: 'Up to three groups, like size, colour or finish. Every combination gets its own price, SKU, stock and photos.' },
+        { title: 'Options that fit the product', copy: 'Up to three groups, like size, colour or weight. Every mix gets its own price, stock and photos.' },
         { title: 'Stock that counts itself', copy: 'Orders draw it down and sold out shows at zero. Cancellations and received returns put it back.' },
         { title: 'Label details', copy: 'MRP, country of origin and maker on every product page. A price can never cross its MRP.' },
-        { title: 'Bulk import', copy: 'Bring the whole catalog in one CSV, checked row by row before anything is saved.' },
+        { title: 'Bulk import', copy: 'Bring the whole catalog in from one sheet (CSV). Every row is checked before anything is saved.' },
         { title: 'Offers with limits', copy: 'Percent or flat codes with a cap, minimum order, first order only and uses per buyer.' },
         { title: 'Reseller prices and waitlists', copy: 'A second price list for resellers. Sold-out items collect numbers for the restock.' },
       ],
@@ -283,7 +283,7 @@ export const features = {
         { title: 'Product, cart and custom links', copy: 'Send one item or a ready cart, or type any item and price in ten seconds.' },
         { title: 'QR codes and live counts', copy: 'Every link gets a QR code and a WhatsApp share, with clicks and orders counted.' },
         { title: 'A storefront in your name', copy: 'Your logo and code in the URL, with filters, a trending row, live offers and a policies page.' },
-        { title: 'Checkout without an account', copy: 'Phone OTP, a coupon box, then UPI, card or COD. Totals are quoted by the server.' },
+        { title: 'Checkout without an account', copy: 'Phone OTP, a coupon box, then UPI, card or COD. The total is worked out for them, never typed by hand.' },
         { title: 'Buyers track it themselves', copy: 'The order page shows live status, courier and tracking id. “Order kahan hai?” stops.' },
         { title: 'Self-service inside your rules', copy: 'Buyers cancel, change the address or ask for a return, each step confirmed by OTP.' },
       ],
@@ -293,7 +293,7 @@ export const features = {
       label: 'Orders & shipping',
       lede: 'Every source lands on one board, and the busywork comes in bulk',
       items: [
-        { title: 'One board for every order', copy: 'Instagram, links, storefront and walk-ins on one kanban, with search, filters and a table view.' },
+        { title: 'One board for every order', copy: 'Instagram, links, storefront and walk-ins on one board, with search, filters and a list view.' },
         { title: 'Bulk actions', copy: 'Select up to 100 orders to change status, print packing slips or a pick list, or cancel.' },
         { title: 'Packing slips with a QR', copy: 'Both addresses, the items and the COD amount to collect, with a QR to the order page.' },
         { title: 'Dropped checkouts', copy: 'See who verified their number but did not order this week, and what was in the cart.' },
@@ -320,7 +320,7 @@ export const features = {
       lede: 'Paid into your account, invoiced the way your CA expects',
       items: [
         { title: 'GST invoices your CA can file', copy: 'Tax invoice or bill of supply, HSN and rate per product, numbered fresh each financial year.' },
-        { title: 'CGST and SGST, or IGST', copy: 'Split by the place of supply on the delivery address, with the buyer’s GSTIN for B2B.' },
+        { title: 'CGST and SGST, or IGST', copy: 'Worked out from the delivery state. Add the buyer’s GSTIN when a business buys.' },
         { title: 'Your own Razorpay', copy: 'Buyer money settles in your account. CartHedge never holds it and takes no cut.' },
         { title: 'UPI, cards and COD', copy: 'UPI opens GPay or PhonePe directly. COD can ask for a ₹50 to ₹100 token first.' },
         { title: 'Checkout charges', copy: 'Free delivery above an amount, a COD charge, a pay-online discount and a COD limit. One total everywhere.' },
@@ -333,11 +333,11 @@ export const features = {
       lede: 'Numbers in rupees, and what to do about them',
       items: [
         { title: 'Today at a glance', copy: 'Sales today, month revenue, pending orders, COD at risk and your repeat rate.' },
-        { title: 'Money kept from RTO', copy: 'A meter of rupees saved from refused COD this month, against your old refusal rate.' },
-        { title: 'Suggestions that point somewhere', copy: 'Best sellers, buyers to watch, and the best window for your next drop.' },
-        { title: 'Customer ledger', copy: 'Lifetime value, repeat orders, returns and COD refusals on every buyer.' },
+        { title: 'Money saved on returned COD', copy: 'How many rupees you kept this month because fewer COD parcels came back.' },
+        { title: 'Tips you can act on', copy: 'Best sellers, buyers to watch, and the best time to post new stock.' },
+        { title: 'Customer list', copy: 'What each buyer spent, how often they order, their returns and COD refusals.' },
         { title: 'Monthly report', copy: 'Export the month for your accountant in one tap.' },
-        { title: 'Drops to buyers who said yes', copy: 'Plan new-collection broadcasts by segment. Only buyers who opted in receive them.' },
+        { title: 'Offers to buyers who said yes', copy: 'Send new stock and offers to groups of buyers. Only buyers who agreed get them.' },
       ],
     },
     {
@@ -347,7 +347,7 @@ export const features = {
       items: [
         { title: 'Keys kept locked', copy: 'Your Razorpay keys and Instagram connection are stored encrypted, and the connection renews itself.' },
         { title: 'Official Instagram login', copy: 'No password sharing. Every message from Instagram is checked to be genuine. Disconnect anytime.' },
-        { title: 'Your business, walled off', copy: 'Each store is isolated. No seller can ever see another seller’s orders or buyers.' },
+        { title: 'Your business, walled off', copy: 'Each store is kept separate. No seller can ever see another seller’s orders or buyers.' },
         { title: 'Sessions you control', copy: 'Changing your password signs out every other device at once.' },
         { title: 'Consent on record', copy: 'Every buyer’s yes or no to offers is kept with the words, the place and the time.' },
         { title: 'Ready for India’s data law', copy: 'Export everything in one file, erase a buyer on request, or delete your account with 30 days to undo it.' },
@@ -389,7 +389,7 @@ export const trust = {
   title: 'Your money settles in your account',
   points: [
     { title: 'Razorpay in your name', copy: 'Buyers pay through your own Razorpay account. CartHedge never holds seller money.' },
-    { title: 'Your data stays yours', copy: 'Catalog, customers and orders are isolated per business, and channel tokens are encrypted at rest.' },
+    { title: 'Your data stays yours', copy: 'Only you can see your catalog, customers and orders. Your Instagram and WhatsApp connections are stored encrypted.' },
     { title: 'Official Instagram login', copy: 'Connect with the official Instagram API. No password sharing, disconnect anytime.' },
   ],
 };
@@ -398,7 +398,7 @@ export const guides = {
   title: 'Live by tonight',
   steps: [
     { title: 'Create your business', copy: 'Name, WhatsApp and Instagram. Your trial starts at once.' },
-    { title: 'Add your products', copy: 'One by one or a bulk CSV, with variants, reseller prices and photos.' },
+    { title: 'Add your products', copy: 'One by one or many at once from a sheet, with sizes, colours, reseller prices and photos.' },
     { title: 'Connect Instagram', copy: 'One tap with the official login, and the assistant starts replying.' },
     { title: 'Share your link', copy: 'Put the store link in your bio and approve orders as they arrive.' },
   ],
@@ -408,7 +408,7 @@ export const guides = {
     { q: 'Will the assistant make things up?', a: 'No. Prices, sizes, stock and delivery come from your catalog and your notes. Anything it cannot answer, it checks with you, and complaints or bargaining are handed over to you.' },
     { q: 'Can I stop it replying?', a: 'Yes. Auto-reply is a switch, and replying to a chat yourself (from CartHedge or the Instagram app) pauses the assistant on that chat.' },
     { q: 'Where does the payment go?', a: 'Straight to your own Razorpay account or UPI. CartHedge charges a monthly plan and never takes a cut of your sales.' },
-    { q: 'How does it cut COD refusals?', a: 'Before a COD order ships, the buyer re-confirms the exact order, optionally with a small UPI token. Serial refusers are flagged in your customer ledger.' },
+    { q: 'How does it cut COD refusals?', a: 'Before a COD order ships, the buyer re-confirms the exact order, optionally with a small UPI token. Buyers who refuse often are marked in your customer list.' },
     { q: 'What happens after the trial?', a: 'Pick a plan inside the app. Until then your data stays safe and the store simply pauses.' },
   ],
 };

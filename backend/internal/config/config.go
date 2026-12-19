@@ -86,6 +86,9 @@ type Config struct {
 	MetaWAConfigID   string
 	MetaWASolutionID string
 	YCloudAPIKey     string
+	// YCloudWebhookSecret verifies /webhooks/ycloud (YCloud → Developers →
+	// Webhooks); blank = that route refuses everything
+	YCloudWebhookSecret string
 
 	ShiprocketEmail    string
 	ShiprocketPassword string
@@ -152,10 +155,11 @@ func Load() (*Config, error) {
 		MetaIgAppID:      os.Getenv("META_IG_APP_ID"),
 		MetaIgAppSecret:  os.Getenv("META_IG_APP_SECRET"),
 		// must match the redirect registered on the Meta app
-		MetaOAuthRedirect: env("META_OAUTH_REDIRECT_URL", ""),
-		MetaWAConfigID:    os.Getenv("META_WA_CONFIG_ID"),
-		MetaWASolutionID:  os.Getenv("META_WA_SOLUTION_ID"),
-		YCloudAPIKey:      os.Getenv("YCLOUD_API_KEY"),
+		MetaOAuthRedirect:   env("META_OAUTH_REDIRECT_URL", ""),
+		MetaWAConfigID:      os.Getenv("META_WA_CONFIG_ID"),
+		MetaWASolutionID:    os.Getenv("META_WA_SOLUTION_ID"),
+		YCloudAPIKey:        os.Getenv("YCLOUD_API_KEY"),
+		YCloudWebhookSecret: os.Getenv("YCLOUD_WEBHOOK_SECRET"),
 
 		ShiprocketEmail:    os.Getenv("SHIPROCKET_EMAIL"),
 		ShiprocketPassword: os.Getenv("SHIPROCKET_PASSWORD"),

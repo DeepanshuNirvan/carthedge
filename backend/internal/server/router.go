@@ -329,6 +329,10 @@ func New(d Deps) http.Handler {
 
 	handle("GET /webhooks/meta", d.Messaging.Verify)
 	handle("POST /webhooks/meta", d.Messaging.Webhook)
+	// YCloud's copy of partner sellers' buyer messages (signed, verified in-handler)
+	// No rate limit, as on Meta's: every seller's buyers arrive from YCloud's
+	// few addresses, and a dropped event is a lost order message.
+	handle("POST /webhooks/ycloud", d.Messaging.YCloudWebhook)
 	// Instagram Business Login callbacks (signed_request, verified in-handler)
 	handle("POST /webhooks/meta/deauthorize", d.Messaging.Deauthorize, byIP("metaDeauth", 60, time.Minute))
 	handle("POST /webhooks/meta/data-deletion", d.Messaging.DataDeletion, byIP("metaDeletion", 60, time.Minute))

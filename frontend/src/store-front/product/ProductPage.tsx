@@ -472,7 +472,7 @@ export default function ProductPage() {
         </p>
         <div className="mt-4 flex flex-col gap-4">
           <Field label="Your mobile number">
-            <Input type="tel" inputMode="numeric" placeholder="98xxxxxxx0" value={waitPhone} onChange={(e) => setWaitPhone(e.target.value)} />
+            <Input type="tel" inputMode="numeric" placeholder="10-digit mobile number" value={waitPhone} onChange={(e) => setWaitPhone(e.target.value)} />
           </Field>
           <Button onClick={submitWaitlist}>Notify me</Button>
         </div>

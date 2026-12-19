@@ -98,11 +98,11 @@ export default function InsightsPage() {
               Your COD refusal rate is <span className="font-medium text-hi">{meter.actualPercent}%</span>
               {meter.actualPercent <= meter.baselinePercent ? (
                 <>
-                  {' '}against a {meter.baselinePercent}% baseline, that's <MoneyText paise={meter.savedThisMonth} compact /> kept
+                  {' '}against {meter.baselinePercent}% before, that's <MoneyText paise={meter.savedThisMonth} compact /> kept
                   this month.
                 </>
               ) : (
-                <>, above your {meter.baselinePercent}% baseline. Ask buyers with a refusal on record for a UPI token before you ship.</>
+                <>, higher than your {meter.baselinePercent}% before. Ask buyers who refused before for a small UPI advance before you ship.</>
               )}
               {insights?.rtoTrend?.lastMonthPercent !== undefined && (
                 <>
@@ -125,7 +125,7 @@ export default function InsightsPage() {
           icon={<AlertTriangle className="size-5" />}
           tone={riskBuyers.length > 0 ? 'danger' : 'jade'}
           title="Buyers to watch"
-          action={{ to: '/app/customers', label: 'Open ledger' }}
+          action={{ to: '/app/customers', label: 'Open customers' }}
         >
           {riskBuyers.length > 0 ? (
             <>

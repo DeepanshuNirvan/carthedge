@@ -129,7 +129,7 @@ function QuoteBox({ enquiry }: { enquiry: Enquiry }) {
         />
       </Field>
       <Field label="What it covers" optional hint="Sent with the price, in your words">
-        <Textarea rows={2} maxLength={500} placeholder="Stay, breakfast and airport transfers for 4" value={note} onChange={(e) => setNote(e.target.value)} />
+        <Textarea rows={2} maxLength={500} placeholder="What the price includes" value={note} onChange={(e) => setNote(e.target.value)} />
       </Field>
       <div>
         <Button icon={canSend ? <Send className="size-4" /> : undefined} loading={quote.isPending} onClick={submit}>
@@ -309,7 +309,7 @@ function AddEnquiry({ open, onClose }: { open: boolean; onClose: () => void }) {
           <Input inputMode="tel" maxLength={14} autoComplete="off" placeholder="98765 43210" value={form.phone} onChange={set('phone')} />
         </Field>
         <Field label="What they asked for">
-          <Input required maxLength={200} placeholder="Birthday decor for 40 guests" value={form.about} onChange={set('about')} />
+          <Input required maxLength={200} placeholder="Like Birthday decor or AC repair" value={form.about} onChange={set('about')} />
         </Field>
         <Field label="Details" optional>
           <Textarea rows={3} maxLength={2000} placeholder="Date, place, budget, anything they told you" value={form.details} onChange={set('details')} />
