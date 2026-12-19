@@ -18,13 +18,13 @@ services:
       redis: { condition: service_started }
 
   postgres:
-    image: postgres:16-alpine
+    image: postgres:18-alpine # match Neon (18) so dumps restore cleanly
     restart: unless-stopped
     environment:
       POSTGRES_USER: carthedge
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
       POSTGRES_DB: carthedge
-    volumes: [pg:/var/lib/postgresql/data]
+    volumes: [pg:/var/lib/postgresql] # 18+ images keep data under a versioned subdir
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U carthedge"]
       interval: 5s
