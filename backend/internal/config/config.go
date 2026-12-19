@@ -89,6 +89,9 @@ type Config struct {
 	// YCloudWebhookSecret verifies /webhooks/ycloud (YCloud → Developers →
 	// Webhooks); blank = that route refuses everything
 	YCloudWebhookSecret string
+	// WhatsAppMaxSellers is YCloud's partner-plan channel limit (Free = 20);
+	// at it, new sellers see "full" instead of a failed connect. 0 = no limit.
+	WhatsAppMaxSellers int
 
 	ShiprocketEmail    string
 	ShiprocketPassword string
@@ -160,6 +163,7 @@ func Load() (*Config, error) {
 		MetaWASolutionID:    os.Getenv("META_WA_SOLUTION_ID"),
 		YCloudAPIKey:        os.Getenv("YCLOUD_API_KEY"),
 		YCloudWebhookSecret: os.Getenv("YCLOUD_WEBHOOK_SECRET"),
+		WhatsAppMaxSellers:  envInt("WHATSAPP_MAX_SELLERS", 20),
 
 		ShiprocketEmail:    os.Getenv("SHIPROCKET_EMAIL"),
 		ShiprocketPassword: os.Getenv("SHIPROCKET_PASSWORD"),

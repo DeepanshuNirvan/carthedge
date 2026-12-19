@@ -21,6 +21,12 @@ var scripts = []struct {
 	{unicode.Malayalam, "Malayalam in Malayalam script"},
 }
 
+// scriptNames is how a reply language names its script ("Tamil in Tamil
+// script"), for checking the reply is really written in it.
+var scriptNames = map[string]*unicode.RangeTable{"Devanagari": unicode.Devanagari, "Bengali": unicode.Bengali,
+	"Gurmukhi": unicode.Gurmukhi, "Gujarati": unicode.Gujarati, "Odia": unicode.Oriya, "Tamil": unicode.Tamil,
+	"Telugu": unicode.Telugu, "Kannada": unicode.Kannada, "Malayalam": unicode.Malayalam}
+
 // hindiWords are common in romanised Hindi and rare in English chat.
 var hindiWords = map[string]bool{}
 
@@ -30,7 +36,7 @@ func init() {
 		theek thik batao bataiye dikhao bhaiya didi accha acha abhi kal aaj kuch koi mera meri mere apna lena dena
 		yeh ye woh wo isme usme liye se tak par jaldi paisa paise rupay rupaye kardo krdo karde kariye kijiye dijiye
 		chaiye chahie chahiye rehne rahne sakta sakte sakti yehi yahi wahi kam zyada jyada bahut bohot bhut thoda sirf
-		ho hoga hogi kaisi kaise kyunki lekin magar matlab bas`) {
+		ho hoga hogi kaisi kaise kyunki lekin magar matlab bas ek sunao bolo bhai yaar kaun kaunsa kahan kidhar`) {
 		hindiWords[w] = true
 	}
 }
@@ -57,13 +63,56 @@ func replyLanguage(lines []ChatLine, modelSaid string) string {
 		}
 		seen++
 		if lang := messageLanguage(lines[i].Text); lang != "" {
+			if own := regional(modelSaid, lang); own != "" {
+				return own
+			}
 			return lang
 		}
 	}
 	if modelSaid != "" {
+		// "ek joke sunao" names no Hindi word Go knows; the model calls it
+		// Hindi, and the writer then answers in Devanagari to Roman letters
+		m := strings.ToLower(modelSaid)
+		if strings.Contains(m, "hindi") && !strings.Contains(m, "roman") && !written(lines, unicode.Devanagari) {
+			return "Hinglish (Hindi in Roman script)"
+		}
 		return modelSaid
 	}
 	return "English (plain and simple, no Hindi words)"
+}
+
+// written reports whether any recent buyer message uses the script.
+func written(lines []ChatLine, table *unicode.RangeTable) bool {
+	for i, seen := len(lines)-1, 0; i >= 0 && seen < 8; i-- {
+		if lines[i].Who != "buyer" {
+			continue
+		}
+		seen++
+		for _, r := range lines[i].Text {
+			if unicode.Is(table, r) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// regional is the model's language name when it is a language that shares a
+// script with what Go detected: Marathi writes in Devanagari like Hindi, and
+// romanised Marathi or Punjabi looks like Hinglish. Go pins the script; the
+// model may still name the language. "" keeps what Go detected.
+func regional(modelSaid, detected string) string {
+	m := strings.ToLower(modelSaid)
+	if m == "" || strings.Contains(m, "hindi") || strings.Contains(m, "hinglish") || strings.Contains(m, "english") {
+		return ""
+	}
+	switch {
+	case strings.HasPrefix(detected, "Hindi in Devanagari") && strings.Contains(m, "devanagari"):
+		return modelSaid
+	case strings.HasPrefix(detected, "Hinglish") && (strings.Contains(m, "roman") || strings.Contains(m, "latin")):
+		return modelSaid
+	}
+	return ""
 }
 
 // messageLanguage reads one message; "" means it gives nothing to go on.

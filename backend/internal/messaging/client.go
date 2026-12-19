@@ -358,11 +358,8 @@ func parseWebhook(body []byte) []Inbound {
 			for _, m := range v.Messages {
 				text := firstNonEmpty(m.Text.Body, m.Image.Caption, m.Interactive.ButtonReply.Title,
 					m.Interactive.ListReply.Title, m.Button.Text)
-				if text == "" {
+				if text = waText(m.Type, text); text == "" {
 					continue
-				}
-				if m.Type == "image" {
-					text = "[sent a photo] " + text
 				}
 				out = append(out, Inbound{Channel: "whatsapp", ExternalID: v.Metadata.PhoneNumberID,
 					ContactID: m.From, Name: name, MessageID: m.ID, Text: text})
@@ -425,12 +422,27 @@ func igText(m igMessagingEvent) string {
 			parts = append(parts, label)
 		case "image", "video":
 			parts = append(parts, "[sent a "+a.Type+"]")
+		case "audio":
+			parts = append(parts, "[sent a voice note]")
+		case "file":
+			parts = append(parts, "[sent a file]")
 		}
 	}
 	if m.Message.Text != "" {
 		parts = append(parts, m.Message.Text)
 	}
 	return strings.TrimSpace(strings.Join(parts, " "))
+}
+
+// waMarkers stand in for WhatsApp messages with nothing to read. A voice note
+// or a screenshot with no caption is still a buyer waiting for an answer: kept
+// as a marker, the assistant asks them to type it instead of staying silent.
+var waMarkers = map[string]string{"image": "[sent a photo]", "audio": "[sent a voice note]", "video": "[sent a video]",
+	"document": "[sent a document]", "location": "[shared a location]", "contacts": "[shared a contact]"}
+
+// waText is one WhatsApp message as thread text: its marker, then any words.
+func waText(kind, text string) string {
+	return strings.TrimSpace(waMarkers[kind] + " " + text)
 }
 
 func firstNonEmpty(values ...string) string {

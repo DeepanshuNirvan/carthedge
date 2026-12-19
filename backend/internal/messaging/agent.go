@@ -24,8 +24,10 @@ const (
 	chatWindow = 23*time.Hour + 45*time.Minute
 	// maxAIPerHour stops a runaway exchange (a buyer's own bot, a loop) and
 	// hands the chat to the seller instead. Counted in messages: a reply is
-	// usually two or three short ones, so this is roughly 15–20 replies.
-	maxAIPerHour = 40
+	// usually two or three short ones, so this is roughly 40 replies. At 40
+	// messages a real 20-message buyer chat on Instagram was taken off the
+	// assistant mid-order; a loop (a turn every ~8 s) still hits this in minutes.
+	maxAIPerHour = 100
 	nudgeSweep   = 5 * time.Minute
 	// a buyer who went quiet mid-order gets one follow-up in this window
 	nudgeAfter  = 4 * time.Hour
@@ -152,6 +154,13 @@ func (s *Service) converse(ctx context.Context, c dueConv, autoOrder, nudge bool
 	res, err := s.ai.Turn(ctx, in)
 	if err != nil {
 		s.log.Warn("dm turn failed", "conversationId", c.id, "err", err)
+		// the model is down (quota, outage): the buyer would wait in silence
+		// and nobody would know, so the owner hears about this chat, at most
+		// hourly. ponytail: in-process memory, fine for one instance.
+		if last, ok := s.aiDown.Load(c.id); !nudge && (!ok || time.Since(last.(time.Time)) > time.Hour) {
+			s.aiDown.Store(c.id, time.Now())
+			s.alertOwner(ctx, c, "the assistant could not answer just now (the AI service failed), so this buyer is waiting for your reply")
+		}
 		return
 	}
 	// the buyer kept typing while this turn was being written: drop it — the

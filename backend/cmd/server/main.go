@@ -103,7 +103,6 @@ func main() {
 	paySvc := payment.NewService(pool, rdb, orderSvc, cipher, cfg, log)
 	paySvc.SetSubscriptionEvents(planSvc.HandleRazorpayEvent)
 	authSvc := auth.NewService(pool, rdb, cfg, notifier, otpSvc, log)
-	authSvc.SetDeleteHook(func(ctx context.Context, bizID string) { planSvc.CancelAutopay(ctx, bizID) })
 	afterSvc := aftersale.New(pool, orderSvc, alerts, notifier, cipher, bus, log, cfg.PublicBaseURL)
 	afterSvc.SetCreditNoteIssuer(invoice.IssueCreditNote)
 	// money already paid on a cancelled or RTO order becomes a refund due
@@ -117,6 +116,15 @@ func main() {
 	enquirySvc := enquiry.NewService(pool)
 	messagingSvc := messaging.NewService(pool, metaClient, aiSvc, bus, cipher, alerts, enquirySvc, planSvc.HasFeature, log)
 	messagingSvc.SetAllowance(planSvc.AIAllowance)
+	messagingSvc.SetOwnerAlert(func(subject, body string) {
+		if cfg.AdminEmail != "" {
+			notifier.Async("ownerAlert", func() error { return notifier.Email(cfg.AdminEmail, subject, body) })
+		}
+	})
+	authSvc.SetDeleteHook(func(ctx context.Context, bizID string) {
+		planSvc.CancelAutopay(ctx, bizID)
+		messagingSvc.StoreClosed(ctx, bizID)
+	})
 	messagingSvc.Start(ctx)
 	// a quoted price reaches the buyer on the chat their enquiry came from
 	enquirySvc.SetMessenger(messagingSvc.SendToConversation)
@@ -161,6 +169,7 @@ func main() {
 			Service: messagingSvc, Client: metaClient, Rdb: rdb,
 			VerifyToken: cfg.MetaVerifyToken, JWTSecret: cfg.JWTSecret, AppBaseURL: cfg.PublicBaseURL,
 			WhatsAppSellers: cfg.WhatsAppSellers, YCloudWebhookSecret: cfg.YCloudWebhookSecret,
+			WhatsAppMaxSellers: cfg.WhatsAppMaxSellers,
 			OAuth: messaging.OAuthConfig{
 				AppID: cfg.MetaAppID, AppSecret: cfg.MetaAppSecret,
 				IgAppID: cfg.MetaIgAppID, IgAppSecret: cfg.MetaIgAppSecret,

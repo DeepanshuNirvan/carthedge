@@ -13,7 +13,7 @@ Done, checked in both dashboards:
 | Thing | Value |
 |---|---|
 | YCloud Tech Partner | **Approved**, Free plan, 0 / 20 channels. Menu is now **Partners** (not "Partner → Tech Partner") |
-| Meta partner solution | `CartHedge` with YCloud app `2892949377516980`, **Solution ID `1832922721304254`**, status **Pending** until YCloud accepts |
+| Meta partner solution | `CartHedge` with YCloud app `2892949377516980`, **Solution ID `1832922721304254`**, status **Active** (checked 20 Dec) |
 | YCloud → Partners → Self-Hosted Embedded Signup → Solution ID | `1832922721304254` saved |
 | Meta configuration | Template "WhatsApp Embedded Signup Configuration With 60 Expiration Token", **Configuration ID `1171510469079258`** (the manual wizard only offers "General", so the template is the way) |
 | Meta WhatsApp webhook | `https://carthedge.in/webhooks/meta`, fields `messages`, `smb_message_echoes`, `account_update`, `message_template_status_update`, `partner_solutions` |
@@ -23,7 +23,7 @@ Code (19 Dec): sellers only ever see "CartHedge pays" when the Solution ID is se
 
 **Left to do, in order:**
 
-1. **YCloud accepts the solution.** YCloud → Partners → Overview → Get support → ticket: "Please accept Meta partner solution 1832922721304254 (CartHedge, Meta app 1701370170936187)." Meta → Partner Solutions then shows **Active**. Never click "Cancel request".
+1. ~~YCloud accepts the solution.~~ Done: Meta → Partner Solutions shows **Active** (20 Dec). Never click "Cancel request".
 2. **YCloud webhook** (5 minutes):
    - YCloud → **Developers** → **Webhook** → **Add Endpoints**.
    - Endpoints URL: `https://carthedge.in/webhooks/ycloud`
@@ -37,9 +37,14 @@ Code (19 Dec): sellers only ever see "CartHedge pays" when the Solution ID is se
    YCLOUD_API_KEY=<the key>
    YCLOUD_WEBHOOK_SECRET=<the whsec_ secret>
    WHATSAPP_SELLER_CHANNEL=on
+   WHATSAPP_MAX_SELLERS=20
+   ADMIN_EMAIL=<your email>
    ```
+   (`ADMIN_EMAIL` and working SMTP are how you hear "slots full", "18 of 20 used" and "remove +91… from YCloud"; set `WHATSAPP_MAX_SELLERS=0` after upgrading to the unlimited plan.)
    then `cd ~/carthedge && git pull && sudo docker compose -f deploy/docker-compose.prod.yml --env-file deploy/.env up -d --build`. Only after step 1 is Active, or sellers will see the button and fail.
 5. **Test with one phone** (Part E below). YCloud → Partners → Overview should then show 1 / 20 channels.
+
+**YCloud's 20 channels (Free plan):** one channel = one seller's WhatsApp number held by YCloud. YCloud has no API to remove a number, so when a store disconnects WhatsApp, switches number or is deleted, CartHedge emails `ADMIN_EMAIL` the number to remove in YCloud → WhatsApp → WhatsApp Accounts. At the limit, new sellers see "WhatsApp connections are full right now" instead of Meta's popup; sellers already connected can always reconnect. The unlimited plan is $300/month (Partners → Upgrade to TP Service).
 
 The older sections below are kept for the record; where they say Render, read Lightsail `deploy/.env`.
 

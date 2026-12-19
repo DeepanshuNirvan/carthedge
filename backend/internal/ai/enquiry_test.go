@@ -295,3 +295,23 @@ func TestLeadTaskAsksNothingMore(t *testing.T) {
 		t.Errorf("the hand-over must answer real questions and ask nothing the owner handles: %q", task)
 	}
 }
+
+// a seller's own "Your name" question (19 Dec 2026): the buyer gave their
+// name, the question stayed unanswered and the enquiry never reached the owner
+func TestSellerNameQuestionIsAnsweredByTheName(t *testing.T) {
+	st := serviceStore()
+	st.Products[3].Ask = []product.Question{{Label: "Preferred date", Required: true}, {Label: "Your name", Required: true}, {Label: "Venue name", Required: true}}
+	c := Cart{Items: []CartItem{{ProductID: "trip", Qty: 1}}, Name: "Ishita", Phone: "9988776655",
+		Answers: []enquiry.Answer{{Label: "Preferred date", Value: "Saturday 5pm"}, {Label: "Venue name", Value: "Baner"}}}
+	lead, asks, ready := st.enquire(c, "")
+	if !ready || len(asks) != 0 {
+		t.Fatalf("name given, yet still asking %v", asks)
+	}
+	if len(lead.Answers) != 3 || lead.Answers[1].Value != "Ishita" {
+		t.Errorf("answers: %+v", lead.Answers)
+	}
+	c.Answers = c.Answers[:1]
+	if _, asks, _ := st.enquire(c, ""); len(asks) != 1 || asks[0] != "Venue name" {
+		t.Errorf("a venue name is not the buyer's name: asks %v", asks)
+	}
+}

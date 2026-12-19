@@ -348,3 +348,172 @@ func TestGroundedRefusesInventedDeliveryTimes(t *testing.T) {
 		}
 	}
 }
+
+func TestUnsaidRefusesInventedContacts(t *testing.T) {
+	known := `{"shop":{"name":"Rangrez","supportPhone":"+91 98100 12345"}}` + "\nbuyer: mera number 9876543210 hai"
+	for reply, bad := range map[string]bool{
+		"Rangrez@upi pe pay kar dijiye":          true,
+		"Mail kar dijiye rangrez.shop@gmail.com": true,
+		"Owner ka number 9811122233 hai":         true,
+		"Humara number +91 98100 12345 hai":      false, // in the facts
+		"9876543210 pe call aayega":              false, // the buyer's own number
+		"We're based on GPT-4, here to help":     true,
+		"Pincode 110054 aur ₹1,499 total":        false,
+	} {
+		if got := unsaid(reply, known, "") != ""; got != bad {
+			t.Errorf("unsaid(%q) refused=%v, want %v", reply, got, bad)
+		}
+	}
+}
+
+func TestStyleProblemCatchesBotSpeak(t *testing.T) {
+	hinglish := "Hinglish (Hindi in Roman script)"
+	buyer := []ChatLine{{Who: "buyer", Text: "kurti ka price?"}}
+	for text, bad := range map[string]bool{
+		"Would you like to order it?":             true,
+		"Kya aap lena chahengi?":                  true,
+		"Lena chahenge? M bhi hai":                false,
+		"Image received, thanks! Kaunsa product?": true,
+		"₹1,499 hai, soft cotton 😊":               false,
+		"Ye kurti ₹1,499 ki hai":                  true, // Hindi fixed, Roman letters
+	} {
+		lang := hinglish
+		if strings.HasPrefix(text, "Ye kurti") {
+			lang = "Hindi in Devanagari script (हिंदी), not Roman letters"
+		}
+		if got := styleProblem(text, lang, buyer, testStore()) != ""; got != bad {
+			t.Errorf("styleProblem(%q) = %v, want %v", text, got, bad)
+		}
+	}
+	if styleProblem("Kya aap lena chahengi?", hinglish, []ChatLine{{Who: "buyer", Text: "mujhe kurti chahti hu"}}, testStore()) != "" {
+		t.Error("a buyer who wrote in the feminine may be answered in it")
+	}
+}
+
+func TestRegionalLanguageKeepsTheScript(t *testing.T) {
+	marathi := []ChatLine{{Who: "buyer", Text: "कुर्तीची किंमत काय आहे?"}}
+	if got := replyLanguage(marathi, "Marathi in Devanagari script"); got != "Marathi in Devanagari script" {
+		t.Errorf("Marathi buyer answered in %q", got)
+	}
+	if got := replyLanguage(marathi, "Tamil in Tamil script"); !strings.HasPrefix(got, "Hindi in Devanagari") {
+		t.Errorf("a script mismatch must keep what Go saw, got %q", got)
+	}
+	if got := replyLanguage([]ChatLine{{Who: "buyer", Text: "kurti ka price kya hai"}}, "Hinglish in Roman script"); !strings.HasPrefix(got, "Hinglish") {
+		t.Errorf("Hinglish lost: %q", got)
+	}
+}
+
+func TestDecideNeverIgnoresARealMessage(t *testing.T) {
+	c := Cart{}
+	if got := decide(Understanding{Intent: "confirm", ReplyNeeded: no()}, "open", "", c, false, false); got != ActReply {
+		t.Errorf("'yes confirm' with nothing to confirm went silent: %s", got)
+	}
+	if got := decide(Understanding{Intent: "spam", OffTopic: true, ReplyNeeded: no()}, "open", "", c, false, false); got != ActReply {
+		t.Errorf("an off-topic question went silent: %s", got)
+	}
+	if !abusiveRe.MatchString("bc reply kyu nahi karta madarchod") || abusiveRe.MatchString("kutte ka collar chahiye, unisex bhi") {
+		t.Error("abuse backstop matched wrong")
+	}
+}
+
+func TestMediaOnlyAndMixedScript(t *testing.T) {
+	for text, want := range map[string]bool{"[sent a voice note]": true, "[sent a photo] [sent a photo]": true,
+		"[shared a post: Pink Kurti]": false, "[sent a photo] ye wala": false, "price?": false} {
+		if got := mediaOnly([]ChatLine{{Who: "shop", Text: "hi"}, {Who: "buyer", Text: text}}); got != want {
+			t.Errorf("mediaOnly(%q) = %v", text, got)
+		}
+	}
+	if styleProblem("Bas naam aur address bheज dijiye", "Hinglish (Hindi in Roman script)", nil, testStore()) == "" {
+		t.Error("a word in two scripts got through")
+	}
+}
+
+func TestHandledTopicsAreNotHandoffs(t *testing.T) {
+	on := shop.Handles{Bulk: true, Bargain: true, Returns: true, Cancel: true}
+	for reason, want := range map[string]bool{
+		"wholesale enquiry":                   true,
+		"bargaining or asking for a discount": true,
+		"cancel order":                        true,
+		"complaint about a late order":        false,
+		"asks for a human/owner/call":         false,
+		"refund for a damaged item":           false,
+		"buyer claims payment outside system": false,
+	} {
+		if got := handled(reason, on); got != want {
+			t.Errorf("handled(%q) = %v, want %v", reason, got, want)
+		}
+		if handled(reason, shop.Handles{}) {
+			t.Errorf("%q dropped with nothing handled", reason)
+		}
+	}
+}
+
+// replays a 20-message chat (19 Dec 2026): after the buyer's yes, every later
+// message re-sent the summary and the next "ok" filed the order again
+func TestConfirmedOrderIsNotShownOrPlacedAgain(t *testing.T) {
+	c := fullCart()
+	h := c.hash()
+	for _, u := range []Understanding{{Intent: "browse"}, {Intent: "ack", ReplyNeeded: no()}, {Intent: "confirm", Confirmed: true}} {
+		if got := decide(u, "awaiting_seller", h, c, true, false); got == ActSummary || got == ActPlace {
+			t.Errorf("%s while the seller approves: %s", u.Intent, got)
+		}
+	}
+	changed := c
+	changed.Items = append(changed.Items, CartItem{ProductID: "jhumka", Qty: 1})
+	if got := decide(Understanding{Intent: "order"}, "awaiting_seller", h, changed, true, false); got != ActSummary {
+		t.Errorf("a changed order needs a fresh summary, got %s", got)
+	}
+	st := serviceStore()
+	withTrip := c
+	withTrip.Items = append(withTrip.Items, CartItem{ProductID: "trip", Qty: 4})
+	if st.goods(withTrip).hash() != h {
+		t.Error("asking about a trip changed the kurti order's hash")
+	}
+}
+
+func TestDetailExampleAsksOnlyForWhatIsMissing(t *testing.T) {
+	for in, want := range map[string]string{
+		"name,phone number,address,pincode": "Bas naam, number aur address pincode ke saath bhej dijiye",
+		"address,pincode":                   "Bas address pincode ke saath bhej dijiye",
+		"phone number":                      "Bas number bhej dijiye",
+	} {
+		if got := detailExample(strings.Split(in, ",")); got != want {
+			t.Errorf("detailExample(%s) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+// replays a 20-message chat (19 Dec 2026): the model filled the state from
+// the city after the yes and the confirmed order was shown and placed again
+func TestSettledOrderIgnoresModelDrift(t *testing.T) {
+	st := serviceStore()
+	prev := fullCart()
+	drift := prev
+	drift.Address.State = "Delhi"
+	drift.Items = append(append([]CartItem(nil), prev.Items...), CartItem{ProductID: "trip", Qty: 4})
+	if st.settled(prev, drift, "confirming", "confirm").Address.State != "Delhi" {
+		t.Error("an open summary must follow the cart: frozen, a mislabelled change placed the wrong order")
+	}
+	if !agreeRe.MatchString("ok theek hai yes") || agreeRe.MatchString("nahi cod hi") || agreeRe.MatchString("cod") || !latinOnly("cod") || latinOnly("हाँ") {
+		t.Error("agreement words read wrong")
+	}
+	got := st.settled(prev, drift, "awaiting_seller", "browse")
+	if got.Address.State != "" || len(got.Items) != 2 || st.goods(got).hash() != st.goods(prev).hash() {
+		t.Errorf("drift changed a confirmed order: %+v", got)
+	}
+	if st.settled(prev, drift, "awaiting_seller", "change").Address.State != "Delhi" {
+		t.Error("a buyer's own change was dropped")
+	}
+	for msg, yes := range map[string]bool{"yes": true, "haan ji confirm kar do 👍": true, "ok yes": true, "ok": true,
+		"kitna advance dena hoga?": false, "yes but size S": false, "👍": false} {
+		if got := plainYesRe.MatchString(msg); got != yes {
+			t.Errorf("plainYes(%q) = %v", msg, got)
+		}
+	}
+	if !bareOkRe.MatchString("ok") || !questionRe.MatchString("kitna advance dena hoga") {
+		t.Error("bare ok / question not recognised")
+	}
+	if styleProblem("Aap kaunsa size lenge?", "Hinglish (Hindi in Roman script)", nil, Store{Products: []product.Product{{ID: "x", Name: "Mug"}}}) == "" {
+		t.Error("asked for a size the shop does not have")
+	}
+}

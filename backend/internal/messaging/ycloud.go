@@ -24,7 +24,7 @@ import (
 // /webhooks/ycloud when YCloud's webhook is configured: whichever lands first
 // is kept, the other is a duplicate by message id. Everything
 // partner-specific lives in this file, so a partner switch touches only it.
-const ycloudAPI = "https://api.ycloud.com/v2"
+var ycloudAPI = "https://api.ycloud.com/v2" // a var only so tests can point it at a stub
 
 // ycloudSkew is how old a signed YCloud event may be. It bounds replay of a
 // captured request; YCloud's own retries are re-signed when they are sent.
@@ -119,11 +119,8 @@ func parseYCloud(body []byte) []Inbound {
 		text := firstNonEmpty(m.Text.Body, m.Image.Caption, m.Interactive.ButtonReply.Title,
 			m.Interactive.ListReply.Title, m.Button.Text)
 		// a buyer hidden behind a username has no number to reply to
-		if text == "" || m.From == "" || m.To == "" {
+		if text = waText(m.Type, text); text == "" || m.From == "" || m.To == "" {
 			return nil
-		}
-		if m.Type == "image" {
-			text = "[sent a photo] " + text
 		}
 		return []Inbound{{Channel: "whatsapp", ExternalID: e164(m.To), ContactID: digits(m.From),
 			Name: m.CustomerProfile.Name, MessageID: m.Wamid, Text: text}}
@@ -180,7 +177,22 @@ func (c *Client) sendPartner(ctx context.Context, from, to, text string) (string
 	return id, nil
 }
 
+// partnerNumbers is how many WhatsApp numbers YCloud holds for CartHedge,
+// which is what its plan's channel limit counts. YCloud has no API to remove
+// one: a number leaves only from its console (WhatsApp Accounts).
+func (c *Client) partnerNumbers(ctx context.Context) (int, error) {
+	var out struct {
+		Total int `json:"total"`
+	}
+	err := c.ycloudDo(ctx, http.MethodGet, "/whatsapp/phoneNumbers?limit=1&includeTotal=true", nil, &out)
+	return out.Total, err
+}
+
 func (c *Client) ycloud(ctx context.Context, path string, body, dst any) error {
+	return c.ycloudDo(ctx, http.MethodPost, path, body, dst)
+}
+
+func (c *Client) ycloudDo(ctx context.Context, method, path string, body, dst any) error {
 	if c.YCloudKey == "" {
 		return errors.New("CartHedge-paid WhatsApp is not set up on this server")
 	}
@@ -188,7 +200,7 @@ func (c *Client) ycloud(ctx context.Context, path string, body, dst any) error {
 	if body != nil {
 		raw, _ = json.Marshal(body)
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, ycloudAPI+path, bytes.NewReader(raw))
+	req, err := http.NewRequestWithContext(ctx, method, ycloudAPI+path, bytes.NewReader(raw))
 	if err != nil {
 		return err
 	}

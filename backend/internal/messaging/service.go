@@ -58,10 +58,15 @@ type Service struct {
 	// allowance reports whether the plan's monthly AI replies are left, and
 	// whether they just ran out (plan.Service.AIAllowance); nil = no cap
 	allowance func(ctx context.Context, bizID string) (within, ranOut bool)
+	// ownerAlert reaches CartHedge's owner (SetOwnerAlert); nil = logged only
+	ownerAlert func(subject, body string)
 	// busy holds the chats a turn is running on right now — one at a time
 	// per chat. ponytail: in-process, fine for one instance; a Redis lock if
 	// the service ever runs as several replicas.
 	busy sync.Map
+	// aiDown remembers when the owner was last told a chat got no answer
+	// because the model failed
+	aiDown sync.Map
 }
 
 func NewService(pool *pgxpool.Pool, client *Client, aiSvc *ai.Service, bus *events.Bus, cipher *secure.Cipher,
@@ -248,9 +253,65 @@ func (s *Service) Taken(ctx context.Context, bizID, channel, externalID, phone s
 	return errors.New("this Instagram account is already connected to another CartHedge store")
 }
 
+// Disconnect drops a seller's channel. A CartHedge-pays number stays with
+// YCloud, still counting toward its channel limit, so the owner is told.
 func (s *Service) Disconnect(ctx context.Context, bizID, channel string) error {
-	_, err := s.pool.Exec(ctx, `delete from channel_connections where business_id=$1 and channel=$2`, bizID, channel)
-	return err
+	var billing, phone string
+	err := s.pool.QueryRow(ctx, `delete from channel_connections where business_id=$1 and channel=$2
+		returning billing, phone`, bizID, channel).Scan(&billing, &phone)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if billing == "partner" {
+		s.FreeSlot(phone, "disconnected its WhatsApp")
+	}
+	return nil
+}
+
+// SetOwnerAlert wires alerts for CartHedge's owner (ADMIN_EMAIL).
+func (s *Service) SetOwnerAlert(fn func(subject, body string)) { s.ownerAlert = fn }
+
+func (s *Service) alertAdmin(subject, body string) {
+	s.log.Warn("owner alert", "subject", subject)
+	if s.ownerAlert != nil {
+		s.ownerAlert(subject, body)
+	}
+}
+
+// FreeSlot asks the owner to remove a number from YCloud by hand: YCloud has
+// no API for it, and until it goes the number fills one of the plan's slots.
+func (s *Service) FreeSlot(phone, why string) {
+	s.alertAdmin("Free a YCloud WhatsApp slot: "+phone,
+		"A CartHedge store "+why+", so "+phone+" no longer uses CartHedge but still counts toward YCloud's channel limit.\n\n"+
+			"Remove it in YCloud → WhatsApp → WhatsApp Accounts. The seller keeps the number in their WhatsApp Business app.")
+}
+
+// StoreClosed runs when a seller deletes their account: their CartHedge-pays
+// number can leave YCloud (the store can still be restored during its grace
+// period; it reconnects WhatsApp then).
+func (s *Service) StoreClosed(ctx context.Context, bizID string) {
+	if phone := s.PartnerPhone(ctx, bizID); phone != "" {
+		s.FreeSlot(phone, "was deleted")
+	}
+}
+
+// PartnerPhone is the seller's CartHedge-pays WhatsApp number, "" if none.
+func (s *Service) PartnerPhone(ctx context.Context, bizID string) string {
+	var phone string
+	s.pool.QueryRow(ctx, `select phone from channel_connections
+		where business_id=$1 and channel='whatsapp' and billing='partner'`, bizID).Scan(&phone)
+	return phone
+}
+
+// connectedPartners counts the CartHedge-pays numbers in use here.
+func (s *Service) connectedPartners(ctx context.Context) int {
+	var n int
+	s.pool.QueryRow(ctx, `select count(*) from channel_connections
+		where channel='whatsapp' and billing='partner' and status='connected'`).Scan(&n)
+	return n
 }
 
 // ForgetInstagram handles a seller removing CartHedge on Instagram's side:

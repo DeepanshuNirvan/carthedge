@@ -1,7 +1,9 @@
 package messaging
 
 import (
+	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -29,6 +31,8 @@ type Handler struct {
 	whatsappSellers bool
 	// ycloudSecret signs YCloud's webhook (YCLOUD_WEBHOOK_SECRET)
 	ycloudSecret string
+	// maxSellers is YCloud's channel limit (WHATSAPP_MAX_SELLERS); 0 = none
+	maxSellers int
 }
 
 type HandlerDeps struct {
@@ -41,12 +45,45 @@ type HandlerDeps struct {
 	OAuth               OAuthConfig
 	WhatsAppSellers     bool
 	YCloudWebhookSecret string
+	WhatsAppMaxSellers  int
 }
 
 func NewHandler(d HandlerDeps) *Handler {
 	return &Handler{svc: d.Service, client: d.Client, rdb: d.Rdb, verifyToken: d.VerifyToken,
 		jwtSecret: d.JWTSecret, appBaseURL: d.AppBaseURL, oauth: d.OAuth, whatsappSellers: d.WhatsAppSellers,
-		ycloudSecret: d.YCloudWebhookSecret}
+		ycloudSecret: d.YCloudWebhookSecret, maxSellers: d.WhatsAppMaxSellers}
+}
+
+// errSlotsFull: every CartHedge-pays WhatsApp slot on the partner plan is taken.
+var errSlotsFull = errors.New("WhatsApp connections are full right now. We have been told and will open more soon — your store and Instagram keep working")
+
+const ycloudCountKey = "ycloud:numbers"
+
+// slotsUsed is how many CartHedge-pays numbers fill YCloud's plan: YCloud's
+// own count (it still holds numbers no store uses), never below the stores
+// connected here. YCloud's answer is cached a minute; Settings asks per load.
+func (h *Handler) slotsUsed(ctx context.Context) int {
+	used := h.svc.connectedPartners(ctx)
+	n, err := h.rdb.Get(ctx, ycloudCountKey).Int()
+	if err != nil {
+		c, cancel := context.WithTimeout(ctx, 3*time.Second)
+		defer cancel()
+		if n, err = h.client.partnerNumbers(c); err != nil {
+			h.svc.log.Warn("ycloud number count failed", "err", err)
+		} else {
+			h.rdb.Set(ctx, ycloudCountKey, n, time.Minute)
+		}
+	}
+	return max(used, n)
+}
+
+// slotsFull says a seller cannot take a new CartHedge-pays slot. A seller who
+// holds one already can always reconnect.
+func (h *Handler) slotsFull(ctx context.Context, bizID string) bool {
+	if h.maxSellers <= 0 || h.oauth.WASolutionID == "" || h.svc.PartnerPhone(ctx, bizID) != "" {
+		return false
+	}
+	return h.slotsUsed(ctx) >= h.maxSellers
 }
 
 // errWhatsAppClosed: sellers cannot connect WhatsApp yet.
@@ -140,10 +177,14 @@ func (h *Handler) ListChannels(w http.ResponseWriter, r *http.Request) {
 		httpx.Err(w, http.StatusInternalServerError, "could not load channels")
 		return
 	}
+	signup := h.signup()
+	if signup != nil {
+		signup["full"] = h.slotsFull(r.Context(), middleware.BusinessID(r.Context()))
+	}
 	httpx.OK(w, httpx.M{"channels": items,
 		// the UI offers manual entry when a channel has no app credentials yet
 		"oauth":           httpx.M{"whatsapp": h.oauth.enabled("whatsapp") && h.whatsappSellers, "instagram": h.oauth.enabled("instagram")},
-		"whatsappChannel": h.whatsappSellers, "whatsappSignup": h.signup()})
+		"whatsappChannel": h.whatsappSellers, "whatsappSignup": signup})
 }
 
 // signup is what Settings needs to open Meta's Embedded Signup popup; nil
@@ -181,9 +222,26 @@ func (h *Handler) EmbeddedConnect(w http.ResponseWriter, r *http.Request) {
 		httpx.Err(w, http.StatusForbidden, "WhatsApp auto-replies are not on your plan. Upgrade in Billing to connect your number.")
 		return
 	}
+	bizID := middleware.BusinessID(ctx)
+	// ponytail: two sellers racing for the last slot can both pass; YCloud
+	// then refuses the second bind, which fails cleanly below
+	if partner && h.slotsFull(ctx, bizID) {
+		if ok, _ := h.rdb.SetNX(ctx, "alert:waSlotsFull", "1", 6*time.Hour).Result(); ok {
+			h.svc.alertAdmin("YCloud WhatsApp slots are full",
+				fmt.Sprintf("A seller could not connect WhatsApp: all %d slots on the YCloud partner plan are in use.\n\n"+
+					"Remove numbers no store uses in YCloud → WhatsApp → WhatsApp Accounts, or upgrade the plan "+
+					"(Partners → Upgrade to TP Service) and raise WHATSAPP_MAX_SELLERS.", h.maxSellers))
+		}
+		httpx.Err(w, http.StatusConflict, errSlotsFull.Error())
+		return
+	}
 	if in.Code == "" {
 		httpx.Err(w, http.StatusBadRequest, "the WhatsApp signup did not finish — try again")
 		return
+	}
+	oldPhone := ""
+	if partner {
+		oldPhone = h.svc.PartnerPhone(ctx, bizID)
 	}
 	a, err := h.client.exchangeWhatsApp(ctx, h.oauth, in.Code, "")
 	if err == nil {
@@ -212,7 +270,28 @@ func (h *Handler) EmbeddedConnect(w http.ResponseWriter, r *http.Request) {
 		httpx.Err(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	if partner {
+		h.afterPartnerConnect(ctx, oldPhone, a.Phone)
+	}
 	httpx.OK(w, httpx.M{"ok": true})
+}
+
+// afterPartnerConnect keeps the owner ahead of YCloud's channel limit: a
+// replaced number still sits in YCloud, and two slots left is time to act.
+func (h *Handler) afterPartnerConnect(ctx context.Context, oldPhone, newPhone string) {
+	if oldPhone != "" && oldPhone != newPhone {
+		h.svc.FreeSlot(oldPhone, "switched to another WhatsApp number")
+	}
+	h.rdb.Del(ctx, ycloudCountKey)
+	if h.maxSellers <= 0 {
+		return
+	}
+	if used := h.slotsUsed(ctx); used >= h.maxSellers-2 {
+		h.svc.alertAdmin(fmt.Sprintf("YCloud WhatsApp slots: %d of %d used", used, h.maxSellers),
+			"New sellers cannot connect WhatsApp once every slot is used.\n\n"+
+				"Remove numbers no store uses in YCloud → WhatsApp → WhatsApp Accounts, or upgrade the plan "+
+				"(Partners → Upgrade to TP Service) and raise WHATSAPP_MAX_SELLERS.")
+	}
 }
 
 // ConnectURL starts the OAuth handshake. The state is a short-lived signed

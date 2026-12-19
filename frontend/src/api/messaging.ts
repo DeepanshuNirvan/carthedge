@@ -3,7 +3,14 @@ import { del, get, post, put } from './http';
 import type { Channel, ConversationDetail, ConversationSummary } from './types';
 
 /** Meta's WhatsApp Embedded Signup; solutionId is empty unless "CartHedge pays" is offered. */
-export type WhatsAppSignup = { appId: string; configId: string; version: string; solutionId: string };
+export type WhatsAppSignup = {
+  appId: string;
+  configId: string;
+  version: string;
+  solutionId: string;
+  /** every CartHedge-pays slot is taken; new sellers wait */
+  full?: boolean;
+};
 
 type ChannelsResponse = {
   channels: Channel[];

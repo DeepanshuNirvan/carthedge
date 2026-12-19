@@ -2,6 +2,7 @@ package ai
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 
 	"carthedge/internal/enquiry"
@@ -145,6 +146,12 @@ func (st Store) enquire(c Cart, contactPhone string) (lead enquiry.Lead, asks []
 					break
 				}
 			}
+			// a seller who adds their own "Your name" question gets the name the
+			// buyer already gave: asked again, it never counted as answered and
+			// the enquiry never reached the owner
+			if v := contactAnswer(q.Label, c, contactPhone); !answered && v != "" {
+				lead.Answers, answered = append(lead.Answers, enquiry.Answer{Label: q.Label, Value: v}), true
+			}
 			if !answered && q.Required {
 				asks = append(asks, q.Label)
 			}
@@ -164,6 +171,26 @@ func (st Store) enquire(c Cart, contactPhone string) (lead enquiry.Lead, asks []
 		asks = append(asks, "phone number")
 	}
 	return lead, asks, len(asks) == 0
+}
+
+var (
+	nameQuestionRe  = regexp.MustCompile(`^(your |full |customer |contact |aapka )?(name|naam)$`)
+	phoneQuestionRe = regexp.MustCompile(`^(your |contact |mobile |phone |whatsapp |aapka )?(phone|mobile|number|phone number|mobile number|contact number|whatsapp number)$`)
+)
+
+// contactAnswer is the buyer's name or number for a question that only asks
+// for that, or "".
+func contactAnswer(label string, c Cart, contactPhone string) string {
+	l := strings.ToLower(strings.TrimSpace(label))
+	switch {
+	case nameQuestionRe.MatchString(l):
+		return c.Name
+	case phoneQuestionRe.MatchString(l) && c.Phone != "":
+		return c.Phone
+	case phoneQuestionRe.MatchString(l):
+		return contactPhone
+	}
+	return ""
 }
 
 // recap is the card the buyer sees when their enquiry goes to the owner.

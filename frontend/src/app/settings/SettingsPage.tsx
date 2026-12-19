@@ -45,6 +45,8 @@ function ChannelRow({ channel }: { channel: 'whatsapp' | 'instagram' }) {
   const managed = useCan('waManaged');
   // with a partner solution CartHedge pays Meta, so the plan must include it
   const needsPlan = !!signup?.solutionId && !managed.allowed;
+  // the partner plan's WhatsApp slots are all taken; new sellers wait
+  const full = !!signup?.full && !needsPlan;
   // a failed token refresh flips status to 'error'; DMs stop until reconnect
   const broken = !!existing && existing.status !== 'connected';
   const oauthReady = !!data?.oauth?.[channel];
@@ -152,6 +154,8 @@ function ChannelRow({ channel }: { channel: 'whatsapp' | 'instagram' }) {
           <Link to="/app/billing" className="text-xs font-medium text-jade-ink hover:underline">
             Upgrade to connect
           </Link>
+        ) : full ? (
+          <Badge tone="neutral">Opening soon</Badge>
         ) : signup ? (
           <Button size="sm" loading={starting} onClick={connectWa}>
             Connect WhatsApp
@@ -178,7 +182,13 @@ function ChannelRow({ channel }: { channel: 'whatsapp' | 'instagram' }) {
           </Link>
         </p>
       )}
-      {signup && !existing && (
+      {signup && !existing && full && (
+        <p className="mt-3 text-xs leading-relaxed text-low">
+          WhatsApp connections are full right now and we are opening more soon. Your store and Instagram keep working
+          meanwhile.
+        </p>
+      )}
+      {signup && !existing && !full && (
         <div className="mt-3 text-xs leading-relaxed text-low">
           <p>
             You keep your number and the WhatsApp Business app on your phone.{' '}

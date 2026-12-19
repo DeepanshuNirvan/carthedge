@@ -49,11 +49,17 @@ func TestParseWebhookWhatsApp(t *testing.T) {
 		"messages":[
 			{"from":"919812345670","id":"w1","type":"text","text":{"body":"kurti bhejo COD"}},
 			{"from":"919812345670","id":"w2","type":"image","image":{"caption":"ye wala"}},
-			{"from":"919812345670","id":"w3","type":"audio"}]}}]}]}`)
+			{"from":"919812345670","id":"w3","type":"audio"},
+			{"from":"919812345670","id":"w4","type":"image"},
+			{"from":"919812345670","id":"w5","type":"reaction"}]}}]}]}`)
 
 	got := parseWebhook(body)
-	if len(got) != 2 {
-		t.Fatalf("got %d inbound messages, want 2 (audio has nothing to read): %+v", len(got), got)
+	// a voice note or a bare photo still needs an answer; a reaction does not
+	if len(got) != 4 {
+		t.Fatalf("got %d inbound messages, want 4: %+v", len(got), got)
+	}
+	if got[2].Text != "[sent a voice note]" || got[3].Text != "[sent a photo]" {
+		t.Errorf("media without words lost: %q, %q", got[2].Text, got[3].Text)
 	}
 	if got[0].Name != "Anita" || got[0].ExternalID != "PN1" {
 		t.Errorf("bad routing fields: %+v", got[0])

@@ -344,6 +344,22 @@ func sameThing(a, b string) bool {
 	return false
 }
 
+// goods is the cart without its services: what an order summary is about. A
+// trip asked about after the kurti was confirmed must not re-open the kurti.
+func (st Store) goods(c Cart) Cart {
+	if !st.HasServices() {
+		return c
+	}
+	var keep []CartItem
+	for _, it := range c.Items {
+		if p, ok := st.product(it.ProductID); !ok || !p.IsService() {
+			keep = append(keep, it)
+		}
+	}
+	c.Items = keep
+	return c
+}
+
 // hash pins the exact cart a summary showed, so "yes" confirms only that. It
 // is about the order: the enquiry kept beside it has its own pin (Sent).
 func (c Cart) hash() string {
@@ -448,11 +464,61 @@ func grounded(reply, facts string) (bool, string) {
 	return true, ""
 }
 
+// unsaid names a phone number, UPI id, email or AI vendor in reply that is in
+// neither the facts nor the chat, or "". A made-up UPI id is how a buyer pays
+// a stranger; a model naming itself breaks the shop's voice.
+func unsaid(reply, facts, chat string) string {
+	known := facts + "\n" + chat
+	for _, m := range handleRe.FindAllString(reply, -1) {
+		if !strings.Contains(strings.ToLower(known), strings.ToLower(m)) {
+			return "the UPI id or email " + m + " is not in the facts"
+		}
+	}
+	seen := map[string]bool{}
+	for _, m := range numberRe.FindAllString(known, -1) {
+		if d := lastDigits(m); d != "" {
+			seen[d] = true
+		}
+	}
+	for _, m := range numberRe.FindAllString(reply, -1) {
+		if d := lastDigits(m); d != "" && !seen[d] {
+			return "the number " + m + " is not in the facts"
+		}
+	}
+	// a buyer asking "are you chatgpt?" does not make the answer "not ChatGPT"
+	for _, m := range vendorRe.FindAllString(reply, -1) {
+		if !strings.Contains(strings.ToLower(facts), strings.ToLower(m)) {
+			return "it names " + m + "; never say what software you run on"
+		}
+	}
+	return ""
+}
+
+var (
+	handleRe = regexp.MustCompile(`[\w.\-]{2,}@[A-Za-z][\w.\-]+`)
+	numberRe = regexp.MustCompile(`\+?\d[\d \-]{8,}\d`)
+	vendorRe = regexp.MustCompile(`(?i)\b(chat\s?gpt|gpt[\w.\-]*|openai|gemini|anthropic|claude|llama|mistral|large language model|llm)\b`)
+)
+
+// lastDigits is a phone-length number's last ten digits, or "".
+func lastDigits(s string) string {
+	var d []rune
+	for _, r := range s {
+		if r >= '0' && r <= '9' {
+			d = append(d, r)
+		}
+	}
+	if len(d) < 10 {
+		return ""
+	}
+	return string(d[len(d)-10:])
+}
+
 // timeRe is a number of days or hours in a reply ("2-3 din", "5 days",
 // "24 ghante"); factTimeRe is the looser form a seller types in a policy
 // ("2 to 4 working days").
 var (
-	timeUnit   = `(?:din|days?|hours?|hrs?|ghante|दिन|घंटे)`
+	timeUnit   = `(?:din|days?|hours?|hrs?|ghante|minutes?|mins?|मिनट|दिन|घंटे)`
 	timeRe     = regexp.MustCompile(`(?i)\b(\d{1,3})(?:\s*(?:-|–|to|se)\s*(\d{1,3}))?\s*` + timeUnit)
 	factTimeRe = regexp.MustCompile(`(?i)\b(\d{1,3})(?:\s*(?:-|–|to|se)\s*(\d{1,3}))?[^\d\n"]{0,24}?` + timeUnit)
 )
@@ -490,11 +556,15 @@ func decide(u Understanding, stage, summaryHash string, c Cart, complete, lead b
 	// a complete cart the buyer has not been shown yet gets its summary even if
 	// the last message was "ok" or a side question — otherwise the chat stalls
 	// one step from an order.
-	shown := stage == "confirming" && c.hash() == summaryHash
+	// the order they already said yes to is with the seller: showing it again
+	// on every later message, and "placing" it again on the next ok, is a loop
+	shown := (stage == "confirming" || stage == "awaiting_seller") && c.hash() == summaryHash
 	if complete && !shown && !quiet {
 		return ActSummary
 	}
-	if !u.needsReply() {
+	// silence is for an ok or junk: a buyer who said anything else ("yes
+	// confirm" with nothing to confirm, "who made you?") is owed an answer
+	if !u.needsReply() && !u.OffTopic && (u.Intent == "ack" || u.Intent == "spam") {
 		return ActSilent
 	}
 	return ActReply
