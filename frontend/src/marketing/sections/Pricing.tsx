@@ -15,7 +15,7 @@ import { Reveal, SectionHead } from '../Section';
 const fallbackPlans = [
   { code: 'starter', name: 'Starter', priceMonthly: 49900, orderQuota: 150, perOrderFee: 200, features: ['AI replies to 300 DMs a month', 'Storefront, share links and order board', 'COD confirmation and WhatsApp updates', 'GST invoices, returns and customer list'], isCustom: false, id: 'starter' },
   { code: 'growth', name: 'Growth', priceMonthly: 129900, orderQuota: 600, perOrderFee: 200, features: ['Everything in Starter', 'AI replies to 2,000 DMs a month', 'Coupon codes with limits', 'Broadcast drops to buyers who opted in', 'Abandoned cart reminders and back-in-stock lists'], isCustom: false, id: 'growth' },
-  { code: 'pro', name: 'Pro', priceMonthly: 299900, orderQuota: 2500, perOrderFee: 200, features: ['Everything in Growth', 'AI replies to 6,000 DMs a month', 'Courier handoff through Shiprocket', 'Priority support'], isCustom: false, id: 'pro' },
+  { code: 'pro', name: 'Pro', priceMonthly: 299900, orderQuota: 2500, perOrderFee: 200, features: ['Everything in Growth', 'AI replies to 6,000 DMs a month', 'Priority support'], isCustom: false, id: 'pro' },
 ];
 
 // Every public plan is shown (an admin-created fourth tier must not vanish);
@@ -119,6 +119,13 @@ export function Pricing() {
                           {pricing.cta}
                         </Link>
                       )}
+                      {/* skip the trial: account first, then this plan's checkout in Billing */}
+                      <Link
+                        to={`/app/register?plan=${encodeURIComponent(plan.code)}`}
+                        className="mx-auto mt-1 flex min-h-11 w-fit items-center text-note font-medium text-mid transition-colors hover:text-hi"
+                      >
+                        {pricing.buyNow(plan.name)}
+                      </Link>
                     </div>
                   </article>
                 );

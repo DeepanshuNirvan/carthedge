@@ -109,6 +109,11 @@ func (s *Service) BuyerCheckout(ctx context.Context, orderCode, kind string) (*C
 		return nil, errors.New("this order is " + status + " and can no longer be paid")
 	}
 	amount := total
+	// a COD bill carries the COD fee and is settled at the door; online it
+	// takes only its token
+	if kind == "order" && paymentMethod == "cod" {
+		return nil, errors.New("this is a cash on delivery order — pay when it arrives")
+	}
 	if kind == "token" {
 		if paymentMethod != "cod" || tokenAmount <= 0 {
 			return nil, errors.New("token payment is not applicable to this order")
@@ -149,9 +154,19 @@ func (s *Service) ClaimUpiPayment(ctx context.Context, orderCode, ref string) er
 	if len(ref) < 6 || len(ref) > 40 {
 		return errors.New("enter the UPI reference / UTR number from your payment app")
 	}
+	// one bank transfer pays one order: a reference already on another of this
+	// seller's orders is a copy, and the seller would see two matching claims.
+	// ponytail: check-then-write, two simultaneous claims with one UTR both pass; the seller still verifies each
+	var used bool
+	s.pool.QueryRow(ctx, `select exists(select 1 from orders o join orders me on me.business_id = o.business_id
+		where me.order_code = $1 and o.order_code <> $1 and o.payment_ref = $2)`, orderCode, ref).Scan(&used)
+	if used {
+		return errors.New("this UPI reference is already used on another order — enter the reference of this payment")
+	}
 	var orderID, bizID string
 	err := s.pool.QueryRow(ctx, `update orders set payment_ref=$2, payment_status='claimed', updated_at=now()
 		where order_code=$1 and payment_status in ('pending','failed','claimed')
+		and (payment_method = 'prepaid' or token_amount > 0)
 		and status not in ('cancelled','rto','delivered')
 		returning id, business_id`, orderCode, ref).Scan(&orderID, &bizID)
 	if err != nil {

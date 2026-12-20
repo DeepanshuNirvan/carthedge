@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
@@ -9,6 +9,7 @@ import type { StoreCodeStatus } from '@/api/types';
 import { Seo } from '@/lib/seo';
 import { emailSchema, phoneSchema, pincodeSchema, storeCodeSchema, storeCodeSlug, upiSchema } from '@/lib/validators';
 import { checkStoreCode, register as apiRegister, sendSignupOtp, verifySignupOtp } from '@/api/auth';
+import { trackLead, trackSignup } from '@/lib/analytics';
 import { ApiError } from '@/api/http';
 import { toast } from '@/store/ui';
 import { AuthLayout } from './AuthLayout';
@@ -18,6 +19,8 @@ import { Stepper } from '@/ui/Stepper';
 import { SuccessMark } from '@/ui/SuccessMark';
 import { SellsPicker } from '../shell/SellsPicker';
 import { Spinner } from '@/ui/Spinner';
+import { useAuth } from '@/store/auth';
+import { afterSignIn, buyPlanFromUrl } from '@/lib/buyIntent';
 
 const registerSchema = z.object({
   businessName: z.string().min(2, 'Business name is required'),
@@ -150,6 +153,9 @@ function AsidePitch() {
 
 export default function RegisterPage() {
   const navigate = useNavigate();
+  // "Buy <plan> now" on the pricing page: the account first, then Billing
+  const [buyPlan] = useState(buyPlanFromUrl);
+  const authed = useAuth((s) => !!s.refreshToken);
   const [step, setStep] = useState(0);
   const [busy, setBusy] = useState(false);
   const [otp, setOtp] = useState('');
@@ -220,6 +226,7 @@ export default function RegisterPage() {
     setBusy(true);
     try {
       await sendSignupOtp(parsed.data, getValues('email'));
+      trackLead();
       setStep(1);
       setResendIn(30);
       setTimeout(() => otpRef.current?.focus(), 320);
@@ -261,8 +268,9 @@ export default function RegisterPage() {
     setBusy(true);
     try {
       await apiRegister({ ...data, pincode: data.pincode || undefined, phoneToken });
+      trackSignup();
       setStep(3);
-      setTimeout(() => navigate('/app'), 1800);
+      setTimeout(() => navigate(afterSignIn(buyPlan)), 1800);
     } catch (e) {
       toast('error', 'Registration failed', e instanceof ApiError ? e.message : 'Please retry.');
       // 409 = an email / mobile / handle already on another business
@@ -272,11 +280,14 @@ export default function RegisterPage() {
     }
   };
 
+  // already signed in and here to buy: nothing to create, straight to Billing
+  if (buyPlan && authed && step < 3) return <Navigate to={afterSignIn(buyPlan)} replace />;
+
   return (
     <AuthLayout aside={<AsidePitch />}>
       <Seo title="Start your free trial | CartHedge" description="Create your CartHedge business in two minutes." path="/app/register" noIndex />
-      <h1 className="text-d3 font-semibold text-hi">Start your free trial</h1>
-      <p className="mt-2 text-sm text-mid">30 days on us. No credit card.</p>
+      <h1 className="text-d3 font-semibold text-hi">{buyPlan ? 'Create your account' : 'Start your free trial'}</h1>
+      <p className="mt-2 text-sm text-mid">{buyPlan ? 'Two minutes here, then you pay for your plan on the next screen.' : '30 days on us. No credit card.'}</p>
       <div className="mt-7">
         <Stepper steps={steps} current={step} />
       </div>
@@ -421,7 +432,7 @@ export default function RegisterPage() {
             >
               <SuccessMark />
               <h2 className="text-d3 font-semibold text-hi">You&apos;re in</h2>
-              <p className="text-sm text-mid">Your trial has started. Taking you to your dashboard.</p>
+              <p className="text-sm text-mid">{buyPlan ? 'Your account is ready. Taking you to payment.' : 'Your trial has started. Taking you to your dashboard.'}</p>
             </motion.div>
           )}
         </>
@@ -430,7 +441,7 @@ export default function RegisterPage() {
       {step < 3 && (
         <p className="mt-6 text-sm text-mid">
           Already selling with us?{' '}
-          <Link to="/app/login" className="-my-3 inline-block py-3 font-medium text-jade-ink hover:underline">
+          <Link to={buyPlan ? `/app/login?plan=${buyPlan}` : '/app/login'} className="-my-3 inline-block py-3 font-medium text-jade-ink hover:underline">
             Log in
           </Link>
         </p>

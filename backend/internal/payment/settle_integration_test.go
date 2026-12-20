@@ -238,6 +238,30 @@ func TestBuyerPaymentSafetyNets(t *testing.T) {
 			t.Fatalf("order is %s/%s, want confirmed/paid", s, p)
 		}
 	})
+
+	t.Run("one UPI reference pays one order; COD takes only its capped token online", func(t *testing.T) {
+		pool.Exec(ctx, `update products set stock_qty = 50, in_stock = true where id=$1`, productID)
+		a, b := newOrder(), newOrder()
+		if err := svc.ClaimUpiPayment(ctx, a.Code, "utr777766665555"); err != nil {
+			t.Fatal(err)
+		}
+		if err := svc.ClaimUpiPayment(ctx, b.Code, "UTR777766665555"); err == nil {
+			t.Fatal("the same UTR was accepted on a second order")
+		}
+		pool.Exec(ctx, `update businesses set cod_enabled = true, cod_token_amount = 500000 where id=$1`, bizID)
+		cod, err := orders.Create(ctx, order.CreateParams{BusinessID: bizID, Source: "link", Name: "Priya", Phone: "98" + randDigits(8),
+			Address:       customer.Address{Line: "12 MG Road", City: "Jaipur", State: "Rajasthan", Pincode: "302001"},
+			PaymentMethod: "cod", Refs: []order.Ref{{ProductID: productID, Qty: 1}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cod.TokenAmount != cod.Total {
+			t.Fatalf("token %d on a %d order, want capped at the total", cod.TokenAmount, cod.Total)
+		}
+		if _, err := svc.BuyerCheckout(ctx, cod.Code, "order"); err == nil {
+			t.Fatal("a COD bill was offered a full online checkout")
+		}
+	})
 }
 
 func randDigits(n int) string {

@@ -94,7 +94,7 @@ export function OrderDrawer({ orderId, onClose }: { orderId: string | null; onCl
   const { data: business } = useBusiness();
   const { setStatus, ship, resendCodConfirmation, confirmPayment } = useOrderMutations();
   const canInvoice = useCan('invoices').allowed;
-  const [courierName, setCourierName] = useState('Shiprocket');
+  const [courierName, setCourierName] = useState('');
   const [trackingId, setTrackingId] = useState('');
   const [nextStatus, setNextStatus] = useState<OrderStatus | ''>('');
   const [editingAddress, setEditingAddress] = useState(false);
@@ -108,7 +108,7 @@ export function OrderDrawer({ orderId, onClose }: { orderId: string | null; onCl
   const doShip = () => {
     if (!order) return;
     ship.mutate(
-      { id: order.id, courierName, trackingId },
+      { id: order.id, courierName: courierName.trim(), trackingId: trackingId.trim() },
       {
         onSuccess: () => toast('success', 'Handed to courier', `${courierName} · ${trackingId || 'tracking pending'}`),
         onError: (e) => toast('error', 'Ship failed', e.message),
@@ -269,7 +269,7 @@ export function OrderDrawer({ orderId, onClose }: { orderId: string | null; onCl
               </p>
               <p className="mt-1.5 text-xs leading-relaxed text-mid">
                 Reference <span className="font-mono text-hi">{order.paymentRef}</span> for{' '}
-                <MoneyText paise={order.total} className="text-xs" />. Check your bank or UPI app before you confirm.
+                <MoneyText paise={order.paymentMethod === 'cod' ? order.tokenAmount : order.total} className="text-xs" />. Check your bank or UPI app before you confirm.
                 Confirming marks the order paid and messages the buyer.
               </p>
               <div className="mt-3 flex flex-wrap gap-2">
@@ -335,12 +335,13 @@ export function OrderDrawer({ orderId, onClose }: { orderId: string | null; onCl
             {['confirmed', 'packed'].includes(order.status) && (
               <div className="grid gap-2 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
                 <Field label="Courier">
-                  <Input value={courierName} onChange={(e) => setCourierName(e.target.value)} />
+                  <Input value={courierName} onChange={(e) => setCourierName(e.target.value)} placeholder="Delhivery, India Post…" />
                 </Field>
                 <Field label="Tracking ID" optional>
                   <Input value={trackingId} onChange={(e) => setTrackingId(e.target.value)} />
                 </Field>
-                <Button onClick={doShip} loading={ship.isPending} icon={<Truck className="size-4" />}>
+                {/* an empty name asks the server for the Shiprocket handoff, which is off for now */}
+                <Button onClick={doShip} disabled={!courierName.trim()} loading={ship.isPending} icon={<Truck className="size-4" />}>
                   Ship
                 </Button>
               </div>

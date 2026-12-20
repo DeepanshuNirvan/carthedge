@@ -3,7 +3,13 @@
 #   docker compose -f deploy/docker-compose.prod.yml --env-file deploy/.env up -d --build
 services:
   app:
-    build: { context: .., dockerfile: Dockerfile }
+    build:
+      context: ..
+      dockerfile: Dockerfile
+      # baked into the SPA at build time; set them in deploy/.env (blank = no ad tags)
+      args:
+        VITE_META_PIXEL_ID: ${VITE_META_PIXEL_ID:-}
+        VITE_GTAG_ID: ${VITE_GTAG_ID:-}
     restart: unless-stopped
     env_file: .env
     environment:

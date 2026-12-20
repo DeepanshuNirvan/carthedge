@@ -82,8 +82,16 @@ export const legalDocs = {
         body: [
           'Service providers that operate the platform: our hosting and database providers, Razorpay for payments, our AI providers (OpenAI, Google Gemini), our email and messaging providers, the browser makers’ push services that deliver device notifications, and courier partners when you hand an order over for shipping.',
           'CartHedge support staff can open a read-only view of a seller’s workspace to help with a request. They cannot change anything in it, and every such access is recorded.',
-          'We do not sell personal information, and we do not share it for advertising.',
+          'We do not sell personal information. Seller and buyer data is never shared for advertising.',
           'Each seller’s data is isolated. One seller can never see another seller’s orders, customers or messages.',
+        ],
+      },
+      {
+        heading: 'Cookies on our own website',
+        body: [
+          'On CartHedge’s own pages (the home page, guides and sign-up), we ask before loading Meta and Google measurement tags. If you allow them, Meta and Google set cookies that tell us which of our ads brought you here and whether you started a trial.',
+          'If you say no, nothing loads. Your choice is saved in your browser; clear this site’s data to be asked again.',
+          'These tags never load on a seller’s storefront, checkout links, order tracking or any page a buyer sees, and no seller or buyer data is sent to them.',
         ],
       },
       {

@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { createPortal } from 'react-dom';
 import { ArrowUpRight, Check, FileText, MessageSquarePlus, Printer, RefreshCw, Wallet } from 'lucide-react';
 import {
@@ -13,7 +14,7 @@ import {
   verifyAutopay,
 } from '@/api/plans';
 import { usePlatformInvoices } from '@/api/invoices';
-import type { PlatformInvoice } from '@/api/types';
+import type { Plan, PlatformInvoice, Subscription } from '@/api/types';
 import { GstDocument } from '../invoices/GstDocument';
 import { useQueryClient } from '@tanstack/react-query';
 import { useRazorpay } from '@/hooks/useRazorpay';
@@ -148,6 +149,46 @@ function BillingHistory() {
   );
 }
 
+const DAY = 86_400_000;
+
+/** The plan picked on the pricing page, priced and dated the way checkout will charge it. */
+function BuyNowModal({ plan, sub, overageFee, onClose, onPay }: {
+  plan: Plan;
+  sub: Subscription;
+  overageFee: number;
+  onClose: () => void;
+  onPay: () => void;
+}) {
+  const current = sub.planCode === plan.code;
+  const price = current ? sub.priceMonthly : plan.priceMonthly; // a negotiated price stays on its own plan
+  const endsAt = new Date(sub.endsAt).getTime();
+  // the server adds 30 days to whatever is left, or to today once it has run out
+  const until = new Date((sub.status !== 'expired' && endsAt > Date.now() ? endsAt : Date.now()) + 30 * DAY);
+  return (
+    <Modal open onClose={onClose} title={`Buy ${plan.name}`}>
+      <p className="text-sm text-mid">
+        <MoneyText paise={price + overageFee} className="font-semibold text-hi" /> for 30 days
+        {overageFee > 0 && (
+          <>
+            , including <MoneyText paise={overageFee} /> for orders above your current quota
+          </>
+        )}
+        . Your plan then runs until <span className="font-medium text-hi">{formatDate(until.toISOString())}</span>
+        {sub.status === 'trial' ? ', with your free days left added on.' : '.'}
+      </p>
+      {!current && <p className="mt-2 text-sm text-mid">{plan.name} features and limits start as soon as you pay.</p>}
+      <div className="mt-5 flex flex-wrap gap-2">
+        <Button icon={<Wallet className="size-4" />} onClick={onPay}>
+          Pay {formatPaise(price + overageFee)}
+        </Button>
+        <Button variant="ghost" onClick={onClose}>
+          Not now
+        </Button>
+      </div>
+    </Modal>
+  );
+}
+
 export default function BillingPage() {
   const { data: info, isLoading } = useSubscriptionInfo();
   const sub = info?.subscription;
@@ -160,6 +201,30 @@ export default function BillingPage() {
   const [customOpen, setCustomOpen] = useState(false);
   const [customMsg, setCustomMsg] = useState('');
   const [expectedOrders, setExpectedOrders] = useState('');
+  // ?buy=<plan>: the seller chose a plan on the pricing page and signed up or in to pay for it
+  const [params, setParams] = useSearchParams();
+  const wanted = params.get('buy') ?? '';
+  const buyPlan = wanted ? plans?.find((p) => p.code === wanted) : undefined;
+  const dropBuy = () =>
+    setParams(
+      (p) => {
+        p.delete('buy');
+        return p;
+      },
+      { replace: true },
+    );
+  useEffect(() => {
+    // a plan that is not on sale (typo, retired) is dropped without a word
+    if (wanted && plans && !plans.some((p) => p.code === wanted)) {
+      setParams(
+        (p) => {
+          p.delete('buy');
+          return p;
+        },
+        { replace: true },
+      );
+    }
+  }, [wanted, plans, setParams]);
 
   const buy = async (planCode: string) => {
     setPaying(planCode);
@@ -319,6 +384,9 @@ export default function BillingPage() {
               );
             })}
         </div>
+        <p className="mt-2 text-xs text-low">
+          A new plan starts the moment you pay, with its own features and limits. Days left on your current plan carry over to it.
+        </p>
 
         <button
           onClick={() => setCustomOpen(true)}
@@ -336,6 +404,19 @@ export default function BillingPage() {
 
         <BillingHistory />
       </div>
+
+      {buyPlan && sub && (
+        <BuyNowModal
+          plan={buyPlan}
+          sub={sub}
+          overageFee={info?.overageFee ?? 0}
+          onClose={dropBuy}
+          onPay={() => {
+            dropBuy();
+            buy(buyPlan.code);
+          }}
+        />
+      )}
 
       <Modal open={customOpen} onClose={() => setCustomOpen(false)} title="Request a custom plan">
         <div className="flex flex-col gap-4">

@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Navigate, Route, Routes } from 'react-router-dom';
+import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { useAuth } from '@/store/auth';
 import { activeSupport, useSupport } from '@/store/support';
 import type { SupportSession } from '@/api/types';
@@ -41,7 +41,9 @@ import PrintSlips from './print/PrintSlips';
 function RequireAuth({ children }: { children: ReactNode }) {
   const authed = useAuth((s) => !!s.refreshToken);
   useSupport((s) => s.session); // re-render when a support view starts or ends
-  if (!authed && !activeSupport()) return <Navigate to="/app/login" replace />;
+  // signed out on the way to paying for a plan: log in, then back to that plan
+  const buy = new URLSearchParams(useLocation().search).get('buy');
+  if (!authed && !activeSupport()) return <Navigate to={buy ? `/app/login?plan=${encodeURIComponent(buy)}` : '/app/login'} replace />;
   return <>{children}</>;
 }
 

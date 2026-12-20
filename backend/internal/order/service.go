@@ -404,7 +404,8 @@ func (s *Service) place(ctx context.Context, tx pgx.Tx, p *CreateParams) (*Place
 
 	tokenAmount := 0
 	if p.PaymentMethod == "cod" && !replacement {
-		tokenAmount = codTokenAmount
+		// the token is part of the bill, never more than all of it
+		tokenAmount = min(codTokenAmount, t.Total)
 	}
 	riskFlagged := p.PaymentMethod == "cod" && (cust.RiskFlagged || cust.CodRefusals > 0)
 
@@ -727,8 +728,9 @@ func (s *Service) storeName(ctx context.Context, bizID string) string {
 func (s *Service) NotifyUpiClaim(ctx context.Context, bizID, orderID, ref string) error {
 	var code string
 	var total int
-	if err := s.pool.QueryRow(ctx, `select order_code, total from orders where id=$1 and business_id=$2`,
-		orderID, bizID).Scan(&code, &total); err != nil {
+	// a COD order paying by UPI is paying its token, not the whole bill
+	if err := s.pool.QueryRow(ctx, `select order_code, case when payment_method='cod' then token_amount else total end
+		from orders where id=$1 and business_id=$2`, orderID, bizID).Scan(&code, &total); err != nil {
 		return ErrNotFound
 	}
 	s.alerts.Seller(bizID, alert.Alert{Kind: "upiClaim",

@@ -297,7 +297,7 @@ export const features = {
         { title: 'Bulk actions', copy: 'Select up to 100 orders to change status, print packing slips or a pick list, or cancel.' },
         { title: 'Packing slips with a QR', copy: 'Both addresses, the items and the COD amount to collect, with a QR to the order page.' },
         { title: 'Dropped checkouts', copy: 'See who verified their number but did not order this week, and what was in the cart.' },
-        { title: 'Courier handoff', copy: 'Hand orders over with checked addresses. The tracking id reaches the buyer on the chat.' },
+        { title: 'Courier and tracking', copy: 'Add the courier and tracking id when it ships, from any courier you use. Both reach the buyer on the chat.' },
         { title: 'Alerts where you are', copy: 'New orders, returns and chats that need you, on WhatsApp, email and phone notifications.' },
       ],
     },
@@ -377,6 +377,7 @@ export const pricing = {
   perMonth: '/month',
   quotaNote: (quota: number, fee: string) => `${quota} orders included, then ${fee} an order`,
   cta: 'Start free trial',
+  buyNow: (plan: string) => `Or buy ${plan} now`,
   custom: {
     title: 'Doing serious volume?',
     copy: 'We price custom plans around your numbers and assign them to your account.',

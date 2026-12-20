@@ -6,6 +6,8 @@ import { RouterProvider } from 'react-router-dom';
 import { ThemeProvider } from './theme/ThemeProvider';
 import { router } from './router';
 import { ApiError } from './api/http';
+import { initAnalytics } from './lib/analytics';
+import { ConsentBanner } from './ui/ConsentBanner';
 import './theme/fonts.css';
 import './theme/tokens.css';
 import './theme/glass.css';
@@ -23,12 +25,16 @@ const queryClient = new QueryClient({
   },
 });
 
+const subscribe = router.subscribe.bind(router);
+initAnalytics(subscribe);
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <HelmetProvider>
       <QueryClientProvider client={queryClient}>
         <ThemeProvider>
           <RouterProvider router={router} />
+          <ConsentBanner subscribe={subscribe} />
         </ThemeProvider>
       </QueryClientProvider>
     </HelmetProvider>

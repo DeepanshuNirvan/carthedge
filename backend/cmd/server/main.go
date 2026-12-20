@@ -50,6 +50,9 @@ func main() {
 		os.Exit(1)
 	}
 	log := logger.New(cfg.Env)
+	if cfg.Env == "production" && strings.HasPrefix(cfg.RazorpayKeyID, "rzp_test_") {
+		log.Warn("RAZORPAY_KEY_ID is a test key: seller subscriptions take no real money")
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
@@ -149,7 +152,7 @@ func main() {
 	handler := server.New(server.Deps{
 		Cfg: cfg, Log: log, Rdb: rdb,
 		Auth:       auth.NewHandler(authSvc),
-		Business:   business.NewHandler(pool, cipher),
+		Business:   business.NewHandler(pool, cipher, cfg.Env == "production"),
 		Plans:      plan.NewHandler(planSvc),
 		PlanSvc:    planSvc,
 		Products:   product.NewHandler(productSvc),

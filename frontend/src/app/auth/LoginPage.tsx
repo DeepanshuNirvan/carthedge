@@ -12,6 +12,7 @@ import { AuthLayout } from './AuthLayout';
 import { Field, Input, PasswordInput } from '@/ui/Input';
 import { Button } from '@/ui/Button';
 import { Bell, Check } from 'lucide-react';
+import { afterSignIn, buyPlanFromUrl } from '@/lib/buyIntent';
 
 const loginSchema = z.object({ email: emailSchema, password: z.string().min(1, 'Password is required') });
 type LoginForm = z.infer<typeof loginSchema>;
@@ -51,7 +52,7 @@ export default function LoginPage() {
     setBusy(true);
     try {
       await login(data.email, data.password);
-      navigate('/app');
+      navigate(afterSignIn(buyPlanFromUrl()));
     } catch (e) {
       toast('error', 'Could not sign in', e instanceof ApiError ? e.message : 'Check your connection and retry.');
     } finally {
@@ -89,7 +90,7 @@ export default function LoginPage() {
         <button onClick={onForgot} className="min-h-11 text-mid transition-colors hover:text-hi">
           Forgot password?
         </button>
-        <Link to="/app/register" className="flex min-h-11 items-center font-medium text-jade-ink hover:underline">
+        <Link to={buyPlanFromUrl() ? `/app/register?plan=${buyPlanFromUrl()}` : '/app/register'} className="flex min-h-11 items-center font-medium text-jade-ink hover:underline">
           Start free trial
         </Link>
       </div>

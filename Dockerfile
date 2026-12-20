@@ -10,7 +10,11 @@ COPY frontend/ ./
 # Vite bakes these at build time; empty API base means "same origin as the SPA".
 ARG VITE_SITE_URL=https://carthedge.in
 ARG VITE_API_BASE_URL=
-ENV VITE_SITE_URL=$VITE_SITE_URL VITE_API_BASE_URL=$VITE_API_BASE_URL
+# ad measurement on our own pages (consent-gated); empty = no tags at all
+ARG VITE_META_PIXEL_ID=
+ARG VITE_GTAG_ID=
+ENV VITE_SITE_URL=$VITE_SITE_URL VITE_API_BASE_URL=$VITE_API_BASE_URL \
+    VITE_META_PIXEL_ID=$VITE_META_PIXEL_ID VITE_GTAG_ID=$VITE_GTAG_ID
 RUN npm run build
 
 # a supported Go release: the standard library's HTTP and TLS fixes only reach

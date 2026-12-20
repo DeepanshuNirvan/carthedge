@@ -239,13 +239,14 @@ func SecurityHeaders(production bool) Middleware {
 	csp := strings.Join([]string{
 		"default-src 'self'",
 		// Razorpay's checkout injects its own inline bootstrap; the Facebook SDK
-		// runs WhatsApp's Embedded Signup popup from Settings
-		"script-src 'self' 'unsafe-inline' https://checkout.razorpay.com https://cdn.razorpay.com https://connect.facebook.net",
+		// runs WhatsApp's Embedded Signup popup from Settings. connect.facebook.net and
+		// googletagmanager also serve the ad tags on our own pages, loaded only after consent
+		"script-src 'self' 'unsafe-inline' https://checkout.razorpay.com https://cdn.razorpay.com https://connect.facebook.net https://www.googletagmanager.com",
 		"style-src 'self' 'unsafe-inline'",
 		"img-src 'self' data: blob: https:",
 		"font-src 'self' data:",
-		"connect-src 'self' https://*.razorpay.com https://*.facebook.com",
-		"frame-src https://api.razorpay.com https://checkout.razorpay.com https://*.facebook.com",
+		"connect-src 'self' https://*.razorpay.com https://*.facebook.com https://*.google-analytics.com https://*.analytics.google.com https://*.googletagmanager.com https://www.google.com https://googleads.g.doubleclick.net",
+		"frame-src https://api.razorpay.com https://checkout.razorpay.com https://*.facebook.com https://td.doubleclick.net https://www.googletagmanager.com",
 		"frame-ancestors 'none'",
 		"base-uri 'self'",
 		"form-action 'self'",

@@ -90,10 +90,19 @@ CartHedge's account bills sellers for plans. Buyer money goes to each seller's o
   `payment.captured`, `subscription.authenticated`, `subscription.activated`, `subscription.charged`, `subscription.pending`, `subscription.halted`, `subscription.cancelled`, `subscription.completed`, `subscription.resumed`.
 - [ ] Razorpay Dashboard → Settings → **Payment capture = Automatic**. (The app treats a verified checkout as paid; manual capture would leave authorised payments that auto-refund after 5 days.)
 - [ ] Enable **Subscriptions** and **UPI AutoPay / e-mandate** on the account (Razorpay activates these separately).
+- [ ] **Right after switching to live keys, run once on the production DB** (`sudo docker compose -f deploy/docker-compose.prod.yml exec postgres psql -U carthedge carthedge`). The server caches the Razorpay plan ids it created with the test keys; the live account does not have them, so every "Turn on autopay" would fail until the cache is cleared:
+  ```sql
+  delete from razorpay_plans;
+  -- test-mode mandates can never charge in live mode
+  update subscriptions set autopay='', razorpay_subscription_id='', autopay_plan='' where razorpay_subscription_id <> '';
+  -- sellers who saved Razorpay test keys before production started refusing them: ask them to re-enter Live keys
+  select code, name, email from businesses where razorpay_key_id like 'rzp_test_%';
+  ```
+- [ ] Boot log: `RAZORPAY_KEY_ID is a test key` means the box still runs test keys (no real subscription money). It must be gone after the switch.
 - [ ] Admin → Site content → **Billing identity**: CartHedge's legal name, GSTIN, address and state. Without it every subscription invoice is issued by "CartHedge" with no GSTIN. Get **GST registration** first if you charge GST (plan prices are treated as GST-inclusive at 18%, SAC 998314).
 - [ ] **Live money test** (do it yourself, it is a real payment): buy Starter with your own card/UPI from a fresh seller account → check the plan extends 30 days, the invoice appears under Billing, the payment shows in Admin → Payments. Then turn on autopay, check the mandate in Razorpay, and refund the test payment from the Razorpay dashboard.
 - [ ] The admin revenue numbers currently include **Razorpay test-mode payments** from QA (63 paid subscription rows). After going live, judge MRR from live payments only.
-- [ ] Seller education (put it in onboarding/FAQ): **sellers must use live keys** in Settings → Payments, and **must never mark a UPI claim "paid" until the money shows in their bank app** — a UTR can be typed by anyone (see A10).
+- [ ] Seller education (put it in onboarding/FAQ): production now refuses Razorpay **test** keys in Settings → Payments (21 Dec 2026), and sellers **must never mark a UPI claim "paid" until the money shows in their bank app** — a UTR can be typed by anyone (see A10).
 
 ### A3. WhatsApp — the launch blocker for OTP
 

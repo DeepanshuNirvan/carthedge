@@ -8,6 +8,7 @@ import (
 
 	"carthedge/internal/notify"
 	"carthedge/internal/order"
+	"carthedge/internal/plan"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/redis/go-redis/v9"
@@ -107,7 +108,7 @@ func (r *Runner) runOnce(ctx context.Context) {
 func (r *Runner) expireSubscriptions(ctx context.Context) (int, error) {
 	rows, err := r.pool.Query(ctx, `update subscriptions s set status='expired', updated_at=now()
 		from businesses b where b.id = s.business_id
-		and s.status in ('trial','active','cancelled') and s.ends_at <= now()
+		and s.status in ('trial','active','cancelled') and not `+plan.LiveSQL+`
 		returning b.id, b.email, b.owner_name`)
 	if err != nil {
 		return 0, err
@@ -140,7 +141,7 @@ func (r *Runner) expireSubscriptions(ctx context.Context) (int, error) {
 func (r *Runner) remindExpiring(ctx context.Context) (int, error) {
 	rows, err := r.pool.Query(ctx, `update subscriptions s set reminder_sent_at = now()
 		from businesses b where b.id = s.business_id
-		and s.status in ('trial','active') and s.ends_at between now() and now() + interval '3 days'
+		and s.status in ('trial','active') and s.autopay <> 'active' and s.ends_at between now() and now() + interval '3 days'
 		and (s.reminder_sent_at is null or s.reminder_sent_at < s.ends_at - interval '3 days')
 		returning b.email, b.owner_name, s.status, s.ends_at`)
 	if err != nil {

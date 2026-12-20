@@ -95,14 +95,15 @@ func (s *Service) Current(ctx context.Context, bizID string) (*Subscription, err
 	var startsAt, endsAt time.Time
 	var customPrice *int
 	var caps []byte
+	var live bool
 	err := s.pool.QueryRow(ctx, `select p.code, p.name, s.status, p.price_monthly, s.custom_price, p.order_quota, p.per_order_fee, s.starts_at, s.ends_at,
 		p.capabilities, s.autopay, s.autopay_plan,
 		(select count(*) from orders o where o.business_id = s.business_id
 			and o.created_at >= s.starts_at and o.status <> 'cancelled' and o.replacement_of is null),
-		p.ai_replies, `+aiUsedSQL+`
+		p.ai_replies, `+aiUsedSQL+`, `+LiveSQL+`
 		from subscriptions s join plans p on p.id = s.plan_id where s.business_id = $1`, bizID).Scan(
 		&sub.PlanCode, &sub.PlanName, &sub.Status, &sub.PriceMonthly, &customPrice, &sub.OrderQuota, &sub.PerOrderFee, &startsAt, &endsAt,
-		&caps, &sub.Autopay, &sub.AutopayPlan, &sub.OrdersUsed, &sub.AIReplies, &sub.AIRepliesUsed)
+		&caps, &sub.Autopay, &sub.AutopayPlan, &sub.OrdersUsed, &sub.AIReplies, &sub.AIRepliesUsed, &live)
 	if err != nil {
 		return nil, err
 	}
@@ -113,13 +114,19 @@ func (s *Service) Current(ctx context.Context, bizID string) (*Subscription, err
 	if customPrice != nil {
 		sub.PriceMonthly = *customPrice
 	}
-	if sub.Status != "expired" && endsAt.Before(time.Now()) {
+	if sub.Status != "expired" && !live {
 		sub.Status = "expired"
 	}
 	sub.StartsAt = startsAt.Format(time.RFC3339)
 	sub.EndsAt = endsAt.Format(time.RFC3339)
 	return &sub, nil
 }
+
+// LiveSQL is "the plan still runs" over subscriptions s. An autopay seller
+// keeps three days past ends_at: Razorpay bills on the calendar month (our
+// period is 30 days) and can charge hours late, so the store must not pause,
+// nor the seller be told the plan ended, while that charge is on its way.
+const LiveSQL = `(s.ends_at > now() or s.autopay = 'active' and s.ends_at > now() - interval '3 days')`
 
 // aiUsedSQL is the AI replies a business has used this IST month: a reply is
 // one turn of two model calls (understand, write); a draft is one call, so it
@@ -302,7 +309,7 @@ func (s *Service) access(ctx context.Context, bizID string) (Access, error) {
 	}
 	var caps []byte
 	err := s.pool.QueryRow(ctx, `select
-		b.status = 'active' and s.status in ('trial','active','cancelled') and s.ends_at > now(),
+		b.status = 'active' and s.status in ('trial','active','cancelled') and `+LiveSQL+`,
 		b.status not in ('active','deleted'), b.status = 'deleted', p.capabilities
 		from subscriptions s join businesses b on b.id = s.business_id
 		join plans p on p.id = s.plan_id where s.business_id = $1`, bizID).Scan(&a.Active, &a.Suspended, &a.Deleted, &caps)

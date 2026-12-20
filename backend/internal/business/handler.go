@@ -19,10 +19,13 @@ import (
 type Handler struct {
 	pool   *pgxpool.Pool
 	cipher *secure.Cipher
+	// liveKeysOnly refuses Razorpay test keys: a test checkout takes test
+	// cards, so buyers' orders would show paid while no money moved
+	liveKeysOnly bool
 }
 
-func NewHandler(pool *pgxpool.Pool, cipher *secure.Cipher) *Handler {
-	return &Handler{pool: pool, cipher: cipher}
+func NewHandler(pool *pgxpool.Pool, cipher *secure.Cipher, liveKeysOnly bool) *Handler {
+	return &Handler{pool: pool, cipher: cipher, liveKeysOnly: liveKeysOnly}
 }
 
 type Profile struct {
@@ -165,6 +168,11 @@ func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 			httpx.Err(w, http.StatusBadRequest, "amounts cannot be negative")
 			return
 		}
+	}
+	// Razorpay will not open a checkout for less than ₹1
+	if in.CodTokenAmount != nil && *in.CodTokenAmount > 0 && *in.CodTokenAmount < 100 {
+		httpx.Err(w, http.StatusBadRequest, "the COD token must be at least ₹1, or 0 for none")
+		return
 	}
 	if in.Sells != nil && !shop.ValidSells(*in.Sells) {
 		httpx.Err(w, http.StatusBadRequest, "sells must be products, services or both")
@@ -329,6 +337,9 @@ func (h *Handler) UpdatePayments(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case newKey == "":
 		secretEnc = "" // removing the key disconnects Razorpay completely
+	case h.liveKeysOnly && newKey != keyID && strings.HasPrefix(newKey, "rzp_test_"):
+		httpx.Err(w, http.StatusBadRequest, "these are Razorpay Test Mode keys — switch your Razorpay Dashboard to Live Mode and copy the Live keys")
+		return
 	case newKey != keyID || newSecret != "":
 		// a changed pair is checked with Razorpay now, not on a buyer's checkout
 		secret := newSecret
