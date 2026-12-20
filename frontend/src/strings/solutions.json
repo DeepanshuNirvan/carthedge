@@ -61,6 +61,66 @@
       ]
     },
     {
+      "slug": "whatsapp-auto-reply",
+      "label": "WhatsApp auto reply",
+      "seo": {
+        "title": "WhatsApp Auto Reply for Sellers, on Your Own Number | CartHedge",
+        "description": "An AI WhatsApp auto reply on your own number that answers price, size and stock from your catalog, in Hindi, Hinglish or English, and takes the order in the chat. Keep the WhatsApp Business app. 30 days free."
+      },
+      "hero": {
+        "title": "WhatsApp auto reply",
+        "titleAccent": "on your own number, from your real catalog",
+        "sub": "Buyers message your WhatsApp at midnight asking “ye available hai?”. CartHedge answers in seconds, in their language, with the real price and stock, then collects the order and puts it on your board. You keep the Business app on your phone."
+      },
+      "sections": [
+        {
+          "kind": "ledger",
+          "title": "What it answers on WhatsApp",
+          "sub": "The same assistant that runs your Instagram DMs, on your WhatsApp number.",
+          "items": [
+            { "title": "Price, size and stock", "copy": "“Rate?”, “L size hai?” and “COD milega?” are answered from your catalog. When something is sold out, it says so and offers what you have." },
+            { "title": "The whole order", "copy": "It collects the product, size, name, phone and address, sends one order summary, and waits for the buyer's yes." },
+            { "title": "Payment", "copy": "UPI, card or cash on delivery. Online payments open a checkout link in your name and settle in your own Razorpay account." },
+            { "title": "Updates after the sale", "copy": "Confirmed, packed, shipped with the tracking id: every step goes back to the buyer on WhatsApp, without you typing it." }
+          ]
+        },
+        {
+          "kind": "text",
+          "title": "Keep the WhatsApp Business app",
+          "copy": "Your number stays on the WhatsApp Business app on your phone. You still see every chat there, and the moment you type a reply yourself, the assistant steps back on that chat so you and it never talk over each other."
+        },
+        {
+          "kind": "steps",
+          "title": "Live in an evening",
+          "items": [
+            { "title": "Create your business", "copy": "Your 30-day trial starts at once, no card needed." },
+            { "title": "Add your products", "copy": "One by one or from a sheet, with sizes, colours, prices and photos." },
+            { "title": "Connect WhatsApp", "copy": "Sign in with Meta's own screen and pick your number. You never share a password." },
+            { "title": "Let it reply", "copy": "Orders the buyer agrees to wait on your board for a tap, together with the ones from Instagram." }
+          ]
+        },
+        {
+          "kind": "ledger",
+          "title": "Why not WhatsApp's own away message?",
+          "sub": "The Business app's greeting and away messages send the same text to everyone.",
+          "items": [
+            { "title": "It answers the question", "copy": "An away message says “we'll get back to you”. CartHedge tells the buyer the price and whether their size is in stock." },
+            { "title": "It speaks their language", "copy": "Hinglish, Hindi in Devanagari or English, following the buyer's own message." },
+            { "title": "It never makes things up", "copy": "Every price and link is checked against your catalog before a reply goes out." },
+            { "title": "It knows when to hand over", "copy": "Complaints, refunds, bargaining and bulk deals come to you with an alert." }
+          ]
+        }
+      ],
+      "faqs": [
+        { "q": "Can I keep using the WhatsApp Business app?", "a": "Yes. Your number stays on the Business app, you see every chat there, and replying yourself pauses the assistant on that chat." },
+        { "q": "Do I need the WhatsApp Business API or a Meta bill?", "a": "No. You connect your number with Meta's own sign-in from CartHedge, and on paid plans CartHedge pays Meta's WhatsApp charges, so you add no card to Meta." },
+        { "q": "Is a WhatsApp auto reply allowed by WhatsApp?", "a": "Yes. CartHedge uses WhatsApp's official Cloud API through Meta, not an unofficial tool that puts your number at risk." },
+        { "q": "Which languages does it reply in?", "a": "Hinglish, Hindi in Devanagari, English and other Indian scripts. It follows the language of the buyer's message." },
+        { "q": "Does it work with Instagram too?", "a": "Yes. One assistant answers on Instagram and WhatsApp, and orders from both land on the same board." },
+        { "q": "What does it cost?", "a": "Every plan starts with 30 days free and no card. After that it is a monthly plan, and CartHedge never takes a cut of your sales." }
+      ]
+    },
+    {
       "slug": "instagram-auto-reply-hindi",
       "label": "Hindi & Hinglish replies",
       "seo": {
@@ -106,7 +166,7 @@
         { "q": "Do I have to write my catalog in Hindi?", "a": "No. Write your products once, in English or Hindi. The assistant answers in the buyer's language from the same details." },
         { "q": "Can a price go wrong in translation?", "a": "No. Every price and link in a reply is checked against your catalog before it is sent, and a reply with a number that is not in your catalog never goes out." },
         { "q": "What does it do with a question it cannot answer?", "a": "It tells the buyer the business will check, and alerts you. Complaints, refunds and bargaining come straight to you." },
-        { "q": "Does it reply on WhatsApp too?", "a": "Order updates and COD confirmations already reach buyers on WhatsApp. Auto-replies on your own WhatsApp number are coming next; today the assistant replies on Instagram." }
+        { "q": "Does it reply on WhatsApp too?", "a": "Yes. Connect your own WhatsApp number and the same assistant answers there in the buyer's language, while you keep the WhatsApp Business app." }
       ]
     },
     {
@@ -148,15 +208,15 @@
         },
         {
           "kind": "text",
-          "title": "WhatsApp auto-replies are coming next",
-          "copy": "Today the assistant answers buyers on Instagram, and WhatsApp carries the order updates, COD confirmations and your alerts. Auto-replies on your own WhatsApp number, while you keep using the Business app, are next on the list."
+          "title": "And it answers buyers on WhatsApp too",
+          "copy": "Connect your own WhatsApp number and the same assistant replies to buyers there, in their language and from your catalog, while you keep using the WhatsApp Business app. Orders from WhatsApp land on the same board and get the same updates."
         }
       ],
       "faqs": [
-        { "q": "Do I need the WhatsApp Business API to send order updates?", "a": "No. Out of the box, updates go out from CartHedge's WhatsApp number with your store name in each message, so there is nothing to set up." },
+        { "q": "Do I need the WhatsApp Business API to send order updates?", "a": "No. Updates go out with your store name in each message, so there is nothing to set up or pay Meta for." },
         { "q": "Does the buyer need to save my number?", "a": "No. WhatsApp delivers order updates whether or not the buyer has saved the number." },
         { "q": "Will my buyers get spam?", "a": "No. Order updates are about the buyer's own order. Offers and new stock go only to buyers who said yes to them, and every yes is kept on record." },
-        { "q": "Do orders from my store link get updates too?", "a": "Yes. Orders from Instagram DMs, your store link and checkout links sit on the same board and get the same updates." },
+        { "q": "Do orders from my store link get updates too?", "a": "Yes. Orders from Instagram and WhatsApp chats, your store link and checkout links sit on the same board and get the same updates." },
         { "q": "What does it cost?", "a": "Every plan starts with 30 days free, no card needed. After that it is a monthly plan, and CartHedge never takes a cut of your sales." }
       ]
     },
@@ -199,7 +259,7 @@
         { "q": "Do I have to call buyers to confirm COD orders?", "a": "No. The confirmation goes out on its own, and your board shows which orders are confirmed." },
         { "q": "Is the UPI advance compulsory?", "a": "No. It is your choice. Set a token amount if you want one, and it is taken off what the buyer pays at the door." },
         { "q": "Where does the advance money go?", "a": "Into your own Razorpay account or UPI. CartHedge never holds seller money and takes no cut of your sales." },
-        { "q": "Which orders get the confirmation?", "a": "Every cash on delivery order on your CartHedge board: from Instagram DMs, your store link and checkout links." }
+        { "q": "Which orders get the confirmation?", "a": "Every cash on delivery order on your CartHedge board: from Instagram and WhatsApp chats, your store link and checkout links." }
       ]
     }
   ]

@@ -173,8 +173,8 @@ func knownRoute(seg []string) bool {
 const (
 	siteName = "CartHedge"
 	// what people search for comes first: auto-reply, the DM, the order
-	defaultTitle   = "CartHedge — AI DM Auto-Reply & Order Desk for Instagram Sellers"
-	defaultDesc    = "CartHedge replies to your Instagram DMs in the buyer's own language, closes the order in the chat, and runs your store link, UPI and COD checkout and WhatsApp order updates. 30 days free."
+	defaultTitle   = "CartHedge — AI DM Auto-Reply for Instagram & WhatsApp Sellers"
+	defaultDesc    = "CartHedge replies to your Instagram and WhatsApp DMs in the buyer's own language, closes the order in the chat, and runs your store link, UPI and COD checkout and order updates. 30 days free."
 	descLimit      = 200
 	sitemapMaxURLs = 5000
 )

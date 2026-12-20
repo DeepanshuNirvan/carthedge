@@ -358,7 +358,6 @@ export const features = {
   roadmap: [
     { title: 'Comment-to-DM', copy: 'Reply to “price?” comments on posts and Reels with a DM that starts the sale.' },
     { title: 'Live selling', copy: 'Comment-to-order while you are live on Instagram.' },
-    { title: 'Auto-replies on WhatsApp', copy: 'The same assistant on your own WhatsApp number, while you keep the Business app.' },
     { title: 'Photo and story replies', copy: 'Match “ye wala” screenshots and story replies to your catalog.' },
   ],
 };

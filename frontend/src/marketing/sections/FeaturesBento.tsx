@@ -167,7 +167,7 @@ export function FeaturesBento() {
       {/* what is being built next: bulbs hung but not yet lit */}
       <div className="mt-14 border-t pt-8">
         <h3 className="text-base font-semibold tracking-snug text-hi">{features.roadmapTitle}</h3>
-        <RevealGroup className="mt-6 grid gap-x-10 gap-y-7 sm:grid-cols-2 lg:grid-cols-4">
+        <RevealGroup className="mt-6 grid gap-x-10 gap-y-7 sm:grid-cols-2 lg:grid-cols-3">
           {features.roadmap.map((r) => (
             <RevealItem key={r.title}>
               <div className="flex items-center gap-2.5">
