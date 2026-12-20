@@ -26,12 +26,43 @@ import (
 )
 
 type Handler struct {
-	pool    *pgxpool.Pool
-	dir     string
-	baseURL string
-	index   string
-	log     *slog.Logger
+	pool      *pgxpool.Pool
+	dir       string
+	baseURL   string
+	index     string
+	log       *slog.Logger
+	solutions []solution
 }
+
+// solution is one page per search phrase (/instagram-dm-automation …). The
+// words live in frontend/src/strings/solutions.json; the build copies it into
+// dist, so the SPA and this head never drift apart.
+type solution struct {
+	Slug string `json:"slug"`
+	SEO  struct {
+		Title       string `json:"title"`
+		Description string `json:"description"`
+	} `json:"seo"`
+	Hero struct {
+		Title       string `json:"title"`
+		TitleAccent string `json:"titleAccent"`
+		Sub         string `json:"sub"`
+	} `json:"hero"`
+	Label    string `json:"label"`
+	Sections []struct {
+		Title string `json:"title"`
+		Sub   string `json:"sub"`
+		Copy  string `json:"copy"`
+		Items []struct {
+			Title string `json:"title"`
+			Copy  string `json:"copy"`
+		} `json:"items"`
+	} `json:"sections"`
+	FAQs []siteFAQ `json:"faqs"`
+}
+
+// demoStore is the seeded sample shop: it stays reachable but never ranks
+const demoStore = "demo-store"
 
 var titleTag = regexp.MustCompile(`(?is)<title>.*?</title>`)
 
@@ -45,8 +76,17 @@ func New(pool *pgxpool.Pool, dir, baseURL string, log *slog.Logger) (*Handler, e
 	if err != nil {
 		return nil, errors.New("FRONTEND_DIR is set but index.html is missing: " + err.Error())
 	}
+	var sol struct {
+		Pages []solution `json:"pages"`
+	}
+	// absent only in hand-made test dirs; present but broken is a bad build
+	if raw, err := os.ReadFile(filepath.Join(dir, "solutions.json")); err == nil {
+		if err := json.Unmarshal(raw, &sol); err != nil {
+			return nil, errors.New("solutions.json in FRONTEND_DIR is not valid JSON: " + err.Error())
+		}
+	}
 	return &Handler{pool: pool, dir: dir, baseURL: strings.TrimRight(baseURL, "/"),
-		index: titleTag.ReplaceAllString(string(raw), ""), log: log}, nil
+		index: titleTag.ReplaceAllString(string(raw), ""), log: log, solutions: sol.Pages}, nil
 }
 
 func (h *Handler) Mount(mux *http.ServeMux) {
@@ -156,16 +196,23 @@ func (h *Handler) metaFor(ctx context.Context, path string) meta {
 		return h.linkMeta(ctx, seg[1], seg[2])
 
 	case seg[0] == "s" && len(seg) == 4 && seg[2] == "p":
-		return h.productMeta(ctx, seg[1], seg[3])
+		m := h.productMeta(ctx, seg[1], seg[3])
+		m.NoIndex = m.NoIndex || seg[1] == demoStore
+		return m
 
 	case seg[0] == "s" && len(seg) == 2:
-		return h.storeMeta(ctx, seg[1])
+		m := h.storeMeta(ctx, seg[1])
+		m.NoIndex = m.NoIndex || seg[1] == demoStore
+		return m
 
 	case seg[0] == "s" && len(seg) == 3 && seg[2] == "policies":
 		return h.policiesMeta(ctx, seg[1])
 
 	case path == "/services":
 		return h.servicesMeta()
+
+	case len(seg) == 1 && h.solution(seg[0]) != nil:
+		return h.solutionMeta(h.solution(seg[0]))
 
 	case path == "/contact":
 		return meta{Title: "Contact CartHedge — Talk to a human",
@@ -260,7 +307,7 @@ func (h *Handler) homeMeta(ctx context.Context) meta {
 		}
 		graph = append(graph, map[string]any{"@type": "FAQPage", "@id": h.baseURL + "/#faq", "mainEntity": qa})
 	}
-	return meta{Title: defaultTitle, Description: defaultDesc, Fallback: homeFallback(faqs),
+	return meta{Title: defaultTitle, Description: defaultDesc, Fallback: homeFallback(faqs, h.solutions),
 		JSONLD: map[string]any{"@context": "https://schema.org", "@graph": graph}}
 }
 
@@ -318,6 +365,62 @@ func (h *Handler) servicesMeta() meta {
 		}}}
 }
 
+func (h *Handler) solution(slug string) *solution {
+	for i := range h.solutions {
+		if h.solutions[i].Slug == slug {
+			return &h.solutions[i]
+		}
+	}
+	return nil
+}
+
+// solutionMeta writes a search-phrase page for crawlers: its title and
+// description, the FAQ as structured data, and every word of the page in
+// plain HTML for readers that run no JavaScript.
+func (h *Handler) solutionMeta(s *solution) meta {
+	esc := html.EscapeString
+	var b strings.Builder
+	b.WriteString("<main><h1>" + esc(s.Hero.Title+" "+s.Hero.TitleAccent) + "</h1><p>" + esc(s.Hero.Sub) + "</p>")
+	for _, sec := range s.Sections {
+		b.WriteString("<h2>" + esc(sec.Title) + "</h2>")
+		if sec.Sub != "" {
+			b.WriteString("<p>" + esc(sec.Sub) + "</p>")
+		}
+		if sec.Copy != "" {
+			b.WriteString("<p>" + esc(sec.Copy) + "</p>")
+		}
+		if len(sec.Items) > 0 {
+			b.WriteString("<ul>")
+			for _, it := range sec.Items {
+				b.WriteString("<li><strong>" + esc(it.Title) + "</strong>: " + esc(it.Copy) + "</li>")
+			}
+			b.WriteString("</ul>")
+		}
+	}
+	var qa []any
+	b.WriteString("<h2>Questions sellers ask</h2><dl>")
+	for _, f := range s.FAQs {
+		qa = append(qa, map[string]any{"@type": "Question", "name": f.Q,
+			"acceptedAnswer": map[string]any{"@type": "Answer", "text": f.A}})
+		b.WriteString("<dt>" + esc(f.Q) + "</dt><dd>" + esc(f.A) + "</dd>")
+	}
+	b.WriteString(`</dl><p><a href="/app/register">Start the 30-day free trial</a>`)
+	for _, o := range h.solutions {
+		if o.Slug != s.Slug {
+			b.WriteString(` · <a href="/` + esc(o.Slug) + `">` + esc(o.Label) + `</a>`)
+		}
+	}
+	b.WriteString(` · <a href="/services">For service businesses</a> · <a href="/">CartHedge home</a></p></main>`)
+	page := h.baseURL + "/" + s.Slug
+	graph := []any{map[string]any{"@type": "WebPage", "@id": page, "url": page, "name": s.SEO.Title,
+		"description": s.SEO.Description, "inLanguage": "en-IN", "isPartOf": map[string]any{"@id": h.baseURL + "/#website"}}}
+	if len(qa) > 0 {
+		graph = append(graph, map[string]any{"@type": "FAQPage", "@id": page + "#faq", "mainEntity": qa})
+	}
+	return meta{Title: s.SEO.Title, Description: s.SEO.Description, Fallback: b.String(),
+		JSONLD: map[string]any{"@context": "https://schema.org", "@graph": graph}}
+}
+
 type siteFAQ struct {
 	Q string `json:"q"`
 	A string `json:"a"`
@@ -326,7 +429,7 @@ type siteFAQ struct {
 // homeFallback is the landing page in plain HTML for readers that run no
 // JavaScript. The words mirror frontend/src/strings/marketing.ts: change one,
 // change the other.
-func homeFallback(faqs []siteFAQ) string {
+func homeFallback(faqs []siteFAQ, solutions []solution) string {
 	var b strings.Builder
 	b.WriteString(`<main><h1>Every DM answered. Every order closed in the chat.</h1>` +
 		`<p>CartHedge replies to buyers in their language from your catalog, collects the order and confirms it. You approve with a tap.</p>` +
@@ -345,6 +448,13 @@ func homeFallback(faqs []siteFAQ) string {
 			b.WriteString("<dt>" + html.EscapeString(f.Q) + "</dt><dd>" + html.EscapeString(f.A) + "</dd>")
 		}
 		b.WriteString(`</dl>`)
+	}
+	if len(solutions) > 0 {
+		b.WriteString(`<h2>Use cases</h2><ul>`)
+		for _, s := range solutions {
+			b.WriteString(`<li><a href="/` + html.EscapeString(s.Slug) + `">` + html.EscapeString(s.Label) + `</a></li>`)
+		}
+		b.WriteString(`</ul>`)
 	}
 	b.WriteString(`<p><a href="/app/register">Start the 30-day free trial</a> · <a href="/contact">Contact</a> · ` +
 		`<a href="/privacy">Privacy</a> · <a href="/terms">Terms</a></p></main>`)
@@ -561,13 +671,16 @@ func (h *Handler) sitemap(w http.ResponseWriter, r *http.Request) {
 	}
 	entries := []entry{{h.baseURL + "/", "1.0", ""}, {h.baseURL + "/services", "0.9", ""}, {h.baseURL + "/contact", "0.5", ""},
 		{h.baseURL + "/privacy", "0.2", ""}, {h.baseURL + "/terms", "0.2", ""}}
+	for _, s := range h.solutions {
+		entries = append(entries, entry{h.baseURL + "/" + s.Slug, "0.9", ""})
+	}
 
 	// an empty store is a thin page: listed once it has a product
 	rows, err := h.pool.Query(r.Context(), `select b.code, p.id::text, to_char(p.updated_at at time zone 'UTC', 'YYYY-MM-DD')
 		from businesses b join products p on p.business_id = b.id and p.active
-		where b.status='active' and exists (select 1 from subscriptions s
+		where b.status='active' and b.code <> $2 and exists (select 1 from subscriptions s
 			where s.business_id = b.id and s.status in ('trial','active','cancelled') and s.ends_at > now())
-		order by b.code, p.updated_at desc limit $1`, sitemapMaxURLs)
+		order by b.code, p.updated_at desc limit $1`, sitemapMaxURLs, demoStore)
 	if err == nil {
 		defer rows.Close()
 		seen := map[string]bool{}

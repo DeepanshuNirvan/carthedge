@@ -1,5 +1,6 @@
 import { Instagram, Linkedin, Twitter, Youtube } from 'lucide-react';
 import { footer } from '@/strings/marketing';
+import solutions from '@/strings/solutions.json';
 import { useSite } from '@/api/site';
 import { Wordmark } from './Wordmark';
 import { SectionLink } from './SectionLink';
@@ -14,11 +15,12 @@ export function Footer() {
     { href: site?.social.youtube, icon: Youtube, label: 'YouTube' },
   ].filter((s) => s.href);
 
-  const columns = [footer.product, footer.company, footer.legal];
+  const useCases = { title: solutions.footerTitle, links: solutions.pages.map((p) => ({ label: p.label, href: `/${p.slug}` })) };
+  const columns = [footer.product, useCases, footer.company, footer.legal];
 
   return (
     <footer className="relative mt-8 border-t">
-      <div className="mx-auto grid max-w-6xl grid-cols-2 gap-x-6 gap-y-10 px-5 py-14 sm:px-8 md:grid-cols-[1.6fr_repeat(3,1fr)]">
+      <div className="mx-auto grid max-w-6xl grid-cols-2 gap-x-6 gap-y-10 px-5 py-14 sm:px-8 md:grid-cols-[1.4fr_repeat(4,1fr)]">
         <div className="col-span-2 flex flex-col items-start gap-4 md:col-span-1">
           <Wordmark />
           <p className="max-w-[32ch] text-sm leading-relaxed text-mid">{site?.site.tagline || footer.tagline}</p>

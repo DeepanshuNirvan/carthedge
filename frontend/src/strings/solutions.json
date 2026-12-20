@@ -1,0 +1,206 @@
+{
+  "_note": "One file, two readers: the React solution pages import it, and the Go server (internal/web) reads the built copy from dist to write each page's title, description, FAQ schema and no-JavaScript fallback. Change the words here only.",
+  "faqTitle": "Questions sellers ask",
+  "relatedTitle": "More of what CartHedge does",
+  "footerTitle": "Use cases",
+  "pages": [
+    {
+      "slug": "instagram-dm-automation",
+      "label": "DM automation",
+      "seo": {
+        "title": "Instagram DM Automation for Indian Sellers | CartHedge",
+        "description": "Automate Instagram DMs without sounding like a bot. CartHedge answers price, size and stock questions from your catalog, takes the order in the chat and puts it on your order board. 30 days free."
+      },
+      "hero": {
+        "title": "Instagram DM automation",
+        "titleAccent": "that closes the order in the chat",
+        "sub": "Most DM tools send a fixed reply to a keyword. CartHedge reads what the buyer asked, answers from your real catalog in their language, collects the order and puts it on your board. You approve with a tap."
+      },
+      "sections": [
+        {
+          "kind": "ledger",
+          "title": "What it automates in your Instagram inbox",
+          "sub": "The questions you answer fifty times a day, answered in seconds, day and night.",
+          "items": [
+            { "title": "Price, size and stock", "copy": "“Price?”, “M size hai?” and “COD milega?” are answered from your catalog. When something is out of stock, it says so and offers what you do have." },
+            { "title": "The order itself", "copy": "It collects the product, size, name, phone and address, shows the buyer one order summary, and waits for their yes." },
+            { "title": "Payment", "copy": "The buyer picks UPI, card or cash on delivery. Online payments open a checkout link in your name and settle in your own Razorpay account." },
+            { "title": "Updates after the sale", "copy": "Confirmed, packed, shipped with the tracking id: each step goes back to the buyer on the same chat, or on WhatsApp once the chat has gone quiet." }
+          ]
+        },
+        {
+          "kind": "steps",
+          "title": "Set up in an evening",
+          "items": [
+            { "title": "Create your business", "copy": "Name, WhatsApp and Instagram. Your 30-day trial starts at once, no card needed." },
+            { "title": "Add your products", "copy": "One by one or many at once from a sheet, with sizes, colours, prices and photos." },
+            { "title": "Connect Instagram", "copy": "One tap with the official Instagram login. You never share a password." },
+            { "title": "Let it reply", "copy": "Auto-reply is on from the start. Orders the buyer agrees to wait on your board for a tap." }
+          ]
+        },
+        {
+          "kind": "ledger",
+          "title": "Why not a keyword bot?",
+          "sub": "Keyword bots reply when the buyer types the exact word you set. Buyers rarely do.",
+          "items": [
+            { "title": "Any wording", "copy": "Buyers write “rate?”, “kitne ka” or “price plz”. The assistant reads what they mean, not a trigger word." },
+            { "title": "Real numbers", "copy": "Prices, sizes and stock come from your catalog at that moment. It never invents a price, a discount or a delivery date." },
+            { "title": "From chat to order", "copy": "Instead of sending a link and hoping, it carries the conversation to a confirmed order on your board." },
+            { "title": "Knows when to stop", "copy": "Complaints, refunds, bargaining and bulk deals are handed to you with a WhatsApp alert. Reply yourself and it pauses on that chat." }
+          ]
+        }
+      ],
+      "faqs": [
+        { "q": "Is Instagram DM automation allowed by Instagram?", "a": "Yes, through the official Instagram API, which is what CartHedge uses. You connect with Instagram's own login, you never share a password, and you can disconnect at any time." },
+        { "q": "Do I need a business or creator account?", "a": "Yes. Instagram's messaging API works with professional accounts, so switch to a Business or Creator account in Instagram settings first. It is free and takes a minute." },
+        { "q": "Will buyers know the reply is automated?", "a": "The assistant writes like a helpful shop assistant and never claims to be a person. Reply to a chat yourself and it pauses on that chat, so you can step in at any time." },
+        { "q": "What if a buyer asks something that is not in my catalog?", "a": "It tells the buyer the business will check and get back, and alerts you. It answers only from your catalog and the notes you write." },
+        { "q": "Does it place orders on its own?", "a": "Only if you turn on auto-confirm. Otherwise every order the buyer agrees to waits on your board for your one-tap approval." },
+        { "q": "Can it reply to comments on posts and Reels?", "a": "Not yet. Comment-to-DM is next on the list. Today it handles the DMs, which is where the orders are." },
+        { "q": "What does it cost?", "a": "Every plan starts with 30 days free and no card. After that it is a monthly plan, and CartHedge never takes a cut of your sales." }
+      ]
+    },
+    {
+      "slug": "instagram-auto-reply-hindi",
+      "label": "Hindi & Hinglish replies",
+      "seo": {
+        "title": "Instagram Auto Reply in Hindi & Hinglish | CartHedge",
+        "description": "An Instagram auto reply that answers in Hindi, Hinglish, English or the buyer's own script, with real prices and stock from your catalog and the order taken in the chat. Built for Indian sellers. 30 days free."
+      },
+      "hero": {
+        "title": "Instagram auto reply",
+        "titleAccent": "in Hindi, Hinglish and your buyer's own words",
+        "sub": "Your buyers don't type like a chatbot script. They write “bhaiya ye kitne ka hai”, “M size available?” or ask in Devanagari. CartHedge answers each one in the same language, from your catalog, in seconds."
+      },
+      "sections": [
+        {
+          "kind": "ledger",
+          "title": "It answers the way your buyer asked",
+          "sub": "The reply follows the buyer's message, not a setting.",
+          "items": [
+            { "title": "Hinglish", "copy": "“Price kya hai?” gets an answer in the same easy mix of Hindi and English, with the price and sizes from your catalog." },
+            { "title": "Hindi in Devanagari", "copy": "A buyer who writes “क्या यह कॉटन है?” gets the answer in Devanagari, taken from your product details." },
+            { "title": "English", "copy": "A buyer who writes in English gets plain, friendly English." },
+            { "title": "Other Indian scripts", "copy": "A buyer who writes in another Indian script is answered in that script, so a buyer in Chennai or Kolkata is served as easily as one in Delhi." }
+          ]
+        },
+        {
+          "kind": "text",
+          "title": "Why the language of the reply matters",
+          "copy": "Most Indian buyers on Instagram mix Hindi and English in one line. A bot that answers only in formal English, or only when it spots a keyword, misses half of them, and a buyer who waits an hour for an answer to “price?” has usually bought from the next page. Answering in their own words, in seconds, keeps the sale in your chat."
+        },
+        {
+          "kind": "steps",
+          "title": "From DM to order",
+          "items": [
+            { "title": "The buyer asks", "copy": "In Hinglish, Hindi, English or their own script, with typos and short forms." },
+            { "title": "It answers from your catalog", "copy": "Price, sizes, colours and stock, checked against your products before the reply goes out." },
+            { "title": "The buyer says haan", "copy": "It shows one order summary. The buyer's yes turns it into an order." },
+            { "title": "You approve and ship", "copy": "One tap on your board, and updates go back to the buyer on their own." }
+          ]
+        }
+      ],
+      "faqs": [
+        { "q": "Which languages does the auto reply support?", "a": "Hinglish, Hindi in Devanagari, English and other Indian scripts. It follows the language of the buyer's message." },
+        { "q": "Will it understand spelling mistakes and short forms?", "a": "Yes. “pls”, “avl”, “kitne ka” and misspelt product names are normal in DMs, and it matches them to the closest product in your catalog." },
+        { "q": "Do I have to write my catalog in Hindi?", "a": "No. Write your products once, in English or Hindi. The assistant answers in the buyer's language from the same details." },
+        { "q": "Can a price go wrong in translation?", "a": "No. Every price and link in a reply is checked against your catalog before it is sent, and a reply with a number that is not in your catalog never goes out." },
+        { "q": "What does it do with a question it cannot answer?", "a": "It tells the buyer the business will check, and alerts you. Complaints, refunds and bargaining come straight to you." },
+        { "q": "Does it reply on WhatsApp too?", "a": "Order updates and COD confirmations already reach buyers on WhatsApp. Auto-replies on your own WhatsApp number are coming next; today the assistant replies on Instagram." }
+      ]
+    },
+    {
+      "slug": "whatsapp-order-updates",
+      "label": "WhatsApp updates",
+      "seo": {
+        "title": "WhatsApp Order Updates for Instagram Sellers | CartHedge",
+        "description": "Send every order update on WhatsApp automatically: confirmed, packed, shipped with tracking. COD confirmation and seller alerts included. For Instagram sellers in India. 30 days free."
+      },
+      "hero": {
+        "title": "WhatsApp order updates",
+        "titleAccent": "sent the moment you move an order",
+        "sub": "Move an order from packed to shipped and the buyer gets the courier and tracking id on WhatsApp. No copy-paste, and no more “bhaiya order kahan hai?”."
+      },
+      "sections": [
+        {
+          "kind": "ledger",
+          "title": "What your buyer gets on WhatsApp",
+          "sub": "Every step of the order, without you typing it.",
+          "items": [
+            { "title": "Order confirmed", "copy": "The order number, items and total as soon as the order is confirmed." },
+            { "title": "Packed and shipped", "copy": "Moving the order on your board sends the update, with the courier and tracking id when it ships." },
+            { "title": "Cash on delivery check", "copy": "Before a COD order ships, the buyer gets a link to confirm the order and address." },
+            { "title": "A tracking page", "copy": "Each order has its own tracking page, so the buyer can check the status without asking you." }
+          ]
+        },
+        {
+          "kind": "ledger",
+          "title": "What you get on WhatsApp",
+          "items": [
+            { "title": "New order alerts", "copy": "New orders, returns and chats that need you reach you on WhatsApp, email and phone notifications." },
+            { "title": "Chats handed to you", "copy": "When a buyer complains, asks for a refund or bargains, you get a WhatsApp alert so you can step in." }
+          ]
+        },
+        {
+          "kind": "text",
+          "title": "The same chat first, then WhatsApp",
+          "copy": "If the buyer has messaged you on Instagram in the last 24 hours, the update goes on that chat. After that it goes on WhatsApp. The buyer hears from you where they already are, and you never type the same update twice."
+        },
+        {
+          "kind": "text",
+          "title": "WhatsApp auto-replies are coming next",
+          "copy": "Today the assistant answers buyers on Instagram, and WhatsApp carries the order updates, COD confirmations and your alerts. Auto-replies on your own WhatsApp number, while you keep using the Business app, are next on the list."
+        }
+      ],
+      "faqs": [
+        { "q": "Do I need the WhatsApp Business API to send order updates?", "a": "No. Out of the box, updates go out from CartHedge's WhatsApp number with your store name in each message, so there is nothing to set up." },
+        { "q": "Does the buyer need to save my number?", "a": "No. WhatsApp delivers order updates whether or not the buyer has saved the number." },
+        { "q": "Will my buyers get spam?", "a": "No. Order updates are about the buyer's own order. Offers and new stock go only to buyers who said yes to them, and every yes is kept on record." },
+        { "q": "Do orders from my store link get updates too?", "a": "Yes. Orders from Instagram DMs, your store link and checkout links sit on the same board and get the same updates." },
+        { "q": "What does it cost?", "a": "Every plan starts with 30 days free, no card needed. After that it is a monthly plan, and CartHedge never takes a cut of your sales." }
+      ]
+    },
+    {
+      "slug": "cod-order-confirmation",
+      "label": "COD confirmation",
+      "seo": {
+        "title": "COD Order Confirmation on WhatsApp | CartHedge",
+        "description": "Confirm every cash on delivery order before it ships. The buyer re-checks the order and address on WhatsApp, with an optional small UPI advance, so fewer parcels come back. For Indian online sellers. 30 days free."
+      },
+      "hero": {
+        "title": "COD order confirmation",
+        "titleAccent": "before the parcel leaves your shop",
+        "sub": "Every refused COD parcel costs you shipping both ways. CartHedge asks the buyer to confirm the exact order and address before you ship, and can ask for a small UPI advance first."
+      },
+      "sections": [
+        {
+          "kind": "steps",
+          "title": "How COD confirmation works",
+          "items": [
+            { "title": "The order is placed", "copy": "The buyer chooses cash on delivery in the chat, on your store or on a checkout link." },
+            { "title": "The confirmation goes out", "copy": "The order, total and a confirm link reach the buyer on the chat or on WhatsApp, on their own." },
+            { "title": "The buyer confirms", "copy": "They check the order and address and confirm with one tap." },
+            { "title": "You ship what is confirmed", "copy": "Confirmed orders are marked on your board, so you know which parcels to send." }
+          ]
+        },
+        {
+          "kind": "ledger",
+          "title": "What it changes",
+          "items": [
+            { "title": "No calls before dispatch", "copy": "No more phoning every COD buyer. The confirmation goes out by itself the moment the order is placed." },
+            { "title": "Impulse orders drop out early", "copy": "A buyer who has to say yes a second time either means it or tells you now, while cancelling still costs nothing." },
+            { "title": "An optional UPI advance", "copy": "Set a small token amount and the buyer can pay it by UPI before you ship. It is adjusted in the COD amount and settles in your account." },
+            { "title": "Repeat refusers, remembered", "copy": "Buyers who often refuse deliveries are marked in your customer list, so you can ask them to prepay next time." }
+          ]
+        }
+      ],
+      "faqs": [
+        { "q": "Why do COD orders get refused?", "a": "Impulse orders, wrong addresses, buyers who bought the same thing elsewhere, and buyers who are not home. A confirmation before dispatch catches many of these while cancelling is still free." },
+        { "q": "Do I have to call buyers to confirm COD orders?", "a": "No. The confirmation goes out on its own, and your board shows which orders are confirmed." },
+        { "q": "Is the UPI advance compulsory?", "a": "No. It is your choice. Set a token amount if you want one, and it is taken off what the buyer pays at the door." },
+        { "q": "Where does the advance money go?", "a": "Into your own Razorpay account or UPI. CartHedge never holds seller money and takes no cut of your sales." },
+        { "q": "Which orders get the confirmation?", "a": "Every cash on delivery order on your CartHedge board: from Instagram DMs, your store link and checkout links." }
+      ]
+    }
+  ]
+}

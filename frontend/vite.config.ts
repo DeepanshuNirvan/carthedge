@@ -1,9 +1,20 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import path from 'node:path';
+import fs from 'node:fs';
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [
+    react(),
+    // the Go server reads the solution pages' words from dist to write their
+    // head and no-JavaScript fallback (internal/web solutionMeta)
+    {
+      name: 'solutions-json',
+      generateBundle() {
+        this.emitFile({ type: 'asset', fileName: 'solutions.json', source: fs.readFileSync(path.resolve(__dirname, 'src/strings/solutions.json'), 'utf8') });
+      },
+    },
+  ],
   resolve: {
     alias: { '@': path.resolve(__dirname, 'src') },
   },
