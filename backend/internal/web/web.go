@@ -260,7 +260,7 @@ func (h *Handler) homeMeta(ctx context.Context) meta {
 				"lowPrice": strconv.Itoa(low / 100), "highPrice": strconv.Itoa(high / 100)}
 		}
 		var social map[string]string
-		var contact struct{ Email, Phone string }
+		var contact struct{ Email, Phone, Address string }
 		if rows, err := h.pool.Query(ctx, `select key, value from site_settings where key in ('social','contact','faqs')`); err == nil {
 			for rows.Next() {
 				var key string
@@ -296,6 +296,9 @@ func (h *Handler) homeMeta(ctx context.Context) meta {
 				point["telephone"] = "+91" + strings.TrimPrefix(contact.Phone, "+91")
 			}
 			org["contactPoint"] = point
+		}
+		if a := strings.TrimSpace(contact.Address); a != "" {
+			org["address"] = strings.Join(strings.Fields(a), " ") // schema.org takes a plain-text address
 		}
 	}
 	if len(faqs) > 0 {

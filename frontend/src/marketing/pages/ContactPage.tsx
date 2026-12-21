@@ -3,7 +3,7 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { motion } from 'framer-motion';
-import { CheckCircle2, Clock, Mail } from 'lucide-react';
+import { CheckCircle2, Clock, Mail, MapPin, Phone } from 'lucide-react';
 import { Seo } from '@/lib/seo';
 import { contact } from '@/strings/marketing';
 import { emailSchema, phoneSchema } from '@/lib/validators';
@@ -122,6 +122,28 @@ export default function ContactPage() {
               <span className="mt-0.5 block text-sm text-low">We reply within a working day</span>
             </span>
           </div>
+          {site?.contact.phone && (
+            <a href={`tel:${site.contact.phone.replace(/[^\d+]/g, '')}`} className="group flex items-start gap-4 border-t pt-6">
+              <span className="flex size-11 shrink-0 items-center justify-center rounded-full bg-jade-500/12 text-jade-ink">
+                <Phone className="size-5" aria-hidden />
+              </span>
+              <span>
+                <span className="block text-title font-semibold text-hi group-hover:underline">{site.contact.phone}</span>
+                <span className="mt-0.5 block text-sm text-low">During support hours</span>
+              </span>
+            </a>
+          )}
+          {site?.contact.address && (
+            <div className="flex items-start gap-4 border-t pt-6">
+              <span className="flex size-11 shrink-0 items-center justify-center rounded-full bg-gold-400/14 text-gold-ink">
+                <MapPin className="size-5" aria-hidden />
+              </span>
+              <address className="not-italic">
+                <span className="block text-sm font-medium text-low">Registered address</span>
+                <span className="mt-1 block whitespace-pre-line text-ui leading-relaxed text-hi">{site.contact.address}</span>
+              </address>
+            </div>
+          )}
         </aside>
       </main>
       <Footer />

@@ -29,6 +29,9 @@ export function Footer() {
               {site.contact.email}
             </a>
           )}
+          {site?.contact.address && (
+            <address className="max-w-[32ch] whitespace-pre-line text-note not-italic leading-relaxed text-low">{site.contact.address}</address>
+          )}
           {socials.length > 0 && (
             // -ml-2.5 keeps the row optically flush with the text while each icon keeps a 40px target
             <div className="-ml-2.5 flex gap-1">

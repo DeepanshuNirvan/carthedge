@@ -324,7 +324,7 @@ export const features = {
         { title: 'Your own Razorpay', copy: 'Buyer money settles in your account. CartHedge never holds it and takes no cut.' },
         { title: 'UPI, cards and COD', copy: 'UPI opens GPay or PhonePe directly. COD can ask for a ₹50 to ₹100 token first.' },
         { title: 'Checkout charges', copy: 'Free delivery above an amount, a COD charge, a pay-online discount and a COD limit. One total everywhere.' },
-        { title: 'Your plan, invoiced too', copy: 'Every CartHedge payment comes with its own GST invoice, with autopay if you want it.' },
+        { title: 'Your plan, invoiced too', copy: 'Every CartHedge payment comes with its own invoice, with autopay if you want it.' },
       ],
     },
     {

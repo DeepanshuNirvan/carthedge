@@ -14,7 +14,7 @@ export type LegalDoc = {
 };
 
 const CONTACT = 'privacy@carthedge.in';
-const UPDATED = '4 October 2026';
+const UPDATED = '21 December 2026';
 
 export const legalDocs = {
   privacy: {
@@ -41,7 +41,7 @@ export const legalDocs = {
           'Payment gateway credentials for your own Razorpay account, stored encrypted at rest. Buyer payments settle directly to you — CartHedge never holds your money.',
           'Access tokens for any Instagram or WhatsApp account you connect, stored encrypted at rest and used only to read and send messages for your business.',
           'Usage records needed to run your subscription: order counts, plan and billing status, and how many AI requests your account made (counts only, not message content).',
-          'Your plan payments are processed by Razorpay. If you turn on autopay, the card or UPI AutoPay mandate is held by Razorpay; we keep only its reference, the amounts charged and the GST invoices we issue you.',
+          'Your plan payments are processed by Razorpay. If you turn on autopay, the card or UPI AutoPay mandate is held by Razorpay; we keep only its reference, the amounts charged and the invoices we issue you.',
           'If you turn on notifications on a device, the push address your browser gives us for it. It is removed when you turn notifications off or the browser stops accepting them.',
         ],
       },
@@ -100,7 +100,7 @@ export const legalDocs = {
           'Seller account and order records are kept while the account is active, and for as long afterwards as tax and accounting rules require.',
           'Buyer order records are kept as part of the seller’s order history, since the seller needs them for fulfilment, returns and invoicing.',
           'Encrypted channel access tokens are deleted as soon as the channel is disconnected.',
-          'When a seller deletes their account, the store closes at once and its data is erased after 30 days; signing in before then restores it. GST invoices CartHedge issued for the subscription, and the matching payment records, are kept as tax law requires.',
+          'When a seller deletes their account, the store closes at once and its data is erased after 30 days; signing in before then restores it. Invoices CartHedge issued for the subscription, and the matching payment records, are kept as tax law requires.',
         ],
       },
       {
@@ -176,9 +176,21 @@ export const legalDocs = {
         body: [
           'Plans are billed monthly and include a monthly order quota. Orders beyond the quota are charged a per-order fee at the rate shown on the pricing page.',
           'You can renew by hand each month or turn on autopay. With autopay, your plan renews automatically through Razorpay on the card or UPI AutoPay mandate you approve, and fees for orders beyond the quota are added to that charge. Razorpay sends the notices that card and UPI rules require before each charge. You can turn autopay off at any time in Billing.',
-          'Every subscription payment comes with a GST invoice from CartHedge, available in Billing.',
+          'Every subscription payment comes with an invoice from CartHedge, available in Billing. It shows GST when CartHedge is registered for GST.',
           'You can cancel at any time. Access continues until the end of the paid period. Fees already paid are not refunded except where required by law.',
           'If a subscription lapses, seller access and the public storefront are paused until it is renewed. Your data is retained.',
+        ],
+      },
+      {
+        heading: 'Refunds and cancellation',
+        body: [
+          'The free trial needs no card and nothing is charged during it. A plan you buy during the trial starts when you pay, and the trial days left are added to it.',
+          'You can cancel your plan or turn off autopay at any time in Billing. Nothing is charged after that, and you keep access until the end of the period already paid for.',
+          'Plan fees cover a month of service and are not refunded in part for unused days, when you cancel early or when you move to another plan. When you change plans, the days left on your current plan carry over to the new one.',
+          'Fees for orders above your plan quota are charged with the next renewal for orders already taken, and are not refunded.',
+          'If you were charged twice for the same period, or charged an amount you did not agree to, tell us within 30 days from the Contact page or at ' + CONTACT + '. Once we confirm the error we refund it in full within 7 working days to the card or UPI account you paid from. Razorpay and your bank usually take a further 5 to 7 working days to show it.',
+          'Money your buyers pay you settles in your own Razorpay account or UPI ID. Refunds to your buyers are between you and them, and CartHedge cannot make or reverse them.',
+          'Nothing here limits any refund you are entitled to under Indian law.',
         ],
       },
       {
