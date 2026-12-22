@@ -55,9 +55,8 @@ type Service struct {
 	// can answers plan entitlements (plan.Service.HasFeature): drafts need
 	// "ai", automatic replies need "aiReply"
 	can func(ctx context.Context, bizID, feature string) bool
-	// allowance reports whether the plan's monthly AI replies are left, and
-	// whether they just ran out (plan.Service.AIAllowance); nil = no cap
-	allowance func(ctx context.Context, bizID string) (within, ranOut bool)
+	// meter is the plan's AI allowance (plan.Service); nil = no cap
+	meter Meter
 	// ownerAlert reaches CartHedge's owner (SetOwnerAlert); nil = logged only
 	ownerAlert func(subject, body string)
 	// busy holds the chats a turn is running on right now — one at a time
@@ -67,6 +66,9 @@ type Service struct {
 	// aiDown remembers when the owner was last told a chat got no answer
 	// because the model failed
 	aiDown sync.Map
+	// templateChecked is when each seller's offer template review was last
+	// asked about. ponytail: in-process, like busy.
+	templateChecked sync.Map
 }
 
 func NewService(pool *pgxpool.Pool, client *Client, aiSvc *ai.Service, bus *events.Bus, cipher *secure.Cipher,
@@ -74,9 +76,30 @@ func NewService(pool *pgxpool.Pool, client *Client, aiSvc *ai.Service, bus *even
 	return &Service{pool: pool, client: client, ai: aiSvc, bus: bus, cipher: cipher, alerts: alerts, enquiries: enquiries, can: can, log: log}
 }
 
-// SetAllowance caps automatic replies at the plan's monthly AI allowance.
-func (s *Service) SetAllowance(fn func(ctx context.Context, bizID string) (within, ranOut bool)) {
-	s.allowance = fn
+// Meter is the plan's AI allowance: whether the assistant may still answer
+// on its own (AIReply) or read chats into drafts and enquiries (AIDraft),
+// and booking what it used in half-replies (an answer sent 2, a read 1).
+type Meter interface {
+	AIReply(ctx context.Context, bizID string) bool
+	AIDraft(ctx context.Context, bizID string) bool
+	ChargeAI(ctx context.Context, bizID string, halves int)
+}
+
+// SetMeter caps the assistant at the plan's AI allowance.
+func (s *Service) SetMeter(m Meter) { s.meter = m }
+
+func (s *Service) aiReply(ctx context.Context, bizID string) bool {
+	return s.meter == nil || s.meter.AIReply(ctx, bizID)
+}
+
+func (s *Service) aiDraft(ctx context.Context, bizID string) bool {
+	return s.meter == nil || s.meter.AIDraft(ctx, bizID)
+}
+
+func (s *Service) charge(ctx context.Context, bizID string, halves int) {
+	if s.meter != nil {
+		s.meter.ChargeAI(ctx, bizID, halves)
+	}
 }
 
 // Start runs the debounce loop: quiet conversations with new messages get one
@@ -526,6 +549,9 @@ type dueConv struct{ id, biz, channel string }
 // the chat read for an enquiry, and one that offers nothing else gets no order
 // draft at all: there is no order in a chat about a service.
 func (s *Service) draftOnly(ctx context.Context, c dueConv, sells string) {
+	if !s.aiDraft(ctx, c.biz) {
+		return // the allowance and its grace are spent: the chat waits in the inbox
+	}
 	if sells != "products" {
 		s.listen(ctx, c)
 		if sells == "services" {
@@ -541,6 +567,7 @@ func (s *Service) draftOnly(ctx context.Context, c dueConv, sells string) {
 		s.log.Warn("dm parse failed", "conversationId", c.id, "err", err)
 		return
 	}
+	s.charge(ctx, c.biz, 1)
 	s.pool.Exec(ctx, `update conversations set draft_id=$2 where id=$1`, c.id, draft.ID)
 	s.bus.Publish(ctx, c.biz, "draftReady", httpx.M{
 		"conversationId": c.id, "draftId": draft.ID, "confidence": draft.Confidence})

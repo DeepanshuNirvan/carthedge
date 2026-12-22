@@ -91,16 +91,17 @@ func NewService(pool *pgxpool.Pool, client *Client, orders *order.Service, produ
 
 // recordUsage books one model call against the seller, per IST day and model,
 // for the admin's cost view. A failed write never fails the reply.
-func (s *Service) recordUsage(ctx context.Context, model string, in, out int) {
+func (s *Service) recordUsage(ctx context.Context, model string, t tokens) {
 	bizID := businessOf(ctx)
 	if bizID == "" {
 		return
 	}
-	if _, err := s.pool.Exec(context.WithoutCancel(ctx), `insert into ai_usage (business_id, day, model, calls, input_tokens, output_tokens)
-		values ($1, (now() at time zone 'Asia/Kolkata')::date, $2, 1, $3, $4)
+	if _, err := s.pool.Exec(context.WithoutCancel(ctx), `insert into ai_usage (business_id, day, model, calls, input_tokens, output_tokens, cached_tokens)
+		values ($1, (now() at time zone 'Asia/Kolkata')::date, $2, 1, $3, $4, $5)
 		on conflict (business_id, day, model) do update set calls = ai_usage.calls + 1,
 		input_tokens = ai_usage.input_tokens + excluded.input_tokens,
-		output_tokens = ai_usage.output_tokens + excluded.output_tokens`, bizID, model, in, out); err != nil {
+		output_tokens = ai_usage.output_tokens + excluded.output_tokens,
+		cached_tokens = ai_usage.cached_tokens + excluded.cached_tokens`, bizID, model, t.in, t.out, t.cached); err != nil {
 		s.log.Warn("ai usage not recorded", "businessId", bizID, "err", err)
 	}
 }

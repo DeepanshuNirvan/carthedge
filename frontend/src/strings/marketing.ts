@@ -375,7 +375,18 @@ export const pricing = {
   replaces: ['the DM chatbot', 'the store builder', 'the Google Form', 'the invoice app', 'the Excel sheet', 'the order notebook'],
   popular: 'Recommended',
   perMonth: '/month',
-  quotaNote: (quota: number, fee: string) => `${quota} orders included, then ${fee} an order`,
+  plusGst: (rate: number) => (rate > 0 ? `+ GST` : ''),
+  perDay: (rupees: string, withGst: boolean) => `about ${rupees} a day${withGst ? ', GST included' : ''}`,
+  quotaNote: (fee: string) => `Past the quota, ${fee} an order, never more than the next plan`,
+  addonsTitle: 'Add when you need it',
+  addons: (whatsapp: string, ai: string, wa: string) => [
+    `Your own WhatsApp number: ${whatsapp} a month on Starter and Growth, included in Pro`,
+    `500 more AI replies: ${ai}, one-time, never expire`,
+    `1,000 WhatsApp offer messages: ${wa}, for broadcasts and cart reminders`,
+  ],
+  aiOut: 'AI replies run out? The assistant keeps writing orders down for you to approve, so no sale slips, and a top-up turns it back on at once.',
+  promises: ['No cut of your sales, ever', 'Extra orders never cost more than the next plan', 'GST invoice on every payment', 'Cancel any time'],
+  gstNote: (rate: number) => (rate > 0 ? `Prices are before ${rate}% GST.` : ''),
   cta: 'Start free trial',
   buyNow: (plan: string) => `Or buy ${plan} now`,
   custom: {
@@ -410,6 +421,8 @@ export const guides = {
     { q: 'Where does the payment go?', a: 'Straight to your own Razorpay account or UPI. CartHedge charges a monthly plan and never takes a cut of your sales.' },
     { q: 'How does it cut COD refusals?', a: 'Before a COD order ships, the buyer re-confirms the exact order, optionally with a small UPI token. Buyers who refuse often are marked in your customer list.' },
     { q: 'What happens after the trial?', a: 'Pick a plan inside the app. Until then your data stays safe and the store simply pauses.' },
+    { q: 'What counts as an order or an AI reply?', a: 'Every order your store takes counts, from chats, links or the storefront, except cancelled ones. An AI reply is one answer the assistant sends a buyer; reading a chat into an order draft counts half. Billing shows both, live.' },
+    { q: 'What if I go over my plan?', a: 'Orders keep coming in. Each extra order costs ₹2, added to your next renewal, and never more in total than moving up a plan. When AI replies run out, the assistant drafts orders for you to approve until you top up or renew.' },
   ],
 };
 

@@ -102,7 +102,7 @@ func main() {
 	productSvc := product.NewService(pool, notifier, alerts, log)
 	orderSvc := order.NewService(pool, rdb, customerSvc, productSvc, notifier, alerts, shiprocket, bus, log, cfg.PublicBaseURL)
 	linkSvc := link.NewService(pool, productSvc, cfg.PublicBaseURL)
-	planSvc := plan.NewService(pool, rdb, cfg, platformRzp, notifier, log)
+	planSvc := plan.NewService(pool, rdb, cfg, platformRzp, notifier, alerts, log)
 	paySvc := payment.NewService(pool, rdb, orderSvc, cipher, cfg, log)
 	paySvc.SetSubscriptionEvents(planSvc.HandleRazorpayEvent)
 	authSvc := auth.NewService(pool, rdb, cfg, notifier, otpSvc, log)
@@ -118,7 +118,11 @@ func main() {
 	metaClient.YCloudKey = cfg.YCloudAPIKey
 	enquirySvc := enquiry.NewService(pool)
 	messagingSvc := messaging.NewService(pool, metaClient, aiSvc, bus, cipher, alerts, enquirySvc, planSvc.HasFeature, log)
-	messagingSvc.SetAllowance(planSvc.AIAllowance)
+	planSvc.SetEvents(bus)
+	messagingSvc.SetMeter(planSvc)
+	// offers, cart reminders and back-in-stock notes leave from the seller's
+	// own WhatsApp number, one prepaid credit each
+	notifier.SetOffers(messagingSvc.Offer, messagingSvc.OfferReady)
 	messagingSvc.SetOwnerAlert(func(subject, body string) {
 		if cfg.AdminEmail != "" {
 			notifier.Async("ownerAlert", func() error { return notifier.Email(cfg.AdminEmail, subject, body) })
@@ -135,6 +139,7 @@ func main() {
 	orderSvc.SetDirectMessenger(messagingSvc.SendToConversation)
 	jobs.New(pool, rdb, orderSvc, notifier, log, cfg.PublicBaseURL, jobs.Extra{
 		PurgeDeleted: authSvc.PurgeDeleted, BillOverage: planSvc.BillOverage, HasFeature: planSvc.HasFeature,
+		UsageAlerts: planSvc.UsageAlerts,
 		// lookups that failed are logged one by one and retried next tick
 		SettlePayments: func(ctx context.Context) (int, error) { n, _ := paySvc.SettlePending(ctx, ""); return n, nil },
 		ExpireUnpaid:   paySvc.ExpireUnpaid,
@@ -148,6 +153,23 @@ func main() {
 		log.Error("frontend init failed", "err", err)
 		os.Exit(1)
 	}
+
+	aiHandler := ai.NewHandler(aiSvc)
+	aiHandler.SetMeter(planSvc)
+	messagingHandler := messaging.NewHandler(messaging.HandlerDeps{
+		Service: messagingSvc, Client: metaClient, Rdb: rdb,
+		VerifyToken: cfg.MetaVerifyToken, JWTSecret: cfg.JWTSecret, AppBaseURL: cfg.PublicBaseURL,
+		WhatsAppSellers: cfg.WhatsAppSellers, YCloudWebhookSecret: cfg.YCloudWebhookSecret,
+		WhatsAppMaxSellers: cfg.WhatsAppMaxSellers,
+		OAuth: messaging.OAuthConfig{
+			AppID: cfg.MetaAppID, AppSecret: cfg.MetaAppSecret,
+			IgAppID: cfg.MetaIgAppID, IgAppSecret: cfg.MetaIgAppSecret,
+			RedirectURL: cfg.MetaOAuthRedirect, Version: cfg.MetaGraphVersion,
+			WAConfigID: cfg.MetaWAConfigID, WASolutionID: cfg.MetaWASolutionID,
+		},
+	})
+	// the WhatsApp add-on is sold only while a number could be connected
+	planSvc.SetWhatsAppCheck(messagingHandler.WhatsAppBlocked)
 
 	handler := server.New(server.Deps{
 		Cfg: cfg, Log: log, Rdb: rdb,
@@ -163,23 +185,12 @@ func main() {
 		Analytics:  analytics.NewHandler(pool, rdb),
 		Broadcasts: broadcast.NewHandler(broadcastSvc),
 		Invoices:   invoice.NewHandler(pool),
-		AI:         ai.NewHandler(aiSvc),
+		AI:         aiHandler,
 		Uploads:    uploads,
 		Public: publicapi.NewHandler(pool, linkSvc, orderSvc, otpSvc, paySvc, planSvc, productSvc, customerSvc, shiprocket,
 			afterSvc, uploads),
-		Admin: admin.NewHandler(adminSvc),
-		Messaging: messaging.NewHandler(messaging.HandlerDeps{
-			Service: messagingSvc, Client: metaClient, Rdb: rdb,
-			VerifyToken: cfg.MetaVerifyToken, JWTSecret: cfg.JWTSecret, AppBaseURL: cfg.PublicBaseURL,
-			WhatsAppSellers: cfg.WhatsAppSellers, YCloudWebhookSecret: cfg.YCloudWebhookSecret,
-			WhatsAppMaxSellers: cfg.WhatsAppMaxSellers,
-			OAuth: messaging.OAuthConfig{
-				AppID: cfg.MetaAppID, AppSecret: cfg.MetaAppSecret,
-				IgAppID: cfg.MetaIgAppID, IgAppSecret: cfg.MetaIgAppSecret,
-				RedirectURL: cfg.MetaOAuthRedirect, Version: cfg.MetaGraphVersion,
-				WAConfigID: cfg.MetaWAConfigID, WASolutionID: cfg.MetaWASolutionID,
-			},
-		}),
+		Admin:     admin.NewHandler(adminSvc),
+		Messaging: messagingHandler,
 		PaySvc:    paySvc,
 		Alerts:    alerts,
 		AfterSale: afterSvc,

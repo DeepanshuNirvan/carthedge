@@ -86,8 +86,21 @@ func (h *Handler) slotsFull(ctx context.Context, bizID string) bool {
 	return h.slotsUsed(ctx) >= h.maxSellers
 }
 
+// WhatsAppBlocked says why this seller could not connect a CartHedge-paid
+// WhatsApp number right now; nil when they can. Billing asks before selling
+// the add-on.
+func (h *Handler) WhatsAppBlocked(ctx context.Context, bizID string) error {
+	if h.closed("whatsapp") {
+		return errWhatsAppClosed
+	}
+	if h.slotsFull(ctx, bizID) {
+		return errors.New("WhatsApp numbers are full on CartHedge right now. We are adding more; try again in a few days")
+	}
+	return nil
+}
+
 // errWhatsAppClosed: sellers cannot connect WhatsApp yet.
-var errWhatsAppClosed = errors.New("connecting WhatsApp opens soon. Until then, reply to buyers from your WhatsApp Business app")
+var errWhatsAppClosed = errors.New("Connecting WhatsApp opens soon. Until then, reply to buyers from your WhatsApp Business app")
 
 // closed says a channel cannot be connected on this deployment.
 func (h *Handler) closed(channel string) bool {
@@ -272,6 +285,7 @@ func (h *Handler) EmbeddedConnect(w http.ResponseWriter, r *http.Request) {
 	}
 	if partner {
 		h.afterPartnerConnect(ctx, oldPhone, a.Phone)
+		h.svc.SetOfferAccount(middleware.BusinessID(ctx), a.WabaID)
 	}
 	httpx.OK(w, httpx.M{"ok": true})
 }

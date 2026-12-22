@@ -2,10 +2,11 @@ import { useEffect, useMemo, useState } from 'react';
 import { motion, useSpring, useTransform } from 'framer-motion';
 import { calculator } from '@/strings/marketing';
 import { formatPaise } from '@/lib/money';
+import { usePriceList } from '@/api/plans';
 import { Reveal } from '../Section';
 
 const CARTHEDGE_RTO = 8; // refusal rate assumed after COD confirmation
-const GROWTH_PLAN_PAISE = 129900;
+const GROWTH_FALLBACK_PAISE = 165082; // ₹1,399 + 18% GST, while the live price list loads
 
 function Slider({
   label,
@@ -61,14 +62,18 @@ export function RtoCalculator() {
   const [aovRupees, setAovRupees] = useState(1200);
   const [rtoPct, setRtoPct] = useState(25);
 
+  const { data: prices } = usePriceList();
+  const base = prices?.plans.find((p) => p.code === 'growth')?.priceMonthly;
+  // what Growth really costs the seller, GST in, so "covers it N times" is never flattering
+  const growth = base ? Math.round(base * (1 + (prices?.gstRate ?? 0) / 100)) : GROWTH_FALLBACK_PAISE;
   const { lossNow, lossWith, saved, paysFor } = useMemo(() => {
     const aov = aovRupees * 100;
     const lossNow = Math.round(orders * (rtoPct / 100) * aov);
     const effective = Math.min(rtoPct, CARTHEDGE_RTO);
     const lossWith = Math.round(orders * (effective / 100) * aov);
     const saved = Math.max(0, lossNow - lossWith);
-    return { lossNow, lossWith, saved, paysFor: Math.max(1, Math.floor(saved / GROWTH_PLAN_PAISE)) };
-  }, [orders, aovRupees, rtoPct]);
+    return { lossNow, lossWith, saved, paysFor: Math.max(1, Math.floor(saved / growth)) };
+  }, [orders, aovRupees, rtoPct, growth]);
 
   const maxBar = Math.max(lossNow, 1);
 

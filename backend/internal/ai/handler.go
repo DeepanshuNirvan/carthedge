@@ -1,6 +1,7 @@
 package ai
 
 import (
+	"context"
 	"net/http"
 	"slices"
 
@@ -16,9 +17,42 @@ const (
 
 type Handler struct {
 	svc *Service
+	// meter is the plan's AI allowance: the seller's own AI desk tools count
+	// like drafts; nil = no cap
+	meter Meter
+}
+
+// Meter is the plan's AI allowance (plan.Service).
+type Meter interface {
+	AIDraft(ctx context.Context, bizID string) bool
+	ChargeAI(ctx context.Context, bizID string, halves int)
 }
 
 func NewHandler(svc *Service) *Handler { return &Handler{svc: svc} }
+
+// SetMeter caps the AI desk tools at the plan's AI allowance.
+func (h *Handler) SetMeter(m Meter) { h.meter = m }
+
+// errAIUsedUp answers a desk tool once the period's AI replies are spent.
+const errAIUsedUp = "your AI replies for this period are used up: add 500 AI replies in Billing or upgrade your plan"
+
+// allowed checks the allowance before a paid model call.
+func (h *Handler) allowed(ctx context.Context, w http.ResponseWriter, bizID string) bool {
+	if h.meter == nil || h.meter.AIDraft(ctx, bizID) {
+		return true
+	}
+	// 429, not 402: 402 is the lapsed-plan paywall
+	httpx.JSON(w, http.StatusTooManyRequests, httpx.M{"error": errAIUsedUp, "code": "aiAllowanceUsed"})
+	return false
+}
+
+// used books one model call (half a reply) after it succeeded. A practice
+// answer is two calls and books a whole reply.
+func (h *Handler) used(ctx context.Context, bizID string) {
+	if h.meter != nil {
+		h.meter.ChargeAI(ctx, bizID, 1)
+	}
+}
 
 // Parse drafts an order card from a pasted DM conversation.
 func (h *Handler) Parse(w http.ResponseWriter, r *http.Request) {
@@ -34,11 +68,16 @@ func (h *Handler) Parse(w http.ResponseWriter, r *http.Request) {
 		httpx.Err(w, http.StatusBadRequest, "that chat is too long — paste just the part with the order (12,000 characters max)")
 		return
 	}
-	draft, err := h.svc.ParseOrder(r.Context(), middleware.BusinessID(r.Context()), in.Conversation)
+	ctx, bizID := r.Context(), middleware.BusinessID(r.Context())
+	if !h.allowed(ctx, w, bizID) {
+		return
+	}
+	draft, err := h.svc.ParseOrder(ctx, bizID, in.Conversation)
 	if err != nil {
 		httpx.Err(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	h.used(ctx, bizID)
 	httpx.Created(w, draft)
 }
 
@@ -116,10 +155,18 @@ func (h *Handler) Practice(w http.ResponseWriter, r *http.Request) {
 		httpx.Err(w, http.StatusBadRequest, "unknown stage")
 		return
 	}
-	res, err := h.svc.Practice(r.Context(), middleware.BusinessID(r.Context()), p)
+	ctx, bizID := r.Context(), middleware.BusinessID(r.Context())
+	if !h.allowed(ctx, w, bizID) {
+		return
+	}
+	res, err := h.svc.Practice(ctx, bizID, p)
 	if err != nil {
 		httpx.Err(w, http.StatusBadGateway, "the assistant could not answer just now — try again")
 		return
+	}
+	// a practice answer is a real one at the model: it counts like a reply
+	if h.meter != nil {
+		h.meter.ChargeAI(ctx, bizID, 2)
 	}
 	note := ""
 	switch res.Action {
@@ -159,10 +206,15 @@ func (h *Handler) Reply(w http.ResponseWriter, r *http.Request) {
 		httpx.Err(w, http.StatusBadRequest, "keep the question under 1,000 characters")
 		return
 	}
-	reply, err := h.svc.Reply(r.Context(), middleware.BusinessID(r.Context()), in.Question)
+	ctx, bizID := r.Context(), middleware.BusinessID(r.Context())
+	if !h.allowed(ctx, w, bizID) {
+		return
+	}
+	reply, err := h.svc.Reply(ctx, bizID, in.Question)
 	if err != nil {
 		httpx.Err(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	h.used(ctx, bizID)
 	httpx.OK(w, httpx.M{"reply": reply})
 }

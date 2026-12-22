@@ -78,6 +78,7 @@ export function useLiveAlerts() {
         case 'orderCreated': {
           qc.invalidateQueries({ queryKey: ['orders'] });
           qc.invalidateQueries({ queryKey: ['dashboard'] });
+          qc.invalidateQueries({ queryKey: ['subscription'] }); // the plan's order count
           const d = ev.data as { code?: string; total?: number; customerName?: string; source?: string };
           if (d.source === 'manual' || d.source === 'exchange') return; // the seller made it themselves
           toast('success', `New order #${d.code}`, `${d.customerName ?? 'A buyer'}, ${formatPaise(d.total ?? 0)}`);
@@ -112,7 +113,14 @@ export function useLiveAlerts() {
           }
           break;
         }
+        case 'usageChanged':
+          qc.invalidateQueries({ queryKey: ['subscription'] }); // an AI reply was booked
+          break;
         case 'orderStatusChanged':
+          qc.invalidateQueries({ queryKey: ['subscription'] }); // a cancelled order leaves the count
+          qc.invalidateQueries({ queryKey: ['orders'] });
+          qc.invalidateQueries({ queryKey: ['aftersale'] });
+          break;
         case 'orderUpdated':
         case 'orderPaid':
         case 'paymentClaimed':

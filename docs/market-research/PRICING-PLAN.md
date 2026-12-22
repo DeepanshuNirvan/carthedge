@@ -1,136 +1,66 @@
-# CartHedge pricing plan (v2, 5 Oct 2026, after the panel vote: see VOTE-RESULTS.md)
+# CartHedge pricing plan (v3, 22 Dec 2026)
 
-Sources:
-- The research report (`reports/CartHedge pricing market research.md`).
-- 16 simulated people over 3 discussion rounds (`simulation/`).
+Replaces v2 (5 Oct 2026). Built in migration `0023_plans_v3`. Why it changed:
 
-Prices are shown before GST, with the GST-inclusive figure in brackets, as every competitor does. The website also shows a "₹/day" line.
+- The owner moved the assistant to a premium model (gpt-4.1, or gpt-5.1 with reasoning off). That costs about **₹1.30 an AI reply** (two model calls, ≈6,200 input and 380 output tokens, some of it cached, ₹96 to the dollar plus card markup), against ≈₹0.25 on gpt-4.1-mini. v2's allowances (300 / 2,000 / 6,000 replies) lost money at full use on the premium model.
+- v2 prices included GST, so ₹499 earned ₹423. Every Indian competitor quotes before GST.
+- "AI replies to 300 DMs" was wrong: the meter counts answers, not chats.
+- Each order sends up to 8 WhatsApp messages (OTP, placed, COD confirm, confirmed, packed, shipped, delivered, seller alert) at ₹0.115 each: about ₹0.60 an order across chat and storefront orders.
 
-## 1. Plans
+## 1. Plans (prices before GST, 30-day periods)
 
-| Plan | ₹/month | Yearly (2 months free) | Orders/mo | AI replies/mo | Staff logins | For |
+| Plan | ₹/month | ≈ per day | Orders | AI replies | Own WhatsApp number | Extras |
 |---|---|---|---|---|---|---|
-| **Free** (after trial) | 0 | n/a | 25 | 0 (no AI) | 1 | micro sellers, first-timers (Shabnam), stores whose trial ended |
-| **Starter** | 499 (589) | 4,990 | 150 | 300 | 1 | small Instagram sellers (Farheen, Mousumi, Lakshmi) |
-| **Growth** ★ most popular | 1,299 (1,533) | 12,990 | 600 | 2,500 | 3 with roles | boutiques and RTO-heavy sellers (Ritu, Devanshi, Sneha, Vikram, Gurpreet) |
-| **Pro** | 2,999 (3,539) | 29,990 | 2,500 | 8,000 | 10 | resellers and drop sellers (Hiren, Kabir) |
-| **Brand / Partner** | from 5,999 | custom | 5,000+ | custom | unlimited, API | D2C brands, creators, agencies (Arjun, Tanya, Rohit) |
+| **Starter** | 799 | 27 | 150 | 250 (≈30 chats) | add-on ₹599 | storefront, links, order board, COD confirm, GST invoices, returns, customer list |
+| **Growth** (recommended) | 1,399 | 47 | 600 | 400 (≈50 chats) | add-on ₹599 | + coupons, broadcasts, cart reminders, back-in-stock |
+| **Pro** | 4,499 | 150 | 2,000 | 1,000 (≈125 chats) | included | + priority support |
 
-**Included on every paid plan:**
-- storefront and share links;
-- order board;
-- COD confirmation;
-- GST invoices;
-- returns;
-- the customer list;
-- insights;
-- no cut of sales, ever.
+- Extra orders: **₹2 each + GST**, billed at renewal, **capped at the price gap to the next plan** (Starter at most ₹600, Growth at most ₹3,100; Pro uncapped).
+- Trial: 30 days on Pro, no card, **AI capped at 200 replies** (`TRIAL_AI_REPLIES`).
+- Top-ups (one-time, + GST): **500 AI replies ₹899** (never expire, spent after the plan's), **1,000 WhatsApp offer messages ₹1,199** (Growth and Pro; one per offer, cart reminder or back-in-stock note).
+- GST is added at checkout only once CartHedge's GSTIN is saved in admin; until then prices are charged as listed and the invoice carries no tax.
 
-**What changed from the current ₹499/₹999/₹1,999 list, and why:**
-- **The AI assistant moves into Growth.** Today it is Pro-only. The panel called it "bait and switch" to show it in ads but lock it in the ₹1,999 plan.
-- **Pro goes up to ₹2,999.** At ₹1,999 the AI assistant runs at -30% to -98% margin.
-- **Growth goes up to ₹1,299.** That is still inside most sellers' "I'd still pay" range (₹1,200 to ₹1,500).
+## 2. What is counted, exactly
 
-## 2. Safeguards against surprise bills
+- **Order**: every order created in the period, from any source (chat, link, storefront, AI desk, by hand), except cancelled ones and exchange replacements. Unpaid online orders cancel after 48 h and stop counting. A period starts where the last payment's overage count stopped, so every order is billed once and only once.
+- **AI reply**: an answer the assistant sends a buyer = 1. Reading a chat into an order draft or an enquiry, the seller's own AI desk tools (paste a chat, draft a reply) = ½. A practice-chat answer = 1. A failed model call or a quality retry costs the seller nothing. Counted per billing period on the subscription row (`ai_used`, half-replies), not per calendar month.
+- **When AI replies run out**: auto-replies stop, chats still become drafts for another 20% of the plan (the grace), then the assistant stops reading chats too. Alerts go out at 80% and at the stop; a top-up turns it back on at once.
+- **Live**: Billing and the Dashboard widget show orders, AI replies, bought replies and offer messages left; they update on every order and AI reply (server event `usageChanged`) and every minute.
 
-These are the panel's conditions for paying.
-1. **Overage costs ₹2 per extra order, with a hard cap the seller sets** (default ₹500).
-   - Alerts go out at 80% and 100% by WhatsApp and email.
-   - A seller's bill can never exceed the next plan's price: we switch them to the cheaper option automatically.
-2. **"Order" is defined in writing as a confirmed order.** Unpaid drafts, cancelled orders and test orders don't count.
-3. **When AI replies run out, the assistant pauses.** It falls back to drafting orders for the seller to approve, and orders are never blocked. AI top-up: ₹299 per 1,000 replies.
-4. **WhatsApp charges come from a prepaid wallet.** Meta's rate is shown separately, with a visible 15% handling fee. No surprise debit.
-5. **Price lock:** 12 months for anyone who joins in the first year.
-6. **Trial:** 30 days, no card. It starts when the seller connects Instagram (or WhatsApp, when that is live), not at signup. When it ends the store drops to the Free plan, nothing is locked and no data is lost.
-7. **Trust page:**
-   - legal entity name, GSTIN and address;
-   - a support phone number with Hindi and English support (regional languages on Growth and above);
-   - one-click data export;
-   - refund terms;
-   - where buyer data goes when it is sent to the AI provider.
+## 3. Unit economics at full use (the worst case)
 
-## 3. Unit economics
+Costs: AI ₹1.30 a reply; ₹0.60 of WhatsApp an order; gateway 2.36% of the GST-inclusive charge; ₹70 support/infra a seller (₹150 on Pro); YCloud $300/month spread at ≈₹300 a WhatsApp seller once there are more than 20 (free below that); service replies on the seller's own number ₹0.12 each with no free tier assumed.
 
-Assumptions:
-- A gpt-4.1-mini/nano hybrid, about ₹0.11 per AI turn.
-- About ₹0.40 of WhatsApp per order.
-- Support and maintenance share of about ₹150 per seller once there are 300 or more sellers.
-
-| Plan | Net of GST | Cost at typical use | Cost at full allowance | Gross margin (typical / full) |
-|---|---|---|---|---|
-| Starter | ₹499 | about ₹140 | about ₹230 | 72% / 54% |
-| Growth | ₹1,299 | about ₹420 | about ₹700 | 68% / 46% |
-| Pro | ₹2,999 | about ₹1,100 | about ₹1,900 | 63% / 37% |
-| Free | 0 | about ₹40 | about ₹60 | loss leader, capped at 25 orders |
-
-**Break-even:** fixed costs run ₹33k to ₹95k a month. At a blended ₹900 per paying seller after costs, that is about 60 paying sellers at small scale and about 120 at 300 or more sellers.
-
-**These margins depend on four engineering fixes:**
-1. Run the "understand" AI call on a nano model (gated on the existing evals).
-2. Reorder the prompt so the instructions and catalogue are cached.
-3. Switch the Gemini failover to a Flash-Lite model.
-4. Fix the admin AI-spend view, which uses ₹85 to the dollar instead of about ₹96.
-
-## 4. Add-ons and extra revenue (in priority order)
-
-| Add-on | Price | Margin | Notes |
+| | Revenue | Cost at full use | Margin |
 |---|---|---|---|
-| AI top-up | ₹299 per 1,000 replies | about 60% | top seller demand |
-| WhatsApp on your own number | +₹499/mo (included on Pro) + wallet | about 70% + 15% wallet fee | #1 blocker for 8 of 16. Ship first |
-| Extra staff login | ₹149/mo each | about 95% | Gurpreet, Hiren |
-| COD risk check / verified COD | ₹2 per COD order | about 80% | Devanshi; Shiprocket charges ₹2.49 |
-| Done-for-you setup and catalogue upload | ₹1,499 / ₹2,999 one-time | services | Mousumi, Shabnam, Lakshmi |
-| Drop / peak pack | ₹999 per drop day (queue, extra AI, priority support) | high | Kabir, Tanya |
-| Agency partner program | 20% revenue share for 12 months, or setup fees; multi-client login | channel | Rohit. Commission invoiced by CartHedge with GST and TDS (Meenal) |
-| Razorpay / Cashfree partner commission | about 0.1 to 0.3% of prepaid sales, paid by the gateway | pure upside | costs the seller nothing |
-| Courier partner (Shiprocket referral) | referral payout | pure upside | later |
+| Starter | ₹799 | 22 + 70 + 90 + 325 = ₹507 | 37% |
+| Growth | ₹1,399 | 39 + 70 + 360 + 520 = ₹989 | 29% |
+| Pro (WhatsApp included) | ₹4,499 | 125 + 150 + 1,200 + 1,300 + 300 + 240 = ₹3,315 | 26% |
+| WhatsApp add-on | ₹599 | 300 + ≈110 + 17 = ₹427 | 29% |
+| 500 AI replies | ₹899 | 650 + 25 = ₹675 | 25% |
+| 1,000 offer messages | ₹1,199 | ≈894 (Meta ₹0.8631 + forex) + 33 = ₹927 | 23% |
 
-## 5. Who it wins and who it loses
+At typical use (about 40% of each allowance) every plan clears 60%. On gpt-5.1 with good prompt caching a reply costs ≈₹0.80 and the margins above rise by 10 to 25 points. Measure the real figure in Admin → AI usage (now prices cached tokens) after a month and adjust allowances, not prices, first.
 
-**Wins:**
-- **Starter:** Farheen, Mousumi and Lakshmi (once WhatsApp works).
-- **Growth:** Ritu, Devanshi, Sneha, Vikram and Meenal's clients.
-- **Pro:** Hiren and Kabir.
-- **Partner:** Rohit.
+## 4. Against the market (Dec 2026, list prices before GST)
 
-**Loses for now:**
-- Arjun, until Shopify sync exists.
-- Tanya, until comment-to-DM exists.
-- Shabnam, who stays on Free until she earns more.
+- WhatsApp platforms without an order desk: AiSensy ₹1,500, Gallabox ₹2,399, Interakt ₹2,799 (+ ₹3,000 for its AI agent), WATI ₹2,999, DoubleTick ₹3,000+, all plus a per-message markup (₹0.96 to ₹1.09 a marketing message).
+- Instagram DM bots (keyword replies, not AI selling): ₹99 to ₹1,199.
+- Storefronts: Dukaan ₹299 to ₹999 + 1 to 4% an order; Instamojo ₹6,999/yr + 2% + ₹3; Shopify ≈₹1,994 + 2%.
+- COD confirmation: Shiprocket Engage ₹2.49 to ₹4.99 an order.
+- Meta's own Business Agent: free in the app, or ≈₹4 a conversation on the API.
 
-**Price check against the panel:** the panel's middle "still pay" range was about ₹800 to ₹1,500, and Growth at ₹1,299 sits inside it.
+The same job assembled from those (WhatsApp platform + AI add-on + storefront + COD tool) costs ₹6,800+ a month. Growth at ₹1,399 + GST is the pitch.
 
-## 6. Launch order
+## 5. The pitch to a seller
 
-1. Ship the safeguards in section 2, plan gates in the admin, the Free plan, and the 30-day trial that starts on connect.
-2. Ship WhatsApp on the seller's own number (phase 2 with a partner), staff roles, and Tally/GSTR-1 export. These unblock the most revenue.
-3. Launch offer: the first 200 sellers get 30% off for 12 months, with the price locked.
+- "Your DMs answered in Hindi, Hinglish and English while you sleep, orders written down, COD re-confirmed, GST invoices done: ₹47 a day."
+- "No cut of your sales, ever. Money goes straight to your Razorpay."
+- "Extra orders never cost more than the next plan. You see every count live in Billing."
+- "30 days free on Pro, no card."
 
-**Measure in the first 90 days:**
-- trial-to-paid conversion (target 8 to 12%);
-- AI turns per order;
-- actual gross margin per plan;
-- churn reasons;
-- how many sellers pay yearly.
+## 6. Not built (decide later)
 
-## 7. Risks and what we do about each
+Yearly billing (2 months free), a Free plan after the trial, staff logins, the agency partner plan, a seller-set overage ceiling below the plan gap. Overage owed by a seller who never renews is not collected (bounded by the cap on Starter and Growth).
 
-| Risk | Response |
-|---|---|
-| **Meta's free Business Agent** | Sell the order desk, COD/RTO control and GST invoices, not just the replies. |
-| **AI costs run about 2x the estimate** | Cut the allowances; top-ups cover the gap. |
-| **Backlash against per-order fees** | Keep the hard caps, and keep the "never more than the next plan" rule. |
-| **Meta's free service-message allowance is gone** | It is about ₹115 per seller a month. It is already inside the wallet margin. |
-
-## 8. Changes from the panel vote (v2)
-
-Votes: 5 yes, 8 maybe, 2 no. Average fairness 3.9 out of 5. Growth is the clear centre at ₹1,299.
-- Prices stay the same.
-- WhatsApp on the seller's own number drops to **₹299/mo** on Starter and Growth, and stays included on Pro. 6 of the 8 "maybe" votes depend on this feature: ship it first.
-- The Starter card says "AI auto-reply included" in large text.
-- **7-day grace period** after a failed payment.
-- Phone support in Hindi and English on every plan. Gujarati, Bangla, Tamil and Marathi on Growth and above.
-- Drop pack: **₹1,999 per drop week** (was ₹999 per day).
-- Written promise: if WhatsApp on the seller's own number is not live within 90 days of paying, the seller gets one month free.
-- The "verified seller" badge requires a GSTIN, or a PAN plus address, check.
-- **Before charging GST-registered sellers:** credit notes for refused COD parcels, Tally/GSTR-1 export, and invoice numbering that continues from the seller's previous app.
+Sources: `reports/CartHedge pricing market research.md`, `research_notes/…/cost_to_serve_model.md`, and the 22 Dec web pass (WhatsApp India rates, competitor price pages, OpenAI pricing for gpt-4.1 and gpt-5.1).

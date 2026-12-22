@@ -176,6 +176,15 @@ func NextSerial(ctx context.Context, q Execer, scope string) (int, error) {
 
 // Split takes the tax out of a GST-inclusive amount. intra (same state) splits
 // it into equal CGST and SGST; otherwise it is all IGST.
+// AddTo is base plus GST at rate, the tax rounded half up: what a price
+// quoted "+ GST" costs. Split(AddTo(base, rate), rate, …) gives base back.
+func AddTo(base, rate int) int {
+	if rate <= 0 || base <= 0 {
+		return base
+	}
+	return base + (base*rate*2+100)/200
+}
+
 func Split(gross, rate int, intra bool) (taxable, cgst, sgst, igst int) {
 	taxable = gross
 	if rate > 0 {

@@ -1,20 +1,24 @@
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { createPortal } from 'react-dom';
-import { ArrowUpRight, Check, FileText, MessageSquarePlus, Printer, RefreshCw, Wallet } from 'lucide-react';
+import { ArrowUpRight, Check, FileText, MessageCircle, MessageSquarePlus, Printer, RefreshCw, Sparkles, Wallet } from 'lucide-react';
 import {
   requestCustomPlan,
   startAutopay,
   subscriptionCheckout,
   subscriptionVerify,
+  topupCheckout,
   useCancelAutopay,
   useCancelSubscription,
-  usePlans,
+  usePriceList,
+  useQuote,
   useSubscriptionInfo,
   verifyAutopay,
 } from '@/api/plans';
 import { usePlatformInvoices } from '@/api/invoices';
-import type { Plan, PlatformInvoice, Subscription } from '@/api/types';
+import type { Pack, Plan, PlatformInvoice, Subscription } from '@/api/types';
+import { Switch } from '@/ui/Switch';
+import { UsageMeters } from './UsageMeters';
 import { GstDocument } from '../invoices/GstDocument';
 import { useQueryClient } from '@tanstack/react-query';
 import { useRazorpay } from '@/hooks/useRazorpay';
@@ -24,7 +28,6 @@ import { formatPaise } from '@/lib/money';
 import { formatDate, daysLeft } from '@/lib/date';
 import { PageHeader } from '../shell/PageHeader';
 import { Card } from '@/ui/Card';
-import { Progress } from '@/ui/Progress';
 import { Button } from '@/ui/Button';
 import { Badge, StatusChip } from '@/ui/Badge';
 import { Field, Input, Textarea } from '@/ui/Input';
@@ -70,7 +73,7 @@ function AutopayRow({ planCode, planName, endsAt, state }: { planCode: string; p
   return (
     <div className="flex flex-wrap items-center gap-3 border-t px-5 py-4 sm:px-6">
       <RefreshCw className={cn('size-4 shrink-0', state === 'active' ? 'text-jade-ink' : 'text-low')} aria-hidden />
-      <p className="min-w-0 flex-1 basis-60 text-[13px] text-mid">{line}</p>
+      <p className="min-w-0 flex-1 basis-60 text-ui text-mid">{line}</p>
       {state === 'active' ? (
         <Button
           size="sm"
@@ -103,7 +106,7 @@ function BillingHistory() {
   const doc = open && <GstDocument doc={open.doc} number={open.number} date={open.createdAt} />;
   return (
     <>
-      <h2 className="mb-3 mt-8 text-[15px] font-semibold text-hi">Payments and invoices</h2>
+      <h2 className="mb-3 mt-8 text-title font-semibold text-hi">Payments and invoices</h2>
       <Table>
         <thead>
           <tr>
@@ -118,10 +121,13 @@ function BillingHistory() {
             <Tr key={inv.id} onClick={() => setOpen(inv)} className="cursor-pointer">
               <Td className="font-mono text-xs font-medium text-jade-ink">
                 <span className="inline-flex items-center gap-1.5">
-                  <FileText className="size-3.5" /> {inv.number}
+                  <FileText className="size-3.5" aria-hidden /> {inv.number}
                 </span>
               </Td>
-              <Td className="hidden text-mid sm:table-cell">{inv.doc.lines[0]?.description}</Td>
+              <Td className="hidden text-mid sm:table-cell">
+                {inv.doc.lines[0]?.description}
+                {inv.doc.lines.length > 1 && <span className="text-low"> +{inv.doc.lines.length - 1} more</span>}
+              </Td>
               <Td className="text-xs text-low">{formatDate(inv.createdAt)}</Td>
               <Td className="text-right">
                 <MoneyText paise={inv.total} />
@@ -151,35 +157,86 @@ function BillingHistory() {
 
 const DAY = 86_400_000;
 
-/** The plan picked on the pricing page, priced and dated the way checkout will charge it. */
-function BuyNowModal({ plan, sub, overageFee, onClose, onPay }: {
+/** "+ GST" beside a price, only while CartHedge charges GST at all. */
+export const gstNote = (rate: number) => (rate > 0 ? ' + GST' : '');
+
+/**
+ * Paying for a plan: the server's quote, line by line with GST, and the
+ * WhatsApp add-on as a choice where the plan does not include it.
+ */
+function PayModal({ plan, sub, addonPrice, onClose, onPay, busy }: {
   plan: Plan;
   sub: Subscription;
-  overageFee: number;
+  addonPrice: number;
   onClose: () => void;
-  onPay: () => void;
+  onPay: (whatsapp: boolean) => void;
+  busy: boolean;
 }) {
-  const current = sub.planCode === plan.code;
-  const price = current ? sub.priceMonthly : plan.priceMonthly; // a negotiated price stays on its own plan
+  const [whatsapp, setWhatsapp] = useState(sub.whatsappAddon);
+  const { data: q, error, isPlaceholderData } = useQuote(plan.code, whatsapp);
   const endsAt = new Date(sub.endsAt).getTime();
   // the server adds 30 days to whatever is left, or to today once it has run out
   const until = new Date((sub.status !== 'expired' && endsAt > Date.now() ? endsAt : Date.now()) + 30 * DAY);
+  const current = sub.planCode === plan.code;
   return (
-    <Modal open onClose={onClose} title={`Buy ${plan.name}`}>
-      <p className="text-sm text-mid">
-        <MoneyText paise={price + overageFee} className="font-semibold text-hi" /> for 30 days
-        {overageFee > 0 && (
-          <>
-            , including <MoneyText paise={overageFee} /> for orders above your current quota
-          </>
-        )}
-        . Your plan then runs until <span className="font-medium text-hi">{formatDate(until.toISOString())}</span>
+    <Modal open onClose={onClose} title={`${current ? 'Renew' : 'Buy'} ${plan.name}`}>
+      {q && !q.whatsappIncluded && (
+        <div className="mb-4 flex items-center gap-3 rounded-xl p-3.5 hairline">
+          <MessageCircle className="size-4 shrink-0 text-jade-ink" aria-hidden />
+          <span className="min-w-0 flex-1 text-ui text-mid">
+            <span className="block font-medium text-hi">
+              Your own WhatsApp number{' '}
+              <span className="font-normal text-mid">
+                +<MoneyText paise={addonPrice} />
+                {gstNote(q.gstRate)} a month
+              </span>
+            </span>
+            Replies, order updates and offers from your number. CartHedge pays Meta.
+          </span>
+          <Switch checked={whatsapp} onChange={setWhatsapp} label="Own WhatsApp number" />
+        </div>
+      )}
+      {q?.whatsappBlocked && <p className="-mt-2 mb-4 text-note text-gold-ink">{q.whatsappBlocked}</p>}
+      {q ? (
+        <dl className={cn('flex flex-col gap-2 text-ui transition-opacity', isPlaceholderData && 'opacity-50')} aria-busy={isPlaceholderData}>
+          {q.lines.map((l) => (
+            <div key={l.description} className="flex justify-between gap-4">
+              <dt className="text-mid">{l.description}</dt>
+              <dd className="tnum text-hi">
+                <MoneyText paise={l.gross} />
+              </dd>
+            </div>
+          ))}
+          <div className="mt-1 flex justify-between gap-4 border-t pt-3">
+            <dt className="font-semibold text-hi">Total for 30 days</dt>
+            <dd className="font-semibold tnum text-hi">
+              <MoneyText paise={q.total} />
+            </dd>
+          </div>
+          <p className="text-note text-low">
+            {q.gstRate > 0 ? (
+              <>
+                Includes <MoneyText paise={q.gst} /> GST at {q.gstRate}%, on a tax invoice you can claim input credit on.
+              </>
+            ) : (
+              'No GST is charged.'
+            )}
+            {q.overageCapped && ' Extra orders are capped at the price gap to the next plan.'}
+          </p>
+        </dl>
+      ) : error ? (
+        <p className="text-ui text-danger-ink">{error.message} Close this and try again.</p>
+      ) : (
+        <SkeletonRows rows={3} />
+      )}
+      <p className="mt-4 text-ui text-mid">
+        Your plan then runs until <span className="font-medium text-hi">{formatDate(until.toISOString())}</span>
         {sub.status === 'trial' ? ', with your free days left added on.' : '.'}
+        {!current && ` ${plan.name} features and limits start as soon as you pay.`}
       </p>
-      {!current && <p className="mt-2 text-sm text-mid">{plan.name} features and limits start as soon as you pay.</p>}
       <div className="mt-5 flex flex-wrap gap-2">
-        <Button icon={<Wallet className="size-4" />} onClick={onPay}>
-          Pay {formatPaise(price + overageFee)}
+        <Button icon={<Wallet className="size-4" />} disabled={!q || isPlaceholderData || !!q.whatsappBlocked} loading={busy} onClick={() => onPay(whatsapp)}>
+          {q ? `Pay ${formatPaise(q.total)}` : 'Pay'}
         </Button>
         <Button variant="ghost" onClick={onClose}>
           Not now
@@ -189,10 +246,55 @@ function BuyNowModal({ plan, sub, overageFee, onClose, onPay }: {
   );
 }
 
+/** One-time packs: AI replies that never expire, WhatsApp offer messages. */
+function Topups({ packs, gstRate, sub, buying, onBuy }: {
+  packs: Pack[];
+  gstRate: number;
+  sub: Subscription;
+  buying: string | null;
+  onBuy: (pack: Pack) => void;
+}) {
+  const offers = sub.capabilities.includes('broadcasts') || sub.capabilities.includes('recovery');
+  const list = packs.filter((p) => p.code === 'ai' || offers);
+  if (sub.status === 'expired' || list.length === 0) return null;
+  return (
+    <>
+      <h2 id="topup" className="mb-3 mt-8 scroll-mt-24 text-title font-semibold text-hi">
+        Top up
+      </h2>
+      <div className="grid gap-3 sm:grid-cols-2">
+        {list.map((p) => (
+          <div key={p.code} className="panel flex items-center gap-4 rounded-xl p-4 sm:p-5">
+            <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-jade-500/10 text-jade-ink">
+              {p.code === 'ai' ? <Sparkles className="size-5" aria-hidden /> : <MessageCircle className="size-5" aria-hidden />}
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block text-ui font-semibold text-hi">{p.label}</span>
+              <span className="text-note text-low">
+                <MoneyText paise={p.price} />
+                {gstNote(gstRate)}, one-time.{' '}
+                {p.code === 'ai' ? 'Never expire; used after your plan’s replies.' : `${formatPaise(Math.round(p.price / p.qty))} a message, for offers and reminders.`}
+              </span>
+            </span>
+            <Button size="sm" variant="secondary" loading={buying === p.code} onClick={() => onBuy(p)}>
+              Buy
+            </Button>
+          </div>
+        ))}
+      </div>
+    </>
+  );
+}
+
 export default function BillingPage() {
   const { data: info, isLoading } = useSubscriptionInfo();
   const sub = info?.subscription;
-  const { data: plans } = usePlans();
+  const { data: priceList } = usePriceList();
+  const plans = priceList?.plans;
+  const gstRate = priceList?.gstRate ?? 0;
+  const [payFor, setPayFor] = useState<Plan | null>(null);
+  const [buyingPack, setBuyingPack] = useState<string | null>(null);
+  const [confirmCancel, setConfirmCancel] = useState(false);
   const cancel = useCancelSubscription();
   const openRazorpay = useRazorpay();
   const { data: business } = useBusiness();
@@ -226,10 +328,10 @@ export default function BillingPage() {
     }
   }, [wanted, plans, setParams]);
 
-  const buy = async (planCode: string) => {
+  const buy = async (planCode: string, whatsapp: boolean) => {
     setPaying(planCode);
     try {
-      const info = await subscriptionCheckout(planCode);
+      const info = await subscriptionCheckout(planCode, whatsapp);
       const res = await openRazorpay(
         info,
         business && { name: business.ownerName, contact: business.phone, email: business.email },
@@ -240,11 +342,32 @@ export default function BillingPage() {
         signature: res.razorpay_signature,
       });
       qc.invalidateQueries({ queryKey: ['subscription'] });
-      toast('success', 'Subscription active', 'Your plan is active.');
+      setPayFor(null);
+      const name = plans?.find((p) => p.code === planCode)?.name ?? 'Your plan';
+      toast('success', `${name} is active`, 'Its limits and features are on now. Your invoice is below.');
     } catch (e) {
       toast('error', 'Payment not completed', e instanceof Error ? e.message : undefined);
     } finally {
       setPaying(null);
+    }
+  };
+
+  const buyPack = async (pack: Pack) => {
+    setBuyingPack(pack.code);
+    try {
+      const info = await topupCheckout(pack.code);
+      const res = await openRazorpay(info, business && { name: business.ownerName, contact: business.phone, email: business.email });
+      await subscriptionVerify({
+        razorpayOrderId: res.razorpay_order_id,
+        razorpayPaymentId: res.razorpay_payment_id,
+        signature: res.razorpay_signature,
+      });
+      qc.invalidateQueries({ queryKey: ['subscription'] });
+      toast('success', `${pack.label} added`, pack.code === 'ai' ? 'The assistant can keep answering.' : 'Ready for your next offer.');
+    } catch (e) {
+      toast('error', 'Payment not completed', e instanceof Error ? e.message : undefined);
+    } finally {
+      setBuyingPack(null);
     }
   };
 
@@ -274,62 +397,46 @@ export default function BillingPage() {
           ) : sub ? (
             <div className="grid gap-6 p-5 sm:p-6 lg:grid-cols-[1.3fr_1fr] lg:items-center">
               <div>
-                <p className="text-[13px] font-medium text-mid">Current plan</p>
+                <p className="text-ui font-medium text-mid">Current plan</p>
                 <p className="mt-1 flex flex-wrap items-center gap-2.5 text-d3 font-semibold text-hi">
                   {sub.planName} <StatusChip status={sub.status} />
                 </p>
                 <p className="mt-2 text-sm text-mid">
-                  <MoneyText paise={sub.priceMonthly} className="font-semibold text-hi" /> a month, {sub.orderQuota} orders
-                  included, then <MoneyText paise={sub.perOrderFee} /> an order
+                  <MoneyText paise={sub.priceMonthly} className="font-semibold text-hi" />
+                  {gstNote(gstRate)} a month. {sub.orderQuota.toLocaleString('en-IN')} orders included, then{' '}
+                  <MoneyText paise={sub.perOrderFee} /> an order
+                  {sub.whatsappIncluded ? '. Own WhatsApp number included.' : sub.whatsappAddon ? ', with your own WhatsApp number.' : '.'}
                 </p>
-                <p className="mt-1 text-[13px] text-low">
+                <p className="mt-1 text-note text-low">
                   {sub.status === 'trial' ? 'Trial ends' : sub.status === 'cancelled' ? 'Access till' : 'Renews by'}{' '}
                   {formatDate(sub.endsAt)}, {daysLeft(sub.endsAt)} {daysLeft(sub.endsAt) === 1 ? 'day' : 'days'} left
                 </p>
-              </div>
-              <div className="rounded-xl bg-[rgb(var(--field)/0.04)] p-4 hairline">
-                <div className="flex items-baseline justify-between text-sm">
-                  <span className="text-mid">Orders this period</span>
-                  <span className="font-semibold tnum text-hi">
-                    {sub.ordersUsed} <span className="font-normal text-low">of {sub.orderQuota}</span>
-                  </span>
-                </div>
-                <Progress
-                  className="mt-3"
-                  value={sub.ordersUsed}
-                  max={sub.orderQuota}
-                  tone={sub.ordersUsed > sub.orderQuota ? 'gold' : 'jade'}
-                />
-                {!!sub.aiReplies && (
-                  <div className="mt-4 flex items-baseline justify-between text-sm">
-                    <span className="text-mid">AI replies this month</span>
-                    <span className={sub.aiRepliesUsed! >= sub.aiReplies ? 'font-semibold tnum text-gold-ink' : 'font-semibold tnum text-hi'}>
-                      {Math.min(sub.aiRepliesUsed ?? 0, sub.aiReplies)} <span className="font-normal text-low">of {sub.aiReplies}</span>
-                    </span>
-                  </div>
-                )}
-                {/* the per-order fee is charged at renewal, so it has to be visible before the seller is asked to pay it */}
-                {!!info?.overageOrders && (
-                  <p className="mt-3 text-xs text-gold-ink">
-                    {info.overageOrders} order{info.overageOrders === 1 ? '' : 's'} above your quota.{' '}
-                    <MoneyText paise={info.overageFee} className="font-semibold" /> will be added to your next renewal.
+                {info?.renewal && sub.status !== 'trial' && (
+                  <p className="mt-4 text-ui text-mid">
+                    Next renewal{' '}
+                    <MoneyText paise={info.renewal.total} className="font-semibold text-hi" />
+                    {info.renewal.gst > 0 && (
+                      <span className="text-low">
+                        {' '}
+                        (incl. <MoneyText paise={info.renewal.gst} /> GST
+                        {info.renewal.overage > 0 && (
+                          <>
+                            , <MoneyText paise={info.renewal.overage} /> for extra orders
+                          </>
+                        )}
+                        )
+                      </span>
+                    )}
                   </p>
                 )}
                 {sub.status === 'active' && (
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className="-ml-2 mt-3 text-danger-ink"
-                    loading={cancel.isPending}
-                    onClick={() =>
-                      cancel.mutate(undefined, {
-                        onSuccess: () => toast('info', 'Renewal cancelled', 'You keep access until the period ends.'),
-                      })
-                    }
-                  >
+                  <Button variant="ghost" size="sm" className="-ml-2 mt-3 text-danger-ink" onClick={() => setConfirmCancel(true)}>
                     Cancel renewal
                   </Button>
                 )}
+              </div>
+              <div className="rounded-xl bg-field/4 p-4 hairline">
+                <UsageMeters sub={sub} info={info} />
               </div>
             </div>
           ) : (
@@ -340,34 +447,48 @@ export default function BillingPage() {
           )}
         </Card>
 
-        <h2 className="mb-3 mt-8 text-[15px] font-semibold text-hi">Plans</h2>
+        {sub && priceList && (
+          <Topups packs={priceList.packs} gstRate={gstRate} sub={sub} buying={buyingPack} onBuy={buyPack} />
+        )}
+
+        <h2 className="mb-3 mt-8 text-title font-semibold text-hi">Plans</h2>
+        {sub?.autopay === 'active' && (
+          <p className="mb-3 text-note text-mid">Autopay renews your plan by itself. Turn it off above to switch plan or change the WhatsApp add-on.</p>
+        )}
         <div className="panel grid overflow-hidden rounded-xl md:grid-cols-3">
           {plans
             ?.filter((p) => !p.isCustom)
             .map((plan) => {
               const current = sub?.planCode === plan.code;
+              const locked = sub?.autopay === 'active';
+              const includesWhatsApp = plan.capabilities.includes('waManaged');
               return (
-                <div key={plan.code} className={cn('relative flex flex-col p-5 shadow-[inset_-1px_-1px_0_rgb(var(--line)/var(--line-a))] sm:p-6', current && 'bg-jade-500/6')}>
-                  {current && (
-                    <span aria-hidden className="absolute inset-x-0 top-0 h-0.5 bg-jade-500" />
-                  )}
-                  <p className="flex items-center justify-between text-[15px] font-semibold tracking-snug text-hi">
+                <div key={plan.code} className={cn('relative flex flex-col p-5 rule-br sm:p-6', current && 'bg-jade-500/6')}>
+                  {current && <span aria-hidden className="absolute inset-x-0 top-0 h-0.5 bg-jade-500" />}
+                  <p className="flex items-center justify-between text-title font-semibold tracking-snug text-hi">
                     {plan.name}
                     {current && <Badge tone="jade">Current</Badge>}
                   </p>
-                  <p className="mt-3 flex items-baseline gap-1">
-                    <span className="text-[2rem] font-semibold leading-none tracking-tightest tnum text-hi">
+                  <p className="mt-3 flex flex-wrap items-baseline gap-x-1">
+                    <span className="text-figure font-semibold leading-none tracking-tightest tnum text-hi">
                       {formatPaise(plan.priceMonthly)}
                     </span>
-                    <span className="text-sm text-low">/month</span>
+                    <span className="text-sm text-low">{gstNote(gstRate)} /month</span>
                   </p>
-                  <p className="mt-1.5 text-xs text-low">
-                    {plan.orderQuota} orders, then {formatPaise(plan.perOrderFee)} each
+                  <p className="mt-1.5 text-note text-low">
+                    {plan.orderQuota.toLocaleString('en-IN')} orders and {(plan.aiReplies ?? 0).toLocaleString('en-IN')} AI replies, then{' '}
+                    {formatPaise(plan.perOrderFee)} an order
                   </p>
+                  {!includesWhatsApp && priceList && (
+                    <p className="mt-1 text-note text-low">
+                      Own WhatsApp number: +{formatPaise(priceList.whatsappAddon)}
+                      {gstNote(gstRate)} /month
+                    </p>
+                  )}
                   <ul className="mt-4 flex flex-1 flex-col gap-2 border-t pt-4">
                     {plan.features.map((f) => (
-                      <li key={f} className="flex items-start gap-2 text-[13px] leading-snug text-mid">
-                        <Check className="mt-0.5 size-3.5 shrink-0 text-jade-ink" strokeWidth={2.5} /> {f}
+                      <li key={f} className="flex items-start gap-2 text-ui leading-snug text-mid">
+                        <Check className="mt-0.5 size-3.5 shrink-0 text-jade-ink" strokeWidth={2.5} aria-hidden /> {f}
                       </li>
                     ))}
                   </ul>
@@ -375,8 +496,9 @@ export default function BillingPage() {
                     className="mt-5 w-full xl:w-auto xl:self-start xl:px-8"
                     variant={current ? 'secondary' : 'primary'}
                     loading={paying === plan.code}
+                    disabled={!sub || locked}
                     icon={<Wallet className="size-4" />}
-                    onClick={() => buy(plan.code)}
+                    onClick={() => setPayFor(plan)}
                   >
                     {current ? 'Renew' : sub?.status === 'trial' ? 'Subscribe' : 'Switch'}
                   </Button>
@@ -385,19 +507,21 @@ export default function BillingPage() {
             })}
         </div>
         <p className="mt-2 text-xs text-low">
-          A new plan starts the moment you pay, with its own features and limits. Days left on your current plan carry over to it.
+          {sub?.autopay !== 'active' &&
+            'A new plan starts the moment you pay, with its own features and limits. Days left on your current plan carry over to it.'}
+          {gstRate > 0 && ' Prices are before GST; every payment comes with a GST invoice.'}
         </p>
 
         <button
           onClick={() => setCustomOpen(true)}
-          className="mt-4 flex w-full items-center gap-3.5 rounded-xl bg-gold-400/[0.07] p-4 text-left shadow-[inset_0_0_0_1px_rgb(var(--gold-400)/0.25)] transition-colors hover:bg-gold-400/10"
+          className="mt-4 flex w-full items-center gap-3.5 rounded-xl bg-gold-400/7 p-4 text-left ring-1 ring-inset ring-gold-400/25 transition-colors hover:bg-gold-400/10"
         >
           <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-gold-400/15 text-gold-ink">
             <MessageSquarePlus className="size-5" />
           </span>
           <span className="flex-1">
             <span className="block text-sm font-semibold text-hi">Need a custom plan?</span>
-            <span className="text-[13px] text-mid">High volume, special quotas or negotiated pricing. Tell us your numbers.</span>
+            <span className="text-ui text-mid">High volume, special quotas or negotiated pricing. Tell us your numbers.</span>
           </span>
           <ArrowUpRight className="size-4 text-gold-ink" aria-hidden />
         </button>
@@ -405,17 +529,53 @@ export default function BillingPage() {
         <BillingHistory />
       </div>
 
-      {buyPlan && sub && (
-        <BuyNowModal
-          plan={buyPlan}
+      {(payFor ?? buyPlan) && sub && (
+        <PayModal
+          plan={(payFor ?? buyPlan)!}
           sub={sub}
-          overageFee={info?.overageFee ?? 0}
-          onClose={dropBuy}
-          onPay={() => {
+          addonPrice={priceList?.whatsappAddon ?? 0}
+          busy={!!paying}
+          onClose={() => {
+            setPayFor(null);
             dropBuy();
-            buy(buyPlan.code);
+          }}
+          onPay={(whatsapp) => {
+            const plan = (payFor ?? buyPlan)!;
+            setPayFor(plan); // keeps the dialog up while the ?buy= link is dropped
+            dropBuy();
+            buy(plan.code, whatsapp);
           }}
         />
+      )}
+
+      {sub && (
+        <Modal open={confirmCancel} onClose={() => setConfirmCancel(false)} title="Cancel renewal?">
+          <p className="text-ui text-mid">
+            Your plan stays on until <span className="font-medium text-hi">{formatDate(sub.endsAt)}</span>. After that the store
+            pauses; nothing is deleted, and you can renew from this page any time.
+            {sub.autopay === 'active' && ' Autopay stops too.'}
+          </p>
+          <div className="mt-5 flex flex-wrap gap-2">
+            <Button
+              variant="danger"
+              loading={cancel.isPending}
+              onClick={() =>
+                cancel.mutate(undefined, {
+                  onSuccess: () => {
+                    setConfirmCancel(false);
+                    toast('info', 'Renewal cancelled', `You keep access until ${formatDate(sub.endsAt)}.`);
+                  },
+                  onError: (e) => toast('error', 'Could not cancel', e.message),
+                })
+              }
+            >
+              Cancel renewal
+            </Button>
+            <Button variant="ghost" onClick={() => setConfirmCancel(false)}>
+              Keep my plan
+            </Button>
+          </div>
+        </Modal>
       )}
 
       <Modal open={customOpen} onClose={() => setCustomOpen(false)} title="Request a custom plan">

@@ -153,8 +153,30 @@ export type Plan = {
   isCustom: boolean;
   active?: boolean;
   activeSubscriptions?: number;
-  /** monthly AI allowance; 0 = no cap */
+  /** AI replies a billing period; 0 = no cap */
   aiReplies?: number;
+};
+/** A one-time top-up: AI replies that never expire, or WhatsApp offer messages. */
+export type Pack = { code: 'ai' | 'wa'; qty: number; price: number; label: string };
+/** The public price list. Prices are before GST; gstRate is what checkout adds (0 while CartHedge is not GST-registered). */
+export type PriceList = { plans: Plan[]; gstRate: number; whatsappAddon: number; packs: Pack[] };
+/** What a CartHedge payment will charge, part by part, as the server prices it. Each line includes its GST. */
+export type PlanQuote = {
+  planCode: string;
+  planName: string;
+  plan: number;
+  whatsapp: number;
+  whatsappIncluded: boolean;
+  overage: number;
+  overageOrders: number;
+  overageCapped: boolean;
+  subtotal: number;
+  gstRate: number;
+  gst: number;
+  total: number;
+  lines: { description: string; gross: number }[];
+  /** why the WhatsApp add-on cannot be bought right now; absent when it can */
+  whatsappBlocked?: string;
 };
 export type Subscription = {
   planCode: string;
@@ -167,9 +189,18 @@ export type Subscription = {
   endsAt: string;
   capabilities: Capability[];
   ordersUsed: number;
-  /** monthly AI allowance (0 = no cap) and what this month used */
-  aiReplies?: number;
-  aiRepliesUsed?: number;
+  /** this period's AI allowance (0 = no cap; capped during the trial), what it used, and bought replies left */
+  aiReplies: number;
+  aiRepliesUsed: number;
+  aiExtra: number;
+  /** no replies left: the assistant stopped answering; aiDraftsStopped: it stopped drafting too */
+  aiStopped: boolean;
+  aiDraftsStopped: boolean;
+  /** own WhatsApp number: bought as an add-on, or part of the plan */
+  whatsappAddon: boolean;
+  whatsappIncluded: boolean;
+  /** WhatsApp offer messages left */
+  waCredits: number;
   /** Razorpay mandate: '' never set up | pending | active | halted | cancelled */
   autopay: '' | 'pending' | 'active' | 'halted' | 'cancelled';
   autopayPlan?: string;
@@ -463,8 +494,12 @@ export type BroadcastAudience = {
   optedIn: Record<Broadcast['segment'], number>;
   termsVersion: string;
   termsAcceptedAt?: string;
-  /** offers leave from the seller's own WhatsApp; false until sellers can connect it */
+  /** offers leave from the seller's own WhatsApp, one prepaid message each */
   canSend: boolean;
+  /** why they cannot send yet: no own number, template in Meta's review, no messages left */
+  blocker?: string;
+  /** WhatsApp offer messages left */
+  credits: number;
 };
 
 // invoices

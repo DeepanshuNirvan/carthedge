@@ -139,6 +139,16 @@ func parseYCloud(body []byte) []Inbound {
 // errPartner marks a refusal from YCloud; its detail is logged, never shown.
 var errPartner = errors.New("ycloud request failed")
 
+// partnerStatus is a YCloud answer outside 2xx, kept so callers can tell a
+// missing template (404) from a failure.
+type partnerStatus struct {
+	code int
+	msg  string
+}
+
+func (e *partnerStatus) Error() string { return e.msg }
+func (e *partnerStatus) Unwrap() error { return errPartner }
+
 // bindPartner tells YCloud about an account that just finished signup, which is
 // what attaches its credit line. A number still on the WhatsApp Business app
 // (coexistence) binds as smb; a fresh number binds as tp and is then registered.
@@ -177,6 +187,58 @@ func (c *Client) sendPartner(ctx context.Context, from, to, text string) (string
 	return id, nil
 }
 
+// partnerTemplate is a message template's review status on the seller's
+// WhatsApp account (APPROVED, PENDING, REJECTED, PAUSED…); found is false
+// when the account has no template of that name and language.
+func (c *Client) partnerTemplate(ctx context.Context, wabaID, name, lang string) (status string, found bool, err error) {
+	var out struct {
+		Status string `json:"status"`
+	}
+	err = c.ycloudDo(ctx, http.MethodGet, "/whatsapp/templates/"+wabaID+"/"+name+"/"+lang, nil, &out)
+	if st := (*partnerStatus)(nil); errors.As(err, &st) && st.code == http.StatusNotFound {
+		return "", false, nil
+	}
+	return out.Status, err == nil, err
+}
+
+// createPartnerTemplate submits a MARKETING template with a body for Meta's
+// review and returns its status (normally PENDING).
+func (c *Client) createPartnerTemplate(ctx context.Context, wabaID, name, lang, body string, example []string) (string, error) {
+	var out struct {
+		Status string `json:"status"`
+	}
+	err := c.ycloud(ctx, "/whatsapp/templates", map[string]any{
+		"wabaId": wabaID, "name": name, "language": lang, "category": "MARKETING",
+		"components": []map[string]any{{"type": "BODY", "text": body,
+			"example": map[string]any{"body_text": [][]string{example}}}},
+	}, &out)
+	return out.Status, err
+}
+
+// sendPartnerTemplate delivers an approved template with its body
+// parameters. YCloud answers once WhatsApp has the message; a "failed"
+// answer is a refusal, not a send.
+func (c *Client) sendPartnerTemplate(ctx context.Context, from, to, name, lang string, params []string) error {
+	ps := make([]map[string]string, len(params))
+	for i, p := range params {
+		ps[i] = map[string]string{"type": "text", "text": p}
+	}
+	var out struct {
+		Status       string `json:"status"`
+		ErrorCode    string `json:"errorCode"`
+		ErrorMessage string `json:"errorMessage"`
+	}
+	err := c.ycloud(ctx, "/whatsapp/messages/sendDirectly", map[string]any{
+		"from": e164(from), "to": e164(to), "type": "template",
+		"template": map[string]any{"name": name, "language": map[string]string{"code": lang},
+			"components": []map[string]any{{"type": "body", "parameters": ps}}},
+	}, &out)
+	if err == nil && out.Status == "failed" {
+		err = fmt.Errorf("%w: template send failed: %s %s", errPartner, out.ErrorCode, out.ErrorMessage)
+	}
+	return err
+}
+
 // partnerNumbers is how many WhatsApp numbers YCloud holds for CartHedge,
 // which is what its plan's channel limit counts. YCloud has no API to remove
 // one: a number leaves only from its console (WhatsApp Accounts).
@@ -213,7 +275,7 @@ func (c *Client) ycloudDo(ctx context.Context, method, path string, body, dst an
 	defer res.Body.Close()
 	out, _ := io.ReadAll(io.LimitReader(res.Body, 1<<16))
 	if res.StatusCode >= 300 {
-		return fmt.Errorf("%w: %s returned %d: %s", errPartner, path, res.StatusCode, out)
+		return &partnerStatus{code: res.StatusCode, msg: fmt.Sprintf("%v: %s returned %d: %s", errPartner, path, res.StatusCode, out)}
 	}
 	if dst == nil {
 		return nil

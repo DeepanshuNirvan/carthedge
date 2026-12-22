@@ -186,18 +186,18 @@ export default function PlansPage() {
           <Field label="Name">
             <Input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
           </Field>
-          <Field label="Price ₹/month">
+          <Field label="Price ₹/month, before GST">
             <Input inputMode="decimal" value={form.priceMonthly} onChange={(e) => setForm({ ...form, priceMonthly: e.target.value })} />
           </Field>
           <div className="grid grid-cols-2 gap-3">
             <Field label="Order quota">
               <Input inputMode="numeric" value={form.orderQuota} onChange={(e) => setForm({ ...form, orderQuota: e.target.value })} />
             </Field>
-            <Field label="Fee ₹/extra">
+            <Field label="Fee ₹/extra order, before GST">
               <Input inputMode="decimal" value={form.perOrderFee} onChange={(e) => setForm({ ...form, perOrderFee: e.target.value })} />
             </Field>
           </div>
-          <Field label="AI replies / month" hint="0 means no cap. Past it the assistant only drafts orders until next month">
+          <Field label="AI replies a period" hint="0 means no cap. An answer counts 1, a draft ½. Past it the assistant drafts only (20% grace), then stops until renewal or a top-up">
             <Input inputMode="numeric" value={form.aiReplies} onChange={(e) => setForm({ ...form, aiReplies: e.target.value })} />
           </Field>
           <div className="sm:col-span-2">

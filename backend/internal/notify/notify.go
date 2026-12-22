@@ -1,6 +1,7 @@
 package notify
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -21,9 +22,10 @@ type Notifier struct {
 	log   *slog.Logger
 	hc    *http.Client
 	graph string // Graph API origin (META_GRAPH_URL)
-	// offers sends marketing from a seller's own WhatsApp; nil until sellers
-	// can connect WhatsApp (SetOffers)
-	offers OfferFunc
+	// offers sends marketing from a seller's own WhatsApp; nil until wired
+	// (SetOffers). offersReady says whether one seller can send right now.
+	offers      OfferFunc
+	offersReady func(ctx context.Context, bizID string) error
 }
 
 func New(cfg *config.Config, log *slog.Logger) *Notifier {

@@ -436,7 +436,8 @@ func (s *Service) Webhook(w http.ResponseWriter, r *http.Request) {
 		httpx.OK(w, httpx.M{"ok": true})
 		return
 	}
-	if kind == "subscription" {
+	switch kind {
+	case "subscription":
 		var meta struct {
 			PlanCode string `json:"planCode"`
 		}
@@ -446,13 +447,19 @@ func (s *Service) Webhook(w http.ResponseWriter, r *http.Request) {
 			httpx.Err(w, http.StatusInternalServerError, "retry")
 			return
 		}
+	case "topup":
+		if err := ApplyTopup(ctx, tx, bizID, paymentID); err != nil {
+			s.log.Error("webhook top-up failed", "businessId", bizID, "err", err)
+			httpx.Err(w, http.StatusInternalServerError, "retry")
+			return
+		}
 	}
 	if err := tx.Commit(ctx); err != nil {
 		httpx.Err(w, http.StatusInternalServerError, "retry")
 		return
 	}
 	switch {
-	case kind == "subscription":
+	case kind == "subscription" || kind == "topup":
 		s.rdb.Del(ctx, "sub:"+bizID)
 	case orderID != nil:
 		if err := s.orders.MarkPaid(ctx, *orderID, kind); err != nil {
@@ -462,21 +469,74 @@ func (s *Service) Webhook(w http.ResponseWriter, r *http.Request) {
 	httpx.OK(w, httpx.M{"ok": true})
 }
 
-// ActivateSubscription switches the plan, starts a fresh usage period (overage
-// is counted from here) and extends by 30 days from now or the current expiry,
-// whichever is later. A negotiated price only survives renewing the same plan.
+// ActivateSubscription switches the plan, starts a fresh usage period and
+// extends by 30 days from now or the current expiry, whichever is later. A
+// negotiated price only survives renewing the same plan.
+//
+// The period starts where the payment's overage count stopped (notes
+// "periodFrom"), so every order lands in exactly one period: counted in the
+// overage just paid, or in the new period, never both and never neither. AI
+// use starts again at zero; bought top-ups carry over. The WhatsApp add-on
+// follows the payment ("whatsapp") when it says, and stays as it was when not.
+//
 // Shared by the client verify, the webhook and autopay charges, inside the
 // transaction that flips the payment to paid; it also issues CartHedge's GST
 // invoice for that payment.
 func ActivateSubscription(ctx context.Context, tx pgx.Tx, bizID, planCode, paymentID string) error {
+	var raw []byte
+	if err := tx.QueryRow(ctx, `select notes from payments where id=$1`, paymentID).Scan(&raw); err != nil {
+		return err
+	}
+	var notes struct {
+		PeriodFrom *time.Time `json:"periodFrom"`
+		WhatsApp   *bool      `json:"whatsapp"`
+	}
+	json.Unmarshal(raw, &notes)
 	ct, err := tx.Exec(ctx, `update subscriptions set
 		plan_id = (select id from plans where code = $2),
 		custom_price = case when plan_id = (select id from plans where code = $2) then custom_price end,
 		status = 'active',
-		starts_at = now(),
+		starts_at = greatest(starts_at, least(now(), coalesce($3, now()))),
 		ends_at = greatest(ends_at, now()) + interval '30 days',
+		ai_used = 0, ai_over = 0,
+		wa_addon = coalesce($4, wa_addon),
 		updated_at = now()
-		where business_id = $1`, bizID, planCode)
+		where business_id = $1`, bizID, planCode, notes.PeriodFrom, notes.WhatsApp)
+	if err != nil {
+		return err
+	}
+	if ct.RowsAffected() == 0 {
+		return errors.New("subscription not found")
+	}
+	return invoice.IssuePlatformInvoice(ctx, tx, paymentID)
+}
+
+// ApplyTopup adds what a paid top-up bought (notes "pack": ai | wa, "qty")
+// to the subscription and invoices it, inside the transaction that flips the
+// payment to paid. AI replies are kept in half-replies, like ai_used.
+func ApplyTopup(ctx context.Context, tx pgx.Tx, bizID, paymentID string) error {
+	var raw []byte
+	if err := tx.QueryRow(ctx, `select notes from payments where id=$1 and kind='topup'`, paymentID).Scan(&raw); err != nil {
+		return err
+	}
+	var notes struct {
+		Pack string `json:"pack"`
+		Qty  int    `json:"qty"`
+	}
+	json.Unmarshal(raw, &notes)
+	if notes.Qty <= 0 {
+		return errors.New("top-up has nothing to add")
+	}
+	var q string
+	switch notes.Pack {
+	case "ai":
+		q = `update subscriptions set ai_extra = ai_extra + $2 * 2, updated_at = now() where business_id = $1`
+	case "wa":
+		q = `update subscriptions set wa_credits = wa_credits + $2, updated_at = now() where business_id = $1`
+	default:
+		return errors.New("unknown top-up")
+	}
+	ct, err := tx.Exec(ctx, q, bizID, notes.Qty)
 	if err != nil {
 		return err
 	}

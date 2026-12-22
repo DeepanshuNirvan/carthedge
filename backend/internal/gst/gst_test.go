@@ -60,3 +60,17 @@ func TestSplitAndFY(t *testing.T) {
 		t.Errorf("number format: %s", n)
 	}
 }
+
+func TestAddToRoundTrips(t *testing.T) {
+	for _, rate := range []int{0, 3, 5, 12, 18, 28} {
+		for base := 1; base <= 500000; base += 37 {
+			g := AddTo(base, rate)
+			if taxable, _, _, _ := Split(g, rate, false); taxable != base {
+				t.Fatalf("rate %d base %d: gross %d splits to %d", rate, base, g, taxable)
+			}
+		}
+	}
+	if AddTo(79900, 18) != 94282 || AddTo(200, 18) != 236 || AddTo(0, 18) != 0 {
+		t.Fatal("AddTo arithmetic")
+	}
+}

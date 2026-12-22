@@ -170,15 +170,36 @@ func paramText(s string) string {
 // back-in-stock note) from the seller's own WhatsApp number.
 type OfferFunc func(ctx context.Context, bizID, phone, text string) error
 
-// SetOffers wires marketing to sellers' own WhatsApp numbers. Meta classes
-// offers, cart reminders and back-in-stock notes as marketing, and CartHedge's
-// number never sends marketing for a shop, so until sellers can connect
-// WhatsApp (docs/WHATSAPP-INSTAGRAM-GO-LIVE.md §6) nothing is wired and those
-// features wait. Call once at boot, before serving.
-func (n *Notifier) SetOffers(fn OfferFunc) { n.offers = fn }
+// Why an offer cannot leave for one seller right now.
+var (
+	ErrNoOwnWhatsApp     = errors.New("connect your own WhatsApp number in Settings to send offers")
+	ErrNoOfferCredits    = errors.New("you have no WhatsApp offer messages left: add 1,000 in Billing")
+	ErrOfferTemplateWait = errors.New("Meta is still reviewing your WhatsApp offer message, usually within a few hours. Try again a little later")
+	ErrOfferTemplateOff  = errors.New("Meta has not approved or has paused your WhatsApp offer message. Contact CartHedge support")
+)
+
+// SetOffers wires marketing to sellers' own WhatsApp numbers: send delivers
+// one message, ready says whether a seller can send at all (own number,
+// approved template, credits left). Meta classes offers, cart reminders and
+// back-in-stock notes as marketing, and CartHedge's number never sends
+// marketing for a shop. Call once at boot, before serving.
+func (n *Notifier) SetOffers(send OfferFunc, ready func(ctx context.Context, bizID string) error) {
+	n.offers, n.offersReady = send, ready
+}
 
 // OffersOn says whether marketing can reach buyers at all.
 func (n *Notifier) OffersOn() bool { return n.offers != nil }
+
+// OfferReady says why this seller cannot send offers right now; nil = they can.
+func (n *Notifier) OfferReady(ctx context.Context, bizID string) error {
+	if n.offers == nil {
+		return ErrOffersOff
+	}
+	if n.offersReady == nil {
+		return nil
+	}
+	return n.offersReady(ctx, bizID)
+}
 
 // Offer sends one marketing message from the seller's own WhatsApp.
 func (n *Notifier) Offer(ctx context.Context, bizID, phone, text string) error {

@@ -105,7 +105,7 @@ export async function request<T>(path: string, opts: RequestOptions = {}): Promi
     if (res.status === 403 && code === 'accountSuspended') useAuth.getState().clear();
     if (res.status === 403 && code === 'accountDeleted') useUi.getState().setAccountDeleted(true);
     if (res.status === 403 && code === 'readOnly') message = 'This is a read-only support view.';
-    if (res.status === 429) message = 'Too many attempts, take a breath and retry in a minute.';
+    if (res.status === 429 && code !== 'aiAllowanceUsed') message = 'Too many attempts, take a breath and retry in a minute.';
     throw new ApiError(res.status, message, code);
   }
   return res.json() as Promise<T>;

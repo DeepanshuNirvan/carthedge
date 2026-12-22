@@ -10,7 +10,9 @@ import (
 	"slices"
 	"time"
 
+	"carthedge/internal/alert"
 	"carthedge/internal/config"
+	"carthedge/internal/events"
 	"carthedge/internal/httpx"
 	"carthedge/internal/middleware"
 	"carthedge/internal/notify"
@@ -27,11 +29,32 @@ type Service struct {
 	cfg      *config.Config
 	platform *payment.Client // platform Razorpay account, bills the sellers
 	notify   *notify.Notifier
+	alerts   *alert.Service
 	log      *slog.Logger
+	// events tells the seller's open tabs their usage changed (SetEvents)
+	events *events.Bus
+	// whatsappBlocked says why a seller cannot take a CartHedge-paid WhatsApp
+	// number right now (not open on this server, partner slots full); nil = open
+	whatsappBlocked func(ctx context.Context, bizID string) error
 }
 
-func NewService(pool *pgxpool.Pool, rdb *redis.Client, cfg *config.Config, platform *payment.Client, n *notify.Notifier, log *slog.Logger) *Service {
-	return &Service{pool: pool, rdb: rdb, cfg: cfg, platform: platform, notify: n, log: log}
+func NewService(pool *pgxpool.Pool, rdb *redis.Client, cfg *config.Config, platform *payment.Client, n *notify.Notifier,
+	alerts *alert.Service, log *slog.Logger) *Service {
+	return &Service{pool: pool, rdb: rdb, cfg: cfg, platform: platform, notify: n, alerts: alerts, log: log}
+}
+
+// SetEvents lets usage changes reach the seller's open tabs live.
+func (s *Service) SetEvents(bus *events.Bus) { s.events = bus }
+
+// SetWhatsAppCheck lets checkout refuse the WhatsApp add-on when no number
+// could be connected after paying for it.
+func (s *Service) SetWhatsAppCheck(fn func(ctx context.Context, bizID string) error) {
+	s.whatsappBlocked = fn
+}
+
+func jsonOf(v any) string {
+	b, _ := json.Marshal(v)
+	return string(b)
 }
 
 type Plan struct {
@@ -44,24 +67,37 @@ type Plan struct {
 	Features     []string `json:"features"`
 	Capabilities []string `json:"capabilities"`
 	IsCustom     bool     `json:"isCustom"`
-	AIReplies    int      `json:"aiReplies"` // a month; 0 = no cap
+	AIReplies    int      `json:"aiReplies"` // a period; 0 = no cap
 }
 
 type Subscription struct {
-	PlanCode     string   `json:"planCode"`
-	PlanName     string   `json:"planName"`
-	Status       string   `json:"status"`
+	PlanCode string `json:"planCode"`
+	PlanName string `json:"planName"`
+	Status   string `json:"status"`
+	// PriceMonthly is the plan's price before GST (a negotiated one when set)
 	PriceMonthly int      `json:"priceMonthly"`
 	OrderQuota   int      `json:"orderQuota"`
 	PerOrderFee  int      `json:"perOrderFee"`
 	StartsAt     string   `json:"startsAt"`
 	EndsAt       string   `json:"endsAt"`
 	Capabilities []string `json:"capabilities"` // what the UI may show unlocked
-	OrdersUsed   int      `json:"ordersUsed"`
-	// AIReplies is the plan's monthly AI allowance (0 = no cap) and
-	// AIRepliesUsed what this IST month has used of it
+	// OrdersUsed counts orders since StartsAt, the period overage is billed on
+	OrdersUsed int `json:"ordersUsed"`
+	// AIReplies is this period's allowance (0 = no cap; trial-capped);
+	// AIRepliesUsed what the period used (half-replies rounded down);
+	// AIExtra the bought top-up replies still left
 	AIReplies     int `json:"aiReplies"`
 	AIRepliesUsed int `json:"aiRepliesUsed"`
+	AIExtra       int `json:"aiExtra"`
+	// AIStopped: no replies left, so the assistant has stopped answering;
+	// AIDraftsStopped: the draft grace is spent too
+	AIStopped       bool `json:"aiStopped"`
+	AIDraftsStopped bool `json:"aiDraftsStopped"`
+	// WhatsAppAddon is the own-number add-on billed with the plan;
+	// WhatsAppIncluded when the plan carries it anyway
+	WhatsAppAddon    bool `json:"whatsappAddon"`
+	WhatsAppIncluded bool `json:"whatsappIncluded"`
+	WACredits        int  `json:"waCredits"`
 	// Autopay is the Razorpay mandate: "" (never) | pending | active | halted | cancelled
 	Autopay     string `json:"autopay"`
 	AutopayPlan string `json:"autopayPlan,omitempty"`
@@ -96,14 +132,16 @@ func (s *Service) Current(ctx context.Context, bizID string) (*Subscription, err
 	var customPrice *int
 	var caps []byte
 	var live bool
+	var planReplies, used, over int
 	err := s.pool.QueryRow(ctx, `select p.code, p.name, s.status, p.price_monthly, s.custom_price, p.order_quota, p.per_order_fee, s.starts_at, s.ends_at,
-		p.capabilities, s.autopay, s.autopay_plan,
+		`+capsSQL+`, p.capabilities ? 'waManaged', s.wa_addon, s.wa_credits, s.autopay, s.autopay_plan,
 		(select count(*) from orders o where o.business_id = s.business_id
 			and o.created_at >= s.starts_at and o.status <> 'cancelled' and o.replacement_of is null),
-		p.ai_replies, `+aiUsedSQL+`, `+LiveSQL+`
+		p.ai_replies, s.ai_used, s.ai_extra, s.ai_over, `+LiveSQL+`
 		from subscriptions s join plans p on p.id = s.plan_id where s.business_id = $1`, bizID).Scan(
 		&sub.PlanCode, &sub.PlanName, &sub.Status, &sub.PriceMonthly, &customPrice, &sub.OrderQuota, &sub.PerOrderFee, &startsAt, &endsAt,
-		&caps, &sub.Autopay, &sub.AutopayPlan, &sub.OrdersUsed, &sub.AIReplies, &sub.AIRepliesUsed, &live)
+		&caps, &sub.WhatsAppIncluded, &sub.WhatsAppAddon, &sub.WACredits, &sub.Autopay, &sub.AutopayPlan, &sub.OrdersUsed,
+		&planReplies, &used, &sub.AIExtra, &over, &live)
 	if err != nil {
 		return nil, err
 	}
@@ -114,6 +152,12 @@ func (s *Service) Current(ctx context.Context, bizID string) (*Subscription, err
 	if customPrice != nil {
 		sub.PriceMonthly = *customPrice
 	}
+	m := aiMeter{used: used, extra: sub.AIExtra, over: over, allowance: s.aiAllowance(planReplies, sub.Status)}
+	sub.AIReplies, sub.AIRepliesUsed, sub.AIExtra = m.allowance, used/2, sub.AIExtra/2
+	if m.allowance > 0 && m.left() == 0 {
+		sub.AIStopped = true
+		sub.AIDraftsStopped = m.over >= 2*m.allowance*draftGrace/100
+	}
 	if sub.Status != "expired" && !live {
 		sub.Status = "expired"
 	}
@@ -122,64 +166,61 @@ func (s *Service) Current(ctx context.Context, bizID string) (*Subscription, err
 	return &sub, nil
 }
 
+// capsSQL is a subscription's capabilities over subscriptions s and plans p:
+// the plan's, plus the own-WhatsApp number when bought as an add-on.
+const capsSQL = `case when s.wa_addon and not p.capabilities ? 'waManaged'
+	then p.capabilities || '["waManaged"]'::jsonb else p.capabilities end`
+
 // LiveSQL is "the plan still runs" over subscriptions s. An autopay seller
 // keeps three days past ends_at: Razorpay bills on the calendar month (our
 // period is 30 days) and can charge hours late, so the store must not pause,
 // nor the seller be told the plan ended, while that charge is on its way.
 const LiveSQL = `(s.ends_at > now() or s.autopay = 'active' and s.ends_at > now() - interval '3 days')`
 
-// aiUsedSQL is the AI replies a business has used this IST month: a reply is
-// one turn of two model calls (understand, write); a draft is one call, so it
-// counts as half. Used in queries over subscriptions s.
-const aiUsedSQL = `(select coalesce(sum(u.calls), 0)::int / 2 from ai_usage u where u.business_id = s.business_id
-	and u.day >= date_trunc('month', now() at time zone 'Asia/Kolkata')::date)`
-
-// AIAllowance reports whether the business may still have the assistant
-// reply on its own this month, and whether this is the first time it found
-// the allowance used up (so the seller is told once, not on every chat).
-func (s *Service) AIAllowance(ctx context.Context, bizID string) (within, ranOut bool) {
-	var limit, used int
-	if err := s.pool.QueryRow(ctx, `select p.ai_replies, `+aiUsedSQL+`
-		from subscriptions s join plans p on p.id = s.plan_id where s.business_id = $1`, bizID).Scan(&limit, &used); err != nil {
-		return true, false // the plan gate already decided access; a lookup blip must not mute the shop
+// Checkout creates a platform Razorpay order for one month of the given plan,
+// the WhatsApp add-on when asked for, and any per-order fees the seller ran
+// up above their current quota, each with GST. While autopay is on the plan
+// renews by itself: a second, manual renewal would charge the month twice.
+func (s *Service) Checkout(ctx context.Context, bizID, planCode string, whatsapp bool) (httpx.M, error) {
+	var autopay string
+	if err := s.pool.QueryRow(ctx, `select autopay from subscriptions where business_id=$1`, bizID).Scan(&autopay); err != nil {
+		return nil, errors.New("no subscription found")
 	}
-	if limit == 0 || used < limit {
-		return true, false
+	if autopay == "active" {
+		return nil, errors.New("autopay renews your plan by itself — turn it off first to change plan or add-ons")
 	}
-	month := time.Now().In(time.FixedZone("IST", 5*3600+1800)).Format("2006-01")
-	first, _ := s.rdb.SetNX(ctx, "aiAllowance:"+bizID+":"+month, 1, 40*24*time.Hour).Result()
-	return false, first
-}
-
-// Checkout creates a platform Razorpay order for one month of the given plan
-// plus any per-order fees the seller ran up above their current quota.
-func (s *Service) Checkout(ctx context.Context, bizID, planCode string) (httpx.M, error) {
-	price, _, err := s.renewalPrice(ctx, bizID, planCode)
+	q, err := s.quote(ctx, bizID, planCode, whatsapp, true)
 	if err != nil {
 		return nil, err
 	}
-	overage, overageOrders, err := s.Overage(ctx, bizID)
-	if err != nil {
-		return nil, s.tryAgain("overage", err)
+	if q.WhatsAppBlocked != "" {
+		return nil, errors.New(q.WhatsAppBlocked)
 	}
-	total := price + overage
-
-	rzpOrderID, err := s.platform.CreateOrder(ctx, total, "sub-"+bizID[:8], map[string]string{
+	if q.Total <= 0 {
+		return nil, errors.New("this plan has nothing to charge")
+	}
+	rzpOrderID, err := s.platform.CreateOrder(ctx, q.Total, "sub-"+bizID[:8], map[string]string{
 		"businessId": bizID, "planCode": planCode, "kind": "subscription",
 	})
 	if err != nil {
 		return nil, s.tryAgain("razorpay order", err)
 	}
-	notes, _ := json.Marshal(map[string]string{"businessId": bizID, "planCode": planCode})
+	notes := jsonOf(map[string]any{"planCode": planCode, "whatsapp": q.addon, "periodFrom": q.PeriodFrom, "lines": q.Lines})
 	if _, err := s.pool.Exec(ctx, `insert into payments (business_id, kind, razorpay_order_id, amount, notes)
-		values ($1, 'subscription', $2, $3, $4::jsonb)`, bizID, rzpOrderID, total, string(notes)); err != nil {
+		values ($1, 'subscription', $2, $3, $4::jsonb)`, bizID, rzpOrderID, q.Total, notes); err != nil {
 		return nil, s.tryAgain("payment record", err)
 	}
 	// same shape the buyer checkout returns, so one Razorpay hook drives both
 	return httpx.M{"mode": "gateway", "razorpayOrderId": rzpOrderID, "razorpayKeyId": s.platform.KeyID(),
-		"amount": total, "planAmount": price, "overageAmount": overage, "overageOrders": overageOrders,
+		"amount": q.Total, "planAmount": q.Plan, "overageAmount": q.Overage, "overageOrders": q.OverageOrders,
 		"currency": "INR", "planCode": planCode, "businessName": "CartHedge", "orderCode": "Subscription",
-		"kind": "subscription"}, nil
+		"kind": "subscription", "quote": q}, nil
+}
+
+// Quote is the renewal price a seller would pay now, for Billing to show
+// before they pay.
+func (s *Service) Quote(ctx context.Context, bizID, planCode string, whatsapp bool) (*Quote, error) {
+	return s.quote(ctx, bizID, planCode, whatsapp, true)
 }
 
 // tryAgain logs an infrastructure failure and gives the seller a plain
@@ -189,23 +230,8 @@ func (s *Service) tryAgain(step string, err error) error {
 	return errors.New("could not start the payment just now — try again in a moment")
 }
 
-// Overage prices the orders taken above the plan quota in the current period.
-// Billed at renewal, so seller cost scales with seller success.
-func (s *Service) Overage(ctx context.Context, bizID string) (fee, orders int, err error) {
-	var quota, perOrderFee, used int
-	err = s.pool.QueryRow(ctx, `select p.order_quota, p.per_order_fee,
-		(select count(*) from orders o where o.business_id = s.business_id
-			and o.created_at >= s.starts_at and o.status <> 'cancelled' and o.replacement_of is null)
-		from subscriptions s join plans p on p.id = s.plan_id where s.business_id = $1`,
-		bizID).Scan(&quota, &perOrderFee, &used)
-	if err != nil {
-		return 0, 0, err
-	}
-	orders = max(used-quota, 0)
-	return orders * perOrderFee, orders, nil
-}
-
-// VerifyCheckout confirms the Razorpay payment and activates/extends the plan.
+// VerifyCheckout confirms a Razorpay payment for a plan or a top-up and
+// applies it: a plan activates or extends, a top-up adds what it bought.
 func (s *Service) VerifyCheckout(ctx context.Context, bizID, rzpOrderID, rzpPaymentID, signature string) error {
 	if !payment.VerifySignature(rzpOrderID, rzpPaymentID, signature, s.cfg.RazorpayKeySecret) {
 		return errors.New("payment signature verification failed")
@@ -217,35 +243,43 @@ func (s *Service) VerifyCheckout(ctx context.Context, bizID, rzpOrderID, rzpPaym
 	defer tx.Rollback(ctx)
 	// pending → paid exactly once: a replayed verify, or one landing after the
 	// webhook already settled this payment, must not buy another 30 days
-	var planCode, paymentID string
+	var kind, planCode, paymentID string
 	err = tx.QueryRow(ctx, `update payments set status='paid', razorpay_payment_id=$2, updated_at=now()
-		where razorpay_order_id=$1 and business_id=$3 and kind='subscription' and status<>'paid'
-		returning notes->>'planCode', id`, rzpOrderID, rzpPaymentID, bizID).Scan(&planCode, &paymentID)
+		where razorpay_order_id=$1 and business_id=$3 and kind in ('subscription','topup') and status<>'paid'
+		returning kind, coalesce(notes->>'planCode', ''), id`, rzpOrderID, rzpPaymentID, bizID).Scan(&kind, &planCode, &paymentID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		var exists bool
 		tx.QueryRow(ctx, `select exists(select 1 from payments where razorpay_order_id=$1 and business_id=$2
-			and kind='subscription')`, rzpOrderID, bizID).Scan(&exists)
+			and kind in ('subscription','topup'))`, rzpOrderID, bizID).Scan(&exists)
 		if !exists {
 			return errors.New("payment record not found")
 		}
-		return nil // already settled; the plan is active
+		return nil // already settled
 	}
 	if err != nil {
 		return err
 	}
-	if err := payment.ActivateSubscription(ctx, tx, bizID, planCode, paymentID); err != nil {
+	if kind == "topup" {
+		err = payment.ApplyTopup(ctx, tx, bizID, paymentID)
+	} else {
+		err = payment.ActivateSubscription(ctx, tx, bizID, planCode, paymentID)
+	}
+	if err != nil {
 		return err
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return err
 	}
 	s.invalidate(ctx, bizID)
-	// a mandate for another plan would switch the seller back on its next
-	// charge: stop it, they can set autopay up again on the new plan
-	var autopayPlan string
-	s.pool.QueryRow(ctx, `select autopay_plan from subscriptions where business_id=$1 and autopay in ('active','pending','halted')`,
-		bizID).Scan(&autopayPlan)
-	if autopayPlan != "" && autopayPlan != planCode {
+	if kind == "topup" {
+		return nil
+	}
+	// a mandate that was waiting for approval or had stopped charging would
+	// bill again on top of what was just paid by hand: stop it, the seller
+	// can set autopay up again on the plan they now have
+	var autopay string
+	s.pool.QueryRow(ctx, `select autopay from subscriptions where business_id=$1`, bizID).Scan(&autopay)
+	if autopay == "pending" || autopay == "halted" {
 		s.CancelAutopay(ctx, bizID)
 	}
 	return nil
@@ -310,7 +344,7 @@ func (s *Service) access(ctx context.Context, bizID string) (Access, error) {
 	var caps []byte
 	err := s.pool.QueryRow(ctx, `select
 		b.status = 'active' and s.status in ('trial','active','cancelled') and `+LiveSQL+`,
-		b.status not in ('active','deleted'), b.status = 'deleted', p.capabilities
+		b.status not in ('active','deleted'), b.status = 'deleted', `+capsSQL+`
 		from subscriptions s join businesses b on b.id = s.business_id
 		join plans p on p.id = s.plan_id where s.business_id = $1`, bizID).Scan(&a.Active, &a.Suspended, &a.Deleted, &caps)
 	if errors.Is(err, pgx.ErrNoRows) {

@@ -27,7 +27,7 @@ search box at the top of the Razorpay Dashboard with the same words.
 ## 1. Create the account and finish KYC (≈15 min + 3–4 working days review)
 
 1. Go to `https://dashboard.razorpay.com/signup` → sign up with **carthedgeofficial@gmail.com** (brand account, not personal Gmail) and your mobile.
-2. Business type: **Individual / Unregistered** (or *Proprietorship* if you have a GST/shop registration). *You cannot change the business type later.*
+2. Business type: **Individual / Unregistered** to go live fastest (PAN + Aadhaar + savings account). *Proprietorship* needs two business proofs (Udyam + Shop & Establishment, GST, IEC or a postpaid bill **in your name**). Individual → Proprietorship can be changed later by a support ticket because the PAN stays the same (Help & Support → raise a request; 2–3 working days); confirm with support before relying on it.
 3. Business category: **Software / SaaS** (IT services). Sub-category closest to "SaaS".
 4. Website: `https://carthedge.in`.
 5. Business description, in plain words: *"Subscription software (SaaS) for Instagram/WhatsApp sellers: AI order desk, storefront and invoices. We charge monthly plans of ₹499–₹2,999."*
@@ -42,7 +42,7 @@ While review runs, everything below can be prepared in **Test Mode** (top-right 
 
 ## 2. Turn on what CartHedge uses (after activation)
 
-1. **Payment capture → Automatic**: Account & Settings → Payment capture (or "Capture settings") → *Automatic*, set the auto-refund window as default.
+1. **Payment capture → Automatic**: Account & Settings → *Payments and refunds* → **Capture and refund settings** → Payment Capture must read **AUTOMATIC CAPTURE** (it is the default; checked 21 Dec 2026: already on). Leave *Default Refund Speed* on **Normal** (Instant costs a fee).
    *Why:* CartHedge treats a verified checkout as paid; manual capture would refund money after 5 days.
 2. **Subscriptions**: left menu → *Subscriptions*. If it says "request access" / "not enabled", click it, or raise a ticket: Dashboard → **Help & Support → Raise a request** → "Enable Subscriptions and UPI AutoPay / e-mandate (card recurring) for my account. Use case: monthly SaaS plans."
 3. **UPI AutoPay**: Account & Settings → **UPI/QR** shows whether recurring is on. Card recurring (e-mandate) is enabled per method by Razorpay support in the same request.

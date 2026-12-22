@@ -198,7 +198,7 @@ export default function BusinessDetailPage() {
                 </Select>
               </Field>
               <div className="grid grid-cols-2 gap-3">
-                <Field label="Custom ₹/mo" optional>
+                <Field label="Custom ₹/mo, before GST" optional>
                   <Input inputMode="decimal" value={customPrice} onChange={(e) => setCustomPrice(e.target.value)} />
                 </Field>
                 <Field label="Extend days">

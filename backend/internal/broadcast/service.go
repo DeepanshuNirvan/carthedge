@@ -73,8 +73,8 @@ func (s *Service) Create(ctx context.Context, bizID, name, message, segment, sch
 		}
 		// a scheduled drop goes out on its own, so it must be able to, and
 		// the rules are accepted now
-		if !s.notify.OffersOn() {
-			return nil, notify.ErrOffersOff
+		if err := s.notify.OfferReady(ctx, bizID); err != nil {
+			return nil, err
 		}
 		if err := s.requireTerms(ctx, bizID); err != nil {
 			return nil, err
@@ -115,8 +115,8 @@ func (s *Service) List(ctx context.Context, bizID string, limit, offset int) ([]
 
 // Send dispatches a draft/scheduled broadcast now.
 func (s *Service) Send(ctx context.Context, bizID, id string) error {
-	if !s.notify.OffersOn() {
-		return notify.ErrOffersOff
+	if err := s.notify.OfferReady(ctx, bizID); err != nil {
+		return err
 	}
 	if err := s.requireTerms(ctx, bizID); err != nil {
 		return err
@@ -153,6 +153,11 @@ type Audience struct {
 	TermsVersion    string         `json:"termsVersion"`
 	TermsAcceptedAt string         `json:"termsAcceptedAt,omitempty"`
 	CanSend         bool           `json:"canSend"`
+	// Blocker says why this seller cannot send yet (no own WhatsApp number,
+	// offer template in review, no messages left); empty when they can
+	Blocker string `json:"blocker,omitempty"`
+	// Credits is the WhatsApp offer messages the seller has left
+	Credits int `json:"credits"`
 }
 
 func (s *Service) Audience(ctx context.Context, bizID string) (*Audience, error) {
@@ -166,8 +171,14 @@ func (s *Service) Audience(ctx context.Context, bizID string) (*Audience, error)
 	if err != nil {
 		return nil, err
 	}
-	a := &Audience{Customers: all, TermsVersion: TermsVersion, CanSend: s.notify.OffersOn(),
+	a := &Audience{Customers: all, TermsVersion: TermsVersion,
 		OptedIn: map[string]int{"all": yes, "retail": retail, "reseller": reseller, "repeat": repeat}}
+	s.pool.QueryRow(ctx, `select wa_credits from subscriptions where business_id=$1`, bizID).Scan(&a.Credits)
+	if err := s.notify.OfferReady(ctx, bizID); err != nil {
+		a.Blocker = err.Error()
+	} else {
+		a.CanSend = true
+	}
 	a.TermsAcceptedAt, err = s.termsAcceptedAt(ctx, bizID)
 	return a, err
 }
@@ -288,8 +299,16 @@ func (s *Service) dispatch(id, bizID string) {
 	storeURL := s.baseURL + "/s/" + code
 	for _, r := range recipients {
 		stopURL := s.baseURL + "/unsubscribe/" + s.customers.UnsubscribeToken(r.id)
-		if err := s.notify.Offer(ctx, bizID, r.phone, compose(message, store, storeURL, stopURL)); err == nil {
+		err := s.notify.Offer(ctx, bizID, r.phone, compose(message, store, storeURL, stopURL))
+		if err == nil {
 			sent++
+			continue
+		}
+		// nothing after this can go either: stop rather than fail each buyer
+		if errors.Is(err, notify.ErrNoOfferCredits) || errors.Is(err, notify.ErrNoOwnWhatsApp) ||
+			errors.Is(err, notify.ErrOfferTemplateWait) || errors.Is(err, notify.ErrOfferTemplateOff) {
+			s.log.Warn("broadcast stopped", "id", id, "sent", sent, "err", err)
+			break
 		}
 	}
 	s.pool.Exec(ctx, `update broadcasts set status='sent', sent_count=$2, updated_at=now() where id=$1`, id, sent)

@@ -2,6 +2,8 @@
 
 _Last updated: 2026-08-01. Covers what the product does, how each type of user drives it, every third-party service you must buy (with free and open-source alternatives), how to pitch it, and where to take it next._
 
+> **CartHedge's own plan prices, quotas and per-order fee here are from August 2026 and are superseded.** The current plans (v3, 22 Dec 2026: before GST, AI reply allowances, top-ups, WhatsApp add-on) are in `docs/market-research/PRICING-PLAN.md`.
+
 > **Prices in this document are indicative** and were accurate to the best of our knowledge when written. Every vendor changes pricing, free tiers and India-specific rates. Confirm on the vendor's own pricing page before you commit.
 
 ---

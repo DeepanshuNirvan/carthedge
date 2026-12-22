@@ -10,14 +10,14 @@ import { takesEnquiries } from '@/lib/catalog';
 import { useSubscriptionInfo } from '@/api/plans';
 import { useAuth } from '@/store/auth';
 import { formatPaise, formatRupees } from '@/lib/money';
-import { timeAgo } from '@/lib/date';
+import { daysLeft, timeAgo } from '@/lib/date';
 import { cn } from '@/lib/cn';
 import { PageHeader } from '../shell/PageHeader';
 import { SalesAreaChart, TopProductsChart } from '../analytics/charts';
 import { Card, CardHeader } from '@/ui/Card';
 import { MoneyText } from '@/ui/MoneyText';
 import { StatusChip } from '@/ui/Badge';
-import { Progress } from '@/ui/Progress';
+import { UsageMeters } from '../billing/UsageMeters';
 import { Skeleton, SkeletonRows } from '@/ui/Skeleton';
 import { EmptyState } from '@/ui/EmptyState';
 import { buttonLink } from '@/ui/buttonLink';
@@ -246,26 +246,17 @@ export default function DashboardPage() {
 
       {sub && (
         <Card className="mt-4 p-5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <Link to="/app/billing" className="-my-3 py-3 text-sm font-medium text-hi hover:text-jade-ink">
+          {/* live: refetched every minute and on every order or AI reply event */}
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+            <Link to="/app/billing" className="-my-3 flex items-center gap-2 py-3 text-sm font-medium text-hi hover:text-jade-ink">
+              <span className="bulb size-1.5" data-lit="true" aria-hidden />
               {sub.planName} plan usage
             </Link>
-            <p className="text-xs text-mid tnum">
-              {sub.ordersUsed} of {sub.orderQuota} orders this billing period
-              {!!subInfo?.overageOrders && (
-                <span className="text-gold-ink">
-                  {' '}
-                  ({subInfo.overageOrders} over, <MoneyText paise={subInfo.overageFee} /> at renewal)
-                </span>
-              )}
-            </p>
+            <span className="text-note text-low tnum">
+              {daysLeft(sub.endsAt)} {daysLeft(sub.endsAt) === 1 ? 'day' : 'days'} left in this period
+            </span>
           </div>
-          <Progress
-            className="mt-3"
-            value={sub.ordersUsed}
-            max={sub.orderQuota}
-            tone={sub.ordersUsed > sub.orderQuota ? 'gold' : 'jade'}
-          />
+          <UsageMeters sub={sub} info={subInfo} compact className="grid gap-5 md:grid-cols-2" />
         </Card>
       )}
 

@@ -1,6 +1,15 @@
 import { cn } from '@/lib/cn';
 
-type ProgressProps = { value: number; max: number; tone?: 'jade' | 'gold' | 'danger'; className?: string };
+type ProgressProps = {
+  value: number;
+  max: number;
+  tone?: 'jade' | 'gold' | 'danger';
+  className?: string;
+  /** what is measured, for screen readers */
+  label?: string;
+  /** the value in words, e.g. "620 of 600 orders, 20 over" */
+  valueText?: string;
+};
 
 const fills: Record<NonNullable<ProgressProps['tone']>, string> = {
   jade: 'bg-jade-500',
@@ -8,13 +17,16 @@ const fills: Record<NonNullable<ProgressProps['tone']>, string> = {
   danger: 'bg-danger',
 };
 
-export function Progress({ value, max, tone = 'jade', className }: ProgressProps) {
+export function Progress({ value, max, tone = 'jade', className, label, valueText }: ProgressProps) {
   const pct = max > 0 ? Math.min(100, (value / max) * 100) : 0;
   return (
     <div
       role="progressbar"
-      aria-valuenow={value}
+      aria-label={label}
+      aria-valuenow={Math.min(value, max)}
+      aria-valuemin={0}
       aria-valuemax={max}
+      aria-valuetext={valueText}
       className={cn('h-1.5 w-full overflow-hidden rounded-full neu-inset', className)}
     >
       <div

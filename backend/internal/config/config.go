@@ -24,7 +24,10 @@ type Config struct {
 
 	TrialDays     int
 	TrialPlanCode string
-	CORSOrigins   []string
+	// TrialAIReplies caps the assistant during the free trial, whatever the
+	// trial plan allows: a trial costs real model calls and earns nothing
+	TrialAIReplies int
+	CORSOrigins    []string
 
 	StorageDriver string
 	UploadDir     string
@@ -44,8 +47,12 @@ type Config struct {
 	OpenAIKey   string
 	OpenAIModel string
 	OpenAIBase  string
-	GeminiKey   string
-	GeminiModel string
+	// OpenAIReasoning is sent as reasoning_effort when set: gpt-5.x models
+	// think by default, which multiplies the bill and the wait; "none" (5.1)
+	// or "minimal" (5) keeps a sales chat fast. Blank = not sent.
+	OpenAIReasoning string
+	GeminiKey       string
+	GeminiModel     string
 	// GeminiFallbackModel is tried when GeminiModel is overloaded or rate
 	// limited, before failing over to OpenAI. Blank = none.
 	GeminiFallbackModel string
@@ -114,9 +121,10 @@ func Load() (*Config, error) {
 		RefreshTTL:    envDur("JWT_REFRESH_TTL", 30*24*time.Hour),
 		EncryptionKey: os.Getenv("ENCRYPTION_KEY"),
 
-		TrialDays:     envInt("TRIAL_DAYS", 30),
-		TrialPlanCode: env("TRIAL_PLAN_CODE", "pro"),
-		CORSOrigins:   strings.Split(env("CORS_ORIGINS", "*"), ","),
+		TrialDays:      envInt("TRIAL_DAYS", 30),
+		TrialPlanCode:  env("TRIAL_PLAN_CODE", "pro"),
+		TrialAIReplies: envInt("TRIAL_AI_REPLIES", 200),
+		CORSOrigins:    strings.Split(env("CORS_ORIGINS", "*"), ","),
 
 		StorageDriver: env("STORAGE_DRIVER", "local"),
 		UploadDir:     env("UPLOAD_DIR", "uploads"),
@@ -132,6 +140,7 @@ func Load() (*Config, error) {
 		OpenAIKey:           os.Getenv("OPENAI_API_KEY"),
 		OpenAIModel:         env("OPENAI_MODEL", "gpt-4o-mini"),
 		OpenAIBase:          strings.TrimSuffix(env("OPENAI_BASE_URL", "https://api.openai.com/v1"), "/"),
+		OpenAIReasoning:     os.Getenv("OPENAI_REASONING_EFFORT"),
 		GeminiKey:           os.Getenv("GEMINI_API_KEY"),
 		GeminiModel:         env("GEMINI_MODEL", "gemini-3.6-flash"),
 		GeminiFallbackModel: os.Getenv("GEMINI_FALLBACK_MODEL"),

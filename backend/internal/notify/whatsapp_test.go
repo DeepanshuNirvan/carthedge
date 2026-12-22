@@ -106,7 +106,7 @@ func TestOffersWaitForSellerChannel(t *testing.T) {
 		t.Fatal("nothing is wired: offers are off")
 	}
 	var sent string
-	n.SetOffers(func(_ context.Context, bizID, phone, text string) error { sent = bizID + phone + text; return nil })
+	n.SetOffers(func(_ context.Context, bizID, phone, text string) error { sent = bizID + phone + text; return nil }, nil)
 	if !n.OffersOn() || n.Offer(context.Background(), "b", "9", "hi") != nil || sent != "b9hi" {
 		t.Fatal("a wired sender carries the offer")
 	}

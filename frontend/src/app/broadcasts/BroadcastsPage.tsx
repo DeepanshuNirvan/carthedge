@@ -49,6 +49,8 @@ export default function BroadcastsPage() {
   // only drafts are possible (the API refuses the rest)
   const paused = audience?.canSend === false;
   const reach = audience?.optedIn[segment] ?? 0;
+  // one message per buyer: a drop to more buyers than messages left stops part way
+  const short = !paused && !!audience && reach > audience.credits;
   const storeUrl = business ? `${window.location.origin}/s/${business.code}` : '';
 
   /** The broadcast rules are accepted once, the first time a drop goes out. */
@@ -108,8 +110,13 @@ export default function BroadcastsPage() {
               <p className="flex items-start gap-2.5 rounded-lg p-3.5 text-sm leading-snug text-mid neu">
                 <Clock className="mt-0.5 size-4 shrink-0 text-jade-ink" aria-hidden />
                 <span>
-                  Offers go out from your own WhatsApp number, which you can connect soon. Until then, write and save drafts. Buyers&apos;
-                  yes or no to offers keeps being recorded, so your audience is ready on day one.
+                  {audience?.blocker ?? 'Offers go out from your own WhatsApp number.'} Until then, write and save drafts. Buyers&apos;
+                  yes or no to offers keeps being recorded, so your audience is ready.{' '}
+                  {audience && /messages left|Billing/.test(audience.blocker ?? '') && (
+                    <Link to="/app/billing" className="font-medium text-jade-ink hover:underline">
+                      Add messages
+                    </Link>
+                  )}
                 </span>
               </p>
             )}
@@ -203,6 +210,14 @@ export default function BroadcastsPage() {
               )}
               {audience && reach === 0 && !paused && (
                 <span className="text-xs text-low">No one in this audience has said yes to offers yet.</span>
+              )}
+              {short && (
+                <span className="text-xs text-gold-ink">
+                  {reach.toLocaleString('en-IN')} buyers, {audience!.credits.toLocaleString('en-IN')} messages left: it stops when they run out.{' '}
+                  <Link to="/app/billing" className="font-medium underline">
+                    Add messages
+                  </Link>
+                </span>
               )}
             </div>
             {accepted && audience?.termsAcceptedAt && (

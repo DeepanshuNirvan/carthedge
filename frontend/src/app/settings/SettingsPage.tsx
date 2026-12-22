@@ -152,7 +152,7 @@ function ChannelRow({ channel }: { channel: 'whatsapp' | 'instagram' }) {
           <Badge tone="neutral">Auto-replies soon</Badge>
         ) : signup && needsPlan ? (
           <Link to="/app/billing" className="text-xs font-medium text-jade-ink hover:underline">
-            Upgrade to connect
+            Add it in Billing
           </Link>
         ) : full ? (
           <Badge tone="neutral">Opening soon</Badge>
@@ -193,7 +193,9 @@ function ChannelRow({ channel }: { channel: 'whatsapp' | 'instagram' }) {
           <p>
             You keep your number and the WhatsApp Business app on your phone.{' '}
             {signup.solutionId
-              ? 'No card and no Meta bill: WhatsApp is part of your plan.'
+              ? needsPlan
+                ? 'No card and no Meta bill: add your own number in Billing (included in Pro), and CartHedge pays Meta.'
+                : 'No card and no Meta bill: CartHedge pays Meta for your replies and updates.'
               : 'Meta bills your WhatsApp account directly: the first 1,000 replies a month are free, then about ₹0.12 each.'}
           </p>
           {!needsPlan && (

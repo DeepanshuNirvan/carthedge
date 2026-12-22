@@ -53,58 +53,73 @@ func (s *Service) Impersonate(ctx context.Context, bizID string) (httpx.M, error
 		"expiresAt": exp.UTC().Format(time.RFC3339)}, nil
 }
 
-// modelPrices are list prices in USD per million tokens (input, output),
-// matched by model-name prefix; the admin can override them and the exchange
-// rate in site_settings "aiPricing". ponytail: list prices, not invoices.
+// modelPrices are list prices in USD per million tokens (input, cached
+// input, output), matched by model-name prefix, most specific first; the
+// admin can override them and the exchange rate in site_settings
+// "aiPricing". ponytail: list prices, not invoices.
 var modelPrices = []struct {
-	prefix  string
-	in, out float64
+	prefix          string
+	in, cached, out float64
 }{
-	{"gpt-4o-mini", 0.15, 0.60},
-	{"gpt-4o", 2.50, 10.00},
-	{"gpt-4.1-nano", 0.10, 0.40},
-	{"gpt-4.1-mini", 0.40, 1.60},
-	{"gpt-4.1", 2.00, 8.00},
-	{"gpt-5-nano", 0.05, 0.40},
-	{"gpt-5-mini", 0.25, 2.00},
-	{"gpt-5", 1.25, 10.00},
-	{"gemini", 0.30, 2.50}, // flash-class default; pro models below override
+	{"gpt-4o-mini", 0.15, 0.075, 0.60},
+	{"gpt-4o", 2.50, 1.25, 10.00},
+	{"gpt-4.1-nano", 0.10, 0.025, 0.40},
+	{"gpt-4.1-mini", 0.40, 0.10, 1.60},
+	{"gpt-4.1", 2.00, 0.50, 8.00},
+	{"gpt-5-nano", 0.05, 0.005, 0.40},
+	{"gpt-5-mini", 0.25, 0.025, 2.00},
+	{"gpt-5", 1.25, 0.125, 10.00}, // gpt-5, gpt-5.1
+	{"gemini-2.5-flash-lite", 0.10, 0.01, 0.40},
+	{"gemini-2", 0.30, 0.03, 2.50},
+	{"gemini", 1.50, 0.15, 7.50}, // 3.x flash from Jan 2027; pro models below override
 }
 
 type aiPricing struct {
-	UsdInr float64               `json:"usdInr"`
-	Models map[string][2]float64 `json:"models"`
+	// UsdInr is what a dollar of model spend costs in rupees on the card,
+	// bank forex markup included
+	UsdInr float64 `json:"usdInr"`
+	// Models overrides by exact model name: [input, output] or
+	// [input, output, cached input] per million tokens
+	Models map[string][]float64 `json:"models"`
 }
 
+// defaultUsdInr is the rupee rate (≈96) plus about 3.5% card forex markup.
+const defaultUsdInr = 99.5
+
 func (s *Service) pricing(ctx context.Context) aiPricing {
-	p := aiPricing{UsdInr: 85}
+	p := aiPricing{UsdInr: defaultUsdInr}
 	var raw []byte
 	if s.pool.QueryRow(ctx, `select value from site_settings where key='aiPricing'`).Scan(&raw) == nil {
 		json.Unmarshal(raw, &p)
 	}
 	if p.UsdInr <= 0 {
-		p.UsdInr = 85
+		p.UsdInr = defaultUsdInr
 	}
 	return p
 }
 
-// costPaise prices a model's tokens in paise.
-func (p aiPricing) costPaise(model string, in, out int64) int64 {
-	inPrice, outPrice := 0.50, 1.50 // unknown model: a cautious middle
-	if v, ok := p.Models[model]; ok {
-		inPrice, outPrice = v[0], v[1]
+// costPaise prices a model's tokens in paise; cached is the part of in the
+// provider served from its prompt cache.
+func (p aiPricing) costPaise(model string, in, cached, out int64) int64 {
+	inPrice, cachedPrice, outPrice := 0.50, 0.50, 1.50 // unknown model: a cautious middle
+	if v, ok := p.Models[model]; ok && len(v) >= 2 {
+		inPrice, cachedPrice, outPrice = v[0], v[0], v[1]
+		if len(v) >= 3 {
+			cachedPrice = v[2]
+		}
 	} else {
 		for _, m := range modelPrices {
 			if strings.HasPrefix(model, m.prefix) {
-				inPrice, outPrice = m.in, m.out
+				inPrice, cachedPrice, outPrice = m.in, m.cached, m.out
 				break
 			}
 		}
 		if strings.HasPrefix(model, "gemini") && strings.Contains(model, "pro") {
-			inPrice, outPrice = 1.25, 10.00
+			inPrice, cachedPrice, outPrice = 2.50, 0.25, 15.00
 		}
 	}
-	usd := float64(in)/1e6*inPrice + float64(out)/1e6*outPrice
+	cached = min(max(cached, 0), in)
+	usd := float64(in-cached)/1e6*inPrice + float64(cached)/1e6*cachedPrice + float64(out)/1e6*outPrice
 	return int64(usd*p.UsdInr*100 + 0.5)
 }
 
@@ -133,7 +148,7 @@ func (s *Service) AIUsage(ctx context.Context, days int, bizID string) (httpx.M,
 		args = append(args, bizID)
 	}
 	rows, err := s.pool.Query(ctx, `select u.business_id, b.name, b.code, to_char(u.day, 'YYYY-MM-DD'), u.model,
-		u.calls, u.input_tokens, u.output_tokens
+		u.calls, u.input_tokens, u.output_tokens, u.cached_tokens
 		from ai_usage u join businesses b on b.id = u.business_id where `+where, args...)
 	if err != nil {
 		return nil, err
@@ -150,11 +165,11 @@ func (s *Service) AIUsage(ctx context.Context, days int, bizID string) (httpx.M,
 	daily := map[string]*usageTotals{}
 	for rows.Next() {
 		var id, name, code, day, model string
-		var calls, in, out int64
-		if err := rows.Scan(&id, &name, &code, &day, &model, &calls, &in, &out); err != nil {
+		var calls, in, out, cached int64
+		if err := rows.Scan(&id, &name, &code, &day, &model, &calls, &in, &out, &cached); err != nil {
 			return nil, err
 		}
-		cost := p.costPaise(model, in, out)
+		cost := p.costPaise(model, in, cached, out)
 		total.add(calls, in, out, cost)
 		if sellers[id] == nil {
 			sellers[id] = &seller{ID: id, Name: name, Code: code}

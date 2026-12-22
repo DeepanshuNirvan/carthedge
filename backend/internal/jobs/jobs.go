@@ -42,6 +42,8 @@ type Extra struct {
 	// ExpireUnpaid then cancels online orders nobody paid for
 	SettlePayments func(ctx context.Context) (int, error)
 	ExpireUnpaid   func(ctx context.Context) (int, error)
+	// UsageAlerts warns sellers at 80% and 100% of their order quota
+	UsageAlerts func(ctx context.Context) (int, error)
 }
 
 func New(pool *pgxpool.Pool, rdb *redis.Client, orders *order.Service, n *notify.Notifier, log *slog.Logger, baseURL string, extra Extra) *Runner {
@@ -88,6 +90,7 @@ func (r *Runner) runOnce(ctx context.Context) {
 		{"expireUnpaid", r.extra.ExpireUnpaid},
 		{"remindAbandoned", func(ctx context.Context) (int, error) { return r.orders.RemindAbandoned(ctx, r.extra.HasFeature) }},
 		{"billOverage", r.extra.BillOverage},
+		{"usageAlerts", r.extra.UsageAlerts},
 		{"purgeDeleted", r.extra.PurgeDeleted},
 	}
 	for _, st := range steps {

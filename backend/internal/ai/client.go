@@ -18,10 +18,11 @@ import (
 // provider is one configured LLM endpoint. Both OpenAI and Gemini can be set at
 // once: the first is used, the second is the failover.
 type provider struct {
-	name    string // openai | gemini
-	key     string
-	model   string
-	baseURL string
+	name      string // openai | gemini
+	key       string
+	model     string
+	baseURL   string
+	reasoning string // openai reasoning_effort; "" = not sent
 }
 
 // Client talks to the configured LLM providers. AI_PROVIDER picks which one
@@ -34,7 +35,7 @@ type Client struct {
 	log       *slog.Logger
 	// usage records the tokens of every successful call against the seller
 	// on the context (see forBusiness); set by the service at boot
-	usage func(ctx context.Context, model string, in, out int)
+	usage func(ctx context.Context, model string, used tokens)
 }
 
 type bizKey struct{}
@@ -50,12 +51,13 @@ func businessOf(ctx context.Context) string {
 	return v
 }
 
-// tokens is what a provider reports a call used.
-type tokens struct{ in, out int }
+// tokens is what a provider reports a call used; cached is the part of in
+// the provider served from its prompt cache (billed at a fraction).
+type tokens struct{ in, out, cached int }
 
 func NewClient(cfg *config.Config, log *slog.Logger) *Client {
 	// any OpenAI-compatible endpoint works here (Azure, OpenRouter, a local model)
-	openai := provider{name: "openai", key: cfg.OpenAIKey, model: cfg.OpenAIModel, baseURL: cfg.OpenAIBase}
+	openai := provider{name: "openai", key: cfg.OpenAIKey, model: cfg.OpenAIModel, baseURL: cfg.OpenAIBase, reasoning: cfg.OpenAIReasoning}
 	gemini := []provider{{name: "gemini", key: cfg.GeminiKey, model: cfg.GeminiModel}}
 	if cfg.GeminiFallbackModel != "" && cfg.GeminiFallbackModel != cfg.GeminiModel {
 		// a second model has its own capacity and quota: "high demand" on one
@@ -112,7 +114,7 @@ func (c *Client) Complete(ctx context.Context, system, user string, jsonMode boo
 				out, used, lastErr = c.openai(ctx, p, system, user, jsonMode)
 			}
 			if lastErr == nil && c.usage != nil {
-				c.usage(ctx, p.model, used.in, used.out)
+				c.usage(ctx, p.model, used)
 			}
 			var busy *busyError
 			if lastErr == nil || !errors.As(lastErr, &busy) {
@@ -143,6 +145,9 @@ func (c *Client) openai(ctx context.Context, p provider, system, user string, js
 	if jsonMode {
 		payload["response_format"] = map[string]string{"type": "json_object"}
 	}
+	if p.reasoning != "" {
+		payload["reasoning_effort"] = p.reasoning
+	}
 	body, _ := json.Marshal(payload)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, p.baseURL+"/chat/completions", bytes.NewReader(body))
 	if err != nil {
@@ -162,13 +167,16 @@ func (c *Client) openai(ctx context.Context, p provider, system, user string, js
 		} `json:"choices"`
 		Usage struct {
 			Prompt     int `json:"prompt_tokens"`
-			Completion int `json:"completion_tokens"`
+			Completion int `json:"completion_tokens"` // reasoning tokens included
+			Details    struct {
+				Cached int `json:"cached_tokens"`
+			} `json:"prompt_tokens_details"`
 		} `json:"usage"`
 	}
 	if err := json.Unmarshal(raw, &out); err != nil || len(out.Choices) == 0 {
 		return "", tokens{}, errors.New("openai returned unexpected response")
 	}
-	return out.Choices[0].Message.Content, tokens{out.Usage.Prompt, out.Usage.Completion}, nil
+	return out.Choices[0].Message.Content, tokens{out.Usage.Prompt, out.Usage.Completion, out.Usage.Details.Cached}, nil
 }
 
 func (c *Client) gemini(ctx context.Context, p provider, system, user string, jsonMode bool) (string, tokens, error) {
@@ -204,12 +212,13 @@ func (c *Client) gemini(ctx context.Context, p provider, system, user string, js
 			Prompt   int `json:"promptTokenCount"`
 			Output   int `json:"candidatesTokenCount"`
 			Thoughts int `json:"thoughtsTokenCount"` // billed as output
+			Cached   int `json:"cachedContentTokenCount"`
 		} `json:"usageMetadata"`
 	}
 	if err := json.Unmarshal(raw, &out); err != nil || len(out.Candidates) == 0 || len(out.Candidates[0].Content.Parts) == 0 {
 		return "", tokens{}, errors.New("gemini returned unexpected response")
 	}
-	return out.Candidates[0].Content.Parts[0].Text, tokens{out.Usage.Prompt, out.Usage.Output + out.Usage.Thoughts}, nil
+	return out.Candidates[0].Content.Parts[0].Text, tokens{out.Usage.Prompt, out.Usage.Output + out.Usage.Thoughts, out.Usage.Cached}, nil
 }
 
 func (c *Client) do(req *http.Request, providerName string) ([]byte, error) {

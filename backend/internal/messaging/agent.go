@@ -41,6 +41,18 @@ var (
 	errOutsideWindow = errors.New("the buyer's 24-hour messaging window has closed")
 )
 
+// errAddonOff: the seller's own WhatsApp number left their plan.
+var errAddonOff = errors.New("your plan no longer includes your own WhatsApp number: add it back in Billing to reply here")
+
+// addonOff says the seller's WhatsApp is on CartHedge's billing but their
+// plan no longer carries it.
+func (s *Service) addonOff(ctx context.Context, bizID string) bool {
+	var billing string
+	s.pool.QueryRow(ctx, `select billing from channel_connections where business_id=$1 and channel='whatsapp' and status='connected'`,
+		bizID).Scan(&billing)
+	return billing == "partner" && !s.can(ctx, bizID, "waManaged")
+}
+
 // handle runs one quiet conversation: the assistant answers when the seller
 // allows it and the plan includes it; otherwise it becomes a draft as before.
 func (s *Service) handle(ctx context.Context, c dueConv) {
@@ -61,9 +73,15 @@ func (s *Service) handle(ctx context.Context, c dueConv) {
 	var profile shop.AIProfile
 	json.Unmarshal(profileRaw, &profile)
 	open := profile.Hours.OpenAt(time.Now())
+	if c.channel == "whatsapp" && s.addonOff(ctx, c.biz) {
+		// replies could not go out on the seller's number: read it into a
+		// draft for the seller instead of spending a turn on an answer
+		s.draftOnly(ctx, c, sells)
+		return
+	}
 	// "only while I am closed": the seller answers during business hours
 	sellerHours := profile.ReplyWhen == "closed" && open
-	if !autoReply || paused || sellerHours || !s.can(ctx, c.biz, "aiReply") || !s.aiLeft(ctx, c.biz) {
+	if !autoReply || paused || sellerHours || !s.can(ctx, c.biz, "aiReply") || !s.aiReply(ctx, c.biz) {
 		if !open && !paused && profile.Away != "" {
 			s.sendAway(ctx, c, profile.Away)
 		}
@@ -89,6 +107,7 @@ func (s *Service) listen(ctx context.Context, c dueConv) {
 		s.log.Warn("dm listen failed", "conversationId", c.id, "err", err)
 		return
 	}
+	s.charge(ctx, c.biz, 1)
 	if res.Action == ai.ActLead && !s.capture(ctx, c, res.Lead) {
 		return // not saved: the cart keeps its old pin, so the next message tries again
 	}
@@ -163,6 +182,16 @@ func (s *Service) converse(ctx context.Context, c dueConv, autoOrder, nudge bool
 		}
 		return
 	}
+	// the chat was read (half a reply); an answer that reaches the buyer
+	// makes it a whole one. A failed model call costs the seller nothing.
+	sent := false
+	defer func() {
+		halves := 1
+		if sent {
+			halves = 2
+		}
+		s.charge(ctx, c.biz, halves)
+	}()
 	// the buyer kept typing while this turn was being written: drop it — the
 	// next turn reads everything, and nothing is placed off a stale "yes"
 	var newer bool
@@ -235,27 +264,30 @@ func (s *Service) converse(ctx context.Context, c dueConv, autoOrder, nudge bool
 		// message per turn, the parts kept as paragraphs
 		msgs = []string{strings.Join(msgs, "\n\n")}
 	}
-	s.deliver(ctx, c.id, msgs)
+	sent = s.deliver(ctx, c.id, msgs)
 }
 
 // deliver sends a reply as the separate short messages a person types, with
 // a "typing…" pause between them that scales with the length of the next one.
-func (s *Service) deliver(ctx context.Context, convID string, msgs []string) {
+// It reports whether any of it reached the buyer.
+func (s *Service) deliver(ctx context.Context, convID string, msgs []string) (sent bool) {
 	for i, m := range msgs {
 		if i > 0 {
 			s.senderAction(ctx, convID, "typing_on")
 			pause := 700*time.Millisecond + time.Duration(len([]rune(m)))*25*time.Millisecond
 			select {
 			case <-ctx.Done():
-				return
+				return sent
 			case <-time.After(min(pause, 3*time.Second)):
 			}
 		}
 		if err := s.send(ctx, convID, "ai", m); err != nil {
 			s.log.Warn("dm reply not sent", "conversationId", convID, "err", err)
-			return
+			return sent
 		}
+		sent = true
 	}
+	return sent
 }
 
 // senderAction shows the buyer "seen" / "typing…" while a reply is written.
@@ -386,6 +418,10 @@ func (s *Service) send(ctx context.Context, convID, author, text string) error {
 		return err
 	}
 	bizID, channel := ch.bizID, ch.channel
+	// CartHedge pays Meta for these: only while the plan carries the number
+	if ch.billing == "partner" && !s.can(ctx, bizID, "waManaged") {
+		return errAddonOff
+	}
 	var msgID string
 	if err := s.pool.QueryRow(ctx, `insert into conversation_messages (conversation_id, direction, body, author)
 		values ($1,'out',$2,$3) returning id`, convID, text, author).Scan(&msgID); err != nil {
@@ -507,7 +543,7 @@ func (s *Service) nudgeQuiet(ctx context.Context) {
 	}
 	rows.Close()
 	for _, d := range list {
-		if !s.can(ctx, d.c.biz, "aiReply") || s.sellerAnswering(ctx, d.c.biz) || !s.aiLeft(ctx, d.c.biz) {
+		if !s.can(ctx, d.c.biz, "aiReply") || s.sellerAnswering(ctx, d.c.biz) || !s.aiReply(ctx, d.c.biz) {
 			continue
 		}
 		s.converse(ctx, d.c, d.autoOrder, true)
@@ -524,23 +560,6 @@ func (s *Service) sellerAnswering(ctx context.Context, bizID string) bool {
 	var p shop.AIProfile
 	json.Unmarshal(raw, &p)
 	return p.ReplyWhen == "closed" && p.Hours.OpenAt(time.Now())
-}
-
-// aiLeft reports whether the plan's AI replies for the month are left. When
-// they run out the assistant stops answering on its own (chats still become
-// order drafts) and the seller is told once.
-func (s *Service) aiLeft(ctx context.Context, bizID string) bool {
-	if s.allowance == nil {
-		return true
-	}
-	within, ranOut := s.allowance(ctx, bizID)
-	if ranOut {
-		s.alerts.Seller(bizID, alert.Alert{Kind: "aiAllowance",
-			Title: "Your AI replies for this month are used up",
-			Body:  "The assistant has stopped replying on its own until next month; buyer chats still turn into order drafts on the AI desk. Upgrade your plan to keep it answering.",
-			Path:  "/app/billing"})
-	}
-	return within
 }
 
 // askOwner tells the seller the assistant promised a buyer the shop would

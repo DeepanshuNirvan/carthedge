@@ -116,7 +116,8 @@ func TestAssistantSwitches(t *testing.T) {
 	svc := NewService(pool, client, aiSvc, bus, cipher, alerts, enquiry.NewService(pool), can, log)
 	orders.SetDirectMessenger(svc.SendToConversation)
 	allowanceLeft := true
-	svc.SetAllowance(func(context.Context, string) (bool, bool) { return allowanceLeft, !allowanceLeft })
+	meter := &fakeMeter{left: func() bool { return allowanceLeft }}
+	svc.SetMeter(meter)
 
 	run := strings.ToLower(secure.Token(6))
 	var biz string
@@ -390,4 +391,19 @@ func TestAssistantSwitches(t *testing.T) {
 		}
 		t.Logf("voice note reply: %q", got)
 	})
+}
+
+// fakeMeter stands in for the plan's AI allowance and counts what was charged.
+type fakeMeter struct {
+	left    func() bool
+	mu      sync.Mutex
+	charged int
+}
+
+func (m *fakeMeter) AIReply(context.Context, string) bool { return m.left() }
+func (m *fakeMeter) AIDraft(context.Context, string) bool { return true }
+func (m *fakeMeter) ChargeAI(_ context.Context, _ string, halves int) {
+	m.mu.Lock()
+	m.charged += halves
+	m.mu.Unlock()
 }

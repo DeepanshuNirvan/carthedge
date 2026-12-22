@@ -14,7 +14,7 @@ export type LegalDoc = {
 };
 
 const CONTACT = 'privacy@carthedge.in';
-const UPDATED = '21 December 2026';
+const UPDATED = '22 December 2026';
 
 export const legalDocs = {
   privacy: {
@@ -174,7 +174,8 @@ export const legalDocs = {
       {
         heading: 'Subscription and billing',
         body: [
-          'Plans are billed monthly and include a monthly order quota. Orders beyond the quota are charged a per-order fee at the rate shown on the pricing page.',
+          'Plans are billed every 30 days and include an order quota and an AI reply allowance for that period. Prices are shown before GST; GST is added at checkout when CartHedge is registered for GST. Orders beyond the quota are charged the per-order fee shown on the pricing page, and those fees in one period never exceed the price difference to the next plan up.',
+          'An AI reply is one answer the assistant sends a buyer; reading a chat into an order draft or an enquiry counts as half a reply. When a period\'s replies and any bought top-up replies are used, the assistant stops answering on its own and keeps drafting orders for a limited extra amount, then stops until the plan renews or more replies are bought. Bought AI replies do not expire while your account is open. WhatsApp offer messages are prepaid and one is used for each offer, cart reminder or back-in-stock message WhatsApp accepts.',
           'You can renew by hand each month or turn on autopay. With autopay, your plan renews automatically through Razorpay on the card or UPI AutoPay mandate you approve, and fees for orders beyond the quota are added to that charge. Razorpay sends the notices that card and UPI rules require before each charge. You can turn autopay off at any time in Billing.',
           'Every subscription payment comes with an invoice from CartHedge, available in Billing. It shows GST when CartHedge is registered for GST.',
           'You can cancel at any time. Access continues until the end of the paid period. Fees already paid are not refunded except where required by law.',
@@ -187,7 +188,7 @@ export const legalDocs = {
           'The free trial needs no card and nothing is charged during it. A plan you buy during the trial starts when you pay, and the trial days left are added to it.',
           'You can cancel your plan or turn off autopay at any time in Billing. Nothing is charged after that, and you keep access until the end of the period already paid for.',
           'Plan fees cover a month of service and are not refunded in part for unused days, when you cancel early or when you move to another plan. When you change plans, the days left on your current plan carry over to the new one.',
-          'Fees for orders above your plan quota are charged with the next renewal for orders already taken, and are not refunded.',
+          'Fees for orders above your plan quota are charged with the next renewal for orders already taken, and are not refunded. Top-ups (AI replies, WhatsApp offer messages) are one-time purchases and are not refunded once bought.',
           'If you were charged twice for the same period, or charged an amount you did not agree to, tell us within 30 days from the Contact page or at ' + CONTACT + '. Once we confirm the error we refund it in full within 7 working days to the card or UPI account you paid from. Razorpay and your bank usually take a further 5 to 7 working days to show it.',
           'Money your buyers pay you settles in your own Razorpay account or UPI ID. Refunds to your buyers are between you and them, and CartHedge cannot make or reverse them.',
           'Nothing here limits any refund you are entitled to under Indian law.',

@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"carthedge/internal/httpx"
+	"carthedge/internal/invoice"
 	"carthedge/internal/middleware"
 )
 
@@ -14,13 +15,16 @@ type Handler struct {
 
 func NewHandler(svc *Service) *Handler { return &Handler{svc: svc} }
 
+// List is the public price list: plans before GST, the GST CartHedge adds
+// (0 while not registered), the WhatsApp add-on and the top-up packs.
 func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 	plans, err := h.svc.List(r.Context())
 	if err != nil {
 		httpx.Err(w, http.StatusInternalServerError, "could not load plans")
 		return
 	}
-	httpx.OK(w, httpx.M{"plans": plans})
+	httpx.OK(w, httpx.M{"plans": plans, "gstRate": invoice.PlatformGSTRate(r.Context(), h.svc.pool),
+		"whatsappAddon": WhatsAppAddon, "packs": Packs})
 }
 
 func (h *Handler) Current(w http.ResponseWriter, r *http.Request) {
@@ -31,19 +35,51 @@ func (h *Handler) Current(w http.ResponseWriter, r *http.Request) {
 		httpx.Err(w, http.StatusNotFound, "no subscription found")
 		return
 	}
-	// surface what renewal will actually cost, quota overage included
-	fee, orders, _ := h.svc.Overage(ctx, bizID)
-	httpx.OK(w, httpx.M{"subscription": sub, "overageFee": fee, "overageOrders": orders})
+	// surface what renewal will actually cost, quota overage and GST included
+	o, _ := h.svc.Overage(ctx, bizID)
+	out := httpx.M{"subscription": sub, "overageFee": o.Fee, "overageOrders": o.Orders, "overageCap": o.Cap, "overageCapped": o.Capped}
+	if q, err := h.svc.Quote(ctx, bizID, sub.PlanCode, sub.WhatsAppAddon); err == nil {
+		out["renewal"] = q
+	}
+	httpx.OK(w, out)
+}
+
+// Quote prices a plan (and the WhatsApp add-on) for this seller before they pay.
+func (h *Handler) Quote(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	q, err := h.svc.Quote(ctx, middleware.BusinessID(ctx), r.URL.Query().Get("plan"), r.URL.Query().Get("whatsapp") == "1")
+	if err != nil {
+		httpx.Err(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	httpx.OK(w, q)
 }
 
 func (h *Handler) Checkout(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		PlanCode string `json:"planCode"`
+		WhatsApp bool   `json:"whatsapp"`
 	}
 	if !httpx.Bind(w, r, &in) {
 		return
 	}
-	out, err := h.svc.Checkout(r.Context(), middleware.BusinessID(r.Context()), in.PlanCode)
+	out, err := h.svc.Checkout(r.Context(), middleware.BusinessID(r.Context()), in.PlanCode, in.WhatsApp)
+	if err != nil {
+		httpx.Err(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	httpx.OK(w, out)
+}
+
+// Topup starts a one-time pack payment; Verify settles it like a plan.
+func (h *Handler) Topup(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Pack string `json:"pack"`
+	}
+	if !httpx.Bind(w, r, &in) {
+		return
+	}
+	out, err := h.svc.TopupCheckout(r.Context(), middleware.BusinessID(r.Context()), in.Pack)
 	if err != nil {
 		httpx.Err(w, http.StatusBadRequest, err.Error())
 		return

@@ -46,7 +46,30 @@ func (b *BillingProfile) Validate() error {
 	return nil
 }
 
-func loadProfile(ctx context.Context, q pgx.Tx) BillingProfile {
+// Querier is a pool or a transaction.
+type Querier interface {
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+}
+
+// PlatformGSTRate is the GST percent CartHedge adds to its prices: the
+// billing profile's rate once a GSTIN is set, 0 while not registered (an
+// unregistered business may not charge GST at all).
+func PlatformGSTRate(ctx context.Context, q Querier) int {
+	p := loadProfile(ctx, q)
+	if p.GSTIN == "" {
+		return 0
+	}
+	return p.Rate
+}
+
+// ChargeLine is one priced part of a CartHedge payment, GST included, as
+// stored in the payment's notes and printed on its invoice.
+type ChargeLine struct {
+	Description string `json:"description"`
+	Gross       int    `json:"gross"` // paise, GST included
+}
+
+func loadProfile(ctx context.Context, q Querier) BillingProfile {
 	p := BillingProfile{LegalName: "CartHedge", SAC: "998314", Rate: 18}
 	var raw []byte
 	if q.QueryRow(ctx, `select value from site_settings where key='billing'`).Scan(&raw) == nil {
@@ -58,19 +81,24 @@ func loadProfile(ctx context.Context, q pgx.Tx) BillingProfile {
 	return p
 }
 
-// IssuePlatformInvoice writes CartHedge's invoice for a subscription payment,
-// inside the transaction that marks it paid. Plan prices include GST, so the
-// tax is taken out of what the seller paid. Re-running it for the same
-// payment does nothing.
+// IssuePlatformInvoice writes CartHedge's invoice for a plan or top-up
+// payment, inside the transaction that marks it paid. Prices are quoted
+// before GST and charged with it, so each line's tax is taken back out of
+// what the seller paid for it. Re-running it for the same payment does nothing.
 func IssuePlatformInvoice(ctx context.Context, tx pgx.Tx, paymentID string) error {
-	var bizID, planCode, planName string
+	var bizID string
 	var amount int
-	err := tx.QueryRow(ctx, `select p.business_id, p.amount, coalesce(p.notes->>'planCode', ''),
-		coalesce((select name from plans where code = p.notes->>'planCode'), 'CartHedge')
-		from payments p where p.id=$1 and p.kind='subscription'`, paymentID).Scan(&bizID, &amount, &planCode, &planName)
+	var notesRaw []byte
+	err := tx.QueryRow(ctx, `select business_id, amount, notes from payments
+		where id=$1 and kind in ('subscription', 'topup')`, paymentID).Scan(&bizID, &amount, &notesRaw)
 	if err != nil {
 		return err
 	}
+	var notes struct {
+		PlanCode string       `json:"planCode"`
+		Lines    []ChargeLine `json:"lines"`
+	}
+	json.Unmarshal(notesRaw, &notes)
 	profile := loadProfile(ctx, tx)
 
 	var buyer Party
@@ -102,7 +130,11 @@ func IssuePlatformInvoice(ctx context.Context, tx pgx.Tx, paymentID string) erro
 		doc.Type, rate = "invoice", 0 // not registered: no tax on the document
 	}
 	doc.Intra = pos == profile.StateCode
-	doc.Lines = []Line{{Description: "CartHedge " + planName + " plan, 30 days", HSN: profile.SAC, Qty: 1, Rate: rate, Gross: amount}}
+	doc.Lines = invoiceLines(notes.Lines, amount, notes.PlanCode, func(code string) string {
+		name := "CartHedge"
+		tx.QueryRow(ctx, `select name from plans where code=$1`, code).Scan(&name)
+		return name
+	}, profile.SAC, rate)
 	splitLines(&doc)
 
 	fy := gst.FY(time.Now())
@@ -115,6 +147,26 @@ func IssuePlatformInvoice(ctx context.Context, tx pgx.Tx, paymentID string) erro
 		values ($1,$2,$3,$4::jsonb,$5) on conflict (payment_id) do nothing`,
 		bizID, paymentID, gst.Number("CH", fy, n), string(data), amount)
 	return err
+}
+
+// invoiceLines turns a payment's priced parts into invoice lines that add up
+// to exactly what was paid: a payment from before itemised notes (or one
+// whose parts do not match the amount) becomes a single plan line.
+func invoiceLines(parts []ChargeLine, amount int, planCode string, planName func(string) string, sac string, rate int) []Line {
+	sum := 0
+	for _, p := range parts {
+		sum += p.Gross
+	}
+	if len(parts) == 0 || sum != amount {
+		return []Line{{Description: "CartHedge " + planName(planCode) + " plan, 30 days", HSN: sac, Qty: 1, Rate: rate, Gross: amount}}
+	}
+	lines := make([]Line, 0, len(parts))
+	for _, p := range parts {
+		if p.Gross > 0 {
+			lines = append(lines, Line{Description: p.Description, HSN: sac, Qty: 1, Rate: rate, Gross: p.Gross})
+		}
+	}
+	return lines
 }
 
 // PlatformInvoices is the seller's billing history with CartHedge.
