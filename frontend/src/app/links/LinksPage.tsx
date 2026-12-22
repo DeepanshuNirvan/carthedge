@@ -17,6 +17,7 @@ import { Switch } from '@/ui/Switch';
 import { Badge } from '@/ui/Badge';
 import { Tabs } from '@/ui/Tabs';
 import { cn } from '@/lib/cn';
+import { LoadMore } from '@/ui/LoadMore';
 import { SkeletonRows } from '@/ui/Skeleton';
 import { EmptyState } from '@/ui/EmptyState';
 
@@ -90,7 +91,8 @@ function LinkRow({ link }: { link: ShareLink }) {
 }
 
 export default function LinksPage() {
-  const { data: links, isLoading } = useLinks();
+  const list = useLinks();
+  const { data: links, isLoading } = list;
   const { data: products } = useProducts({ kind: 'product' });
   const { create } = useLinkMutations();
   const [open, setOpen] = useState(false);
@@ -176,6 +178,8 @@ export default function LinksPage() {
           }
         />
       )}
+
+      <LoadMore list={list} noun="links" />
 
       <Modal open={open} onClose={() => setOpen(false)} title="New share link">
         <div className="flex flex-col gap-4">

@@ -183,6 +183,19 @@ Every money path run end to end through the real HTTP API on an isolated stack (
 | BUG-113 | P2 | Seller UI / alerts | A UPI claim on a COD order told the seller to look for the whole bill (₹799) instead of the token (₹99) — order drawer and alert | FIXED |
 | BUG-114 | P1 | Seller gateway | Production accepted a seller's Razorpay **test** keys: test checkouts take test cards, so buyers' orders showed paid while no money moved | FIXED — production refuses `rzp_test_` seller keys (on change); boot warns when the platform key is a test key |
 | BUG-115 | P3 | Billing UI | Buying another plan during the Pro trial switched features at once with no word about it | FIXED — one line under the plans: a new plan starts on payment, days left carry over |
+| BUG-116 | P0 | Broadcasts | Offers went to `+98765…` with no country code, so no buyer would have received one | FIXED: `Offer` normalises to 10 digits and sends to 91 + number; integration test asserts it |
+| BUG-117 | P1 | Broadcasts | Long text was cut at 880 characters, losing the stop link | FIXED: length checked on create and send, live counter in the form |
+| BUG-118 | P1 | Broadcasts | A drop stopped half way showed "sent" with no reason; a restart left it "sending" forever | FIXED: per-buyer queue, resume after 2 minutes, sent / delivered / not sent with reasons, seller alert (migration 0024) |
+| BUG-119 | P2 | Broadcasts | A message WhatsApp accepted and later failed kept the seller's credit | FIXED: status webhook refunds it once |
+| BUG-120 | P1 | Alerts | Back-in-stock alert and cart reminders were lost, or marked sent, for sellers without their own WhatsApp; reminders also went to buyers who had not agreed | FIXED: falls back to the seller alert; reminders claimed only for ready sellers and opted-in buyers |
+| BUG-121 | P1 | Lists | Customers, invoices, links and broadcasts showed only the first 20 rows, orders 100 | FIXED: paged lists with Show more |
+| BUG-122 | P1 | Reports | Top products ignored the date range; past months showed this month's RTO savings; old orders touched today counted this month; export was JSON | FIXED: each report reads its own IST dates; CSV with BOM, prepaid discount, COD fee, refund and buyer GSTIN columns |
+| BUG-123 | P1 | Catalog | Restocking a sold-out item left it sold out | FIXED: a counted restock puts it back on sale, in the API and the form |
+| BUG-124 | P2 | Risk | A returned prepaid order counted as a COD refusal | FIXED: COD orders only |
+| BUG-125 | P2 | Validation | Huge amounts showed database error text; links and coupons took past expiry or unknown options; `%` matched everything in search | FIXED: limits at the API edge, driver text hidden, LIKE escaped |
+| BUG-126 | P1 | Login | A dropped signal or a deploy during token refresh logged the seller out | FIXED: only a real refusal logs out |
+| BUG-127 | P2 | Mobile | Catalog buttons covered the photo; order list and invoice scrolled sideways; month field zoomed on iPhone; delivered COD showed Pending | FIXED: phone layouts for all four, checked at 320, 360, 768 and 1440 |
+| BUG-128 | P2 | Speed | Order list walked every order the shop ever had | FIXED: indexes on orders and customers: 172 ms to 4 ms with 50,000 orders |
 
 Verified, no change needed: bad/forged/other-seller signatures refused; replayed verify and 8× webhook storms add no days; verify+webhook race books once with one invoice; two paid checkouts = two months, each once; renewal after expiry counts from now; cancel keeps access; overage billed then usage resets; custom plans only for their seller; suspended ≠ paywall; under-paid/failed captures never booked; paid-after-cancel books the money, keeps the order cancelled and tells the buyer a refund is due; duplicate payment alerts the seller; 48 h unpaid gateway orders cancelled and restocked, UPI-only orders left; prices can't be set by the buyer (qty ≤ 0 is clamped to 1).
 

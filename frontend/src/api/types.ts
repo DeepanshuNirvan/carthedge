@@ -291,7 +291,7 @@ export type ProductInput = {
   comparePrice: number;
   sku: string;
   images?: string[];
-  inStock: boolean;
+  inStock?: boolean;
   trending: boolean;
   options?: ProductOption[];
   variants?: Variant[];
@@ -437,13 +437,6 @@ export type RtoMeter = {
   codOutcomes: number;
   savedThisMonth: number;
 };
-export type QuotaUsage = {
-  plan: string;
-  used: number;
-  included: number;
-  overageOrders: number;
-  overageFee: number;
-};
 export type Dashboard = {
   todayOrders: number;
   todayRevenue: number;
@@ -454,7 +447,6 @@ export type Dashboard = {
   totalCustomers: number;
   repeatRatePercent: number;
   rtoMeter?: RtoMeter;
-  quota?: QuotaUsage;
 };
 /** GET /api/v1/insights — derived from the seller's own data, no model call. */
 export type Insights = {
@@ -473,7 +465,8 @@ export type MonthlyReport = {
   revenue: number;
   codRevenue: number;
   prepaidRevenue: number;
-  quota?: QuotaUsage;
+  /** money handed back in the month, whenever the order was placed */
+  refunded: number;
   rtoMeter?: RtoMeter;
 };
 
@@ -485,8 +478,17 @@ export type Broadcast = {
   segment: 'all' | 'retail' | 'reseller' | 'repeat';
   status: string;
   scheduledAt?: string;
-  sentCount: number;
   createdAt: string;
+  /** everyone in the drop: sent (delivered is the part confirmed), failed, skipped, the rest still queued */
+  recipients: number;
+  sentCount: number;
+  delivered: number;
+  failed: number;
+  skipped: number;
+  /** why the whole drop ended early */
+  stopReason?: string;
+  /** why single buyers were missed, most common first */
+  reasons?: { reason: string; count: number }[];
 };
 /** Who a broadcast reaches: buyers who said yes to offers, per segment. */
 export type BroadcastAudience = {
@@ -500,6 +502,8 @@ export type BroadcastAudience = {
   blocker?: string;
   /** WhatsApp offer messages left */
   credits: number;
+  /** longest message, with the store link filled in, that leaves room for the stop link */
+  maxMessage: number;
 };
 
 // invoices

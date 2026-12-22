@@ -14,7 +14,7 @@ export function Th({ className, ...rest }: ThHTMLAttributes<HTMLTableCellElement
   return (
     <th
       className={cn(
-        'glass-bar sticky top-0 z-10 whitespace-nowrap border-b px-4 py-3 text-left text-[12px] font-medium text-low first:rounded-tl-lg last:rounded-tr-lg',
+        'glass-bar sticky top-0 z-10 whitespace-nowrap border-b px-3 py-3 text-left first:pl-4 last:pr-4 sm:px-4 text-[12px] font-medium text-low first:rounded-tl-lg last:rounded-tr-lg',
         className,
       )}
       {...rest}
@@ -23,7 +23,7 @@ export function Th({ className, ...rest }: ThHTMLAttributes<HTMLTableCellElement
 }
 
 export function Td({ className, ...rest }: TdHTMLAttributes<HTMLTableCellElement>) {
-  return <td className={cn('px-4 py-3.5 align-middle text-hi', className)} {...rest} />;
+  return <td className={cn('px-3 py-3.5 align-middle text-hi first:pl-4 last:pr-4 sm:px-4', className)} {...rest} />;
 }
 
 export function Tr({ className, ...rest }: HTMLAttributes<HTMLTableRowElement>) {

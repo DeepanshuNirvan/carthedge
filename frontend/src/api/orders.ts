@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { get, patch, post } from './http';
+import { PAGE_SIZE, usePaged } from './paged';
 import type { AbandonedCheckout, Address, Order, OrderBoard, OrderCreateInput, OrderStatus } from './types';
 
 type OrderFilters = { status?: string; search?: string; payment?: string; page?: number; limit?: number };
@@ -10,6 +11,14 @@ export const useOrders = (filters: OrderFilters = {}) =>
     queryFn: () => get<{ orders: Order[] }>('/api/v1/orders', { ...filters }),
     select: (d) => d.orders,
   });
+
+/** The list view: every order that matches, a page at a time. */
+export const useOrderList = (filters: Omit<OrderFilters, 'page' | 'limit'>, enabled: boolean) =>
+  usePaged(
+    ['orders', 'list', filters],
+    (page) => get<{ orders: Order[] }>('/api/v1/orders', { ...filters, page, limit: PAGE_SIZE }).then((d) => d.orders),
+    enabled,
+  );
 
 export const useOrderBoard = () =>
   useQuery({

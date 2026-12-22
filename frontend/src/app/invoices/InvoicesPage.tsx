@@ -14,6 +14,7 @@ import { Table, Td, Th, Tr } from '@/ui/Table';
 import { MoneyText } from '@/ui/MoneyText';
 import { Modal } from '@/ui/Modal';
 import { Button } from '@/ui/Button';
+import { LoadMore } from '@/ui/LoadMore';
 import { Skeleton } from '@/ui/Skeleton';
 import { EmptyState } from '@/ui/EmptyState';
 
@@ -74,7 +75,8 @@ function InvoiceView({ id, onClose }: { id: string | null; onClose: () => void }
 }
 
 export default function InvoicesPage() {
-  const { data: invoices, isLoading } = useInvoices();
+  const list = useInvoices();
+  const { data: invoices, isLoading } = list;
   // ?open= lets the order drawer link straight to an invoice it just created
   const [params, setParams] = useSearchParams();
   const viewing = params.get('open');
@@ -128,6 +130,7 @@ export default function InvoicesPage() {
           message="Open an order and tap Create invoice. Numbering is automatic and restarts each April."
         />
       )}
+      <LoadMore list={list} noun="invoices" />
       <InvoiceView id={viewing} onClose={() => setViewing(null)} />
     </>
   );

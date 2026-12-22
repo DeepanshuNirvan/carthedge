@@ -5,8 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
 	"time"
 
+	"carthedge/internal/httpx"
 	"carthedge/internal/product"
 	"carthedge/internal/secure"
 
@@ -82,6 +85,13 @@ type CreateInput struct {
 }
 
 func (s *Service) Create(ctx context.Context, bizID, bizCode string, in CreateInput) (*Link, error) {
+	in.Title = strings.TrimSpace(in.Title)
+	if len([]rune(in.Title)) > 120 {
+		return nil, errors.New("keep the title under 120 characters")
+	}
+	if len(in.Items) > 50 {
+		return nil, errors.New("a cart link can hold up to 50 items")
+	}
 	switch in.Kind {
 	case "product":
 		if len(in.Items) != 1 {
@@ -93,17 +103,29 @@ func (s *Service) Create(ctx context.Context, bizID, bizCode string, in CreateIn
 		}
 	case "custom":
 		if in.Title == "" || in.Amount <= 0 {
-			return nil, errors.New("custom link needs title and amount (paise)")
+			return nil, errors.New("a custom link needs a title and an amount")
+		}
+		if in.Amount > httpx.MaxMoney {
+			return nil, errors.New("the amount can be up to ₹2 crore")
 		}
 		in.Items = nil
 	default:
 		return nil, errors.New("kind must be product, cart or custom")
 	}
 	// validate referenced products belong to this business
-	for _, ref := range in.Items {
+	for i, ref := range in.Items {
 		p, err := s.products.Get(ctx, bizID, ref.ProductID)
 		if err != nil {
-			return nil, fmt.Errorf("product %s not found", ref.ProductID)
+			return nil, errors.New("one of these products is no longer in your catalog")
+		}
+		if ref.Qty == 0 {
+			in.Items[i].Qty, ref.Qty = 1, 1
+		}
+		if ref.Qty < 1 || ref.Qty > 999 {
+			return nil, fmt.Errorf("%s: choose a quantity from 1 to 999", p.Name)
+		}
+		if ref.VariantID != "" && !slices.ContainsFunc(p.Variants, func(v product.Variant) bool { return v.ID == ref.VariantID }) {
+			return nil, fmt.Errorf("%s no longer has that option", p.Name)
 		}
 		// a checkout link bills and ships; a service is enquired about
 		if p.IsService() {
@@ -115,6 +137,9 @@ func (s *Service) Create(ctx context.Context, bizID, bizCode string, in CreateIn
 		t, err := time.Parse(time.RFC3339, in.ExpiresAt)
 		if err != nil {
 			return nil, errors.New("expiresAt must be RFC3339")
+		}
+		if t.Before(time.Now()) {
+			return nil, errors.New("that expiry has already passed, pick a later time")
 		}
 		expiresAt = t
 	}
@@ -141,7 +166,7 @@ func (s *Service) List(ctx context.Context, bizID, bizCode string, limit, offset
 	rows, err := s.pool.Query(ctx, `select id, token, kind, title, items, amount, active, clicks, orders_count,
 		coalesce(to_char(expires_at, 'YYYY-MM-DD"T"HH24:MI:SS"Z"'), ''),
 		to_char(created_at, 'YYYY-MM-DD"T"HH24:MI:SS"Z"')
-		from order_links where business_id=$1 order by created_at desc limit $2 offset $3`, bizID, limit, offset)
+		from order_links where business_id=$1 order by created_at desc, id limit $2 offset $3`, bizID, limit, offset)
 	if err != nil {
 		return nil, err
 	}

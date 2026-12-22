@@ -13,7 +13,7 @@ func TestOfferParam(t *testing.T) {
 		t.Fatalf("flatten: %q", got)
 	}
 	long := strings.Repeat("ab ", 500)
-	if got := []rune(offerParam(long, maxOfferText)); len(got) != maxOfferText || got[len(got)-1] != '…' {
+	if got := []rune(offerParam(long, notify.MaxOfferText)); len(got) != notify.MaxOfferText || got[len(got)-1] != '…' {
 		t.Fatalf("cut: %d runes", len(got))
 	}
 	if offerParam(" \n ", 10) != "-" {

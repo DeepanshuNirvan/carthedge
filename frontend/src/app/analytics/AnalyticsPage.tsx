@@ -1,4 +1,7 @@
 import { useState } from 'react';
+import { download } from '@/api/http';
+import { toast } from '@/store/ui';
+import { EmptyState } from '@/ui/EmptyState';
 import { useMonthlyReport, useSales, useTopProducts } from '@/api/analytics';
 import { PageHeader } from '../shell/PageHeader';
 import { SalesAreaChart, OrdersBarChart, TopProductsChart } from './charts';
@@ -15,6 +18,9 @@ const ranges = [
   { value: '90', label: '90 days' },
 ] as const;
 
+/** The month it is now for the seller, as the picker writes it. */
+const thisMonth = new Date().toLocaleDateString('en-CA', { year: 'numeric', month: '2-digit', timeZone: 'Asia/Kolkata' }).slice(0, 7);
+
 export default function AnalyticsPage() {
   const [range, setRange] = useState<'7' | '30' | '90'>('30');
   const [month, setMonth] = useState('');
@@ -22,14 +28,18 @@ export default function AnalyticsPage() {
   const { data: top } = useTopProducts(Number(range));
   const { data: report } = useMonthlyReport(month || undefined);
 
-  const exportReport = () => {
+  const [exporting, setExporting] = useState(false);
+  // every order of the month as a spreadsheet, amounts in rupees
+  const exportReport = async () => {
     if (!report) return;
-    const blob = new Blob([JSON.stringify(report, null, 2)], { type: 'application/json' });
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = `carthedge-report-${report.month}.json`;
-    a.click();
-    URL.revokeObjectURL(a.href);
+    setExporting(true);
+    try {
+      await download('/api/v1/reports/monthly', { month: report.month, format: 'csv' }, `carthedge-${report.month}.csv`);
+    } catch (e) {
+      toast('error', 'Could not export', e instanceof Error ? e.message : undefined);
+    } finally {
+      setExporting(false);
+    }
   };
 
   return (
@@ -52,9 +62,15 @@ export default function AnalyticsPage() {
 
       <div className="mt-4 grid items-start gap-4 lg:grid-cols-2">
         <Card>
-          <CardHeader title="Top products" subtitle="By revenue" />
+          <CardHeader title="Top products" subtitle={`By revenue, last ${range} days`} />
           <div className="p-3 pt-4">
-            {top ? <TopProductsChart products={top} /> : <Skeleton className="m-2 h-60" />}
+            {!top ? (
+              <Skeleton className="m-2 h-60" />
+            ) : top.length > 0 ? (
+              <TopProductsChart products={top} />
+            ) : (
+              <EmptyState title="No sales in this period" message="Your best sellers rank here once orders come in." />
+            )}
           </div>
         </Card>
 
@@ -66,13 +82,14 @@ export default function AnalyticsPage() {
               <div className="flex shrink-0 items-center gap-2">
                 <input
                   type="month"
+                  max={thisMonth}
                   aria-label="Report month"
                   value={month || report?.month || ''}
                   onChange={(e) => setMonth(e.target.value)}
-                  className="h-10 w-44 rounded-full neu-inset px-3.5 text-sm text-hi focus:shadow-[inset_0_0_0_1.5px_rgb(var(--jade-400))] focus:outline-none"
+                  className="h-11 w-44 rounded-full neu-inset px-3.5 text-base sm:h-10 sm:text-sm text-hi focus:shadow-[inset_0_0_0_1.5px_rgb(var(--jade-400))] focus:outline-none"
                 />
-                <Button variant="secondary" size="sm" onClick={exportReport} disabled={!report}>
-                  Export
+                <Button variant="secondary" size="sm" onClick={exportReport} loading={exporting} disabled={!report}>
+                  Export CSV
                 </Button>
               </div>
             }
@@ -108,14 +125,12 @@ export default function AnalyticsPage() {
                     <MoneyText paise={report.prepaidRevenue} compact />
                   </dd>
                 </div>
-                {report.quota && (
-                  <div>
-                    <dt className="text-xs text-low">Quota used</dt>
-                    <dd className="mt-0.5 text-[15px] font-semibold text-hi tnum">
-                      {report.quota.used}/{report.quota.included}
-                    </dd>
-                  </div>
-                )}
+                <div>
+                  <dt className="text-xs text-low">Refunded</dt>
+                  <dd className="mt-0.5 text-title font-semibold text-hi tnum">
+                    <MoneyText paise={report.refunded} compact />
+                  </dd>
+                </div>
                 <div className="col-span-2 sm:col-span-3">
                   <dt className="mb-2 text-xs text-low">Orders by status</dt>
                   <dd className="flex flex-wrap gap-2">

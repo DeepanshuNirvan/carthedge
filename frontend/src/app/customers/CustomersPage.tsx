@@ -21,6 +21,7 @@ import { Switch } from '@/ui/Switch';
 import { Modal, Sheet } from '@/ui/Modal';
 import { Button } from '@/ui/Button';
 import { Avatar } from '@/ui/Avatar';
+import { LoadMore } from '@/ui/LoadMore';
 import { Skeleton, SkeletonRows } from '@/ui/Skeleton';
 import { EmptyState } from '@/ui/EmptyState';
 
@@ -240,7 +241,9 @@ export default function CustomersPage() {
   const [segment, setSegment] = useState('');
   const [riskOnly, setRiskOnly] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
-  const { data: customers, isLoading } = useCustomers({ search, segment, risk: riskOnly });
+  const list = useCustomers({ search, segment, risk: riskOnly });
+  const { data: customers, isLoading } = list;
+  const filtering = !!search || !!segment || riskOnly;
 
   return (
     <>
@@ -311,11 +314,16 @@ export default function CustomersPage() {
       ) : (
         <EmptyState
           icon={<Users className="size-5" />}
-          title="No customers yet"
-          message="Each order adds the buyer here, with what they spent, how often they come back and how they handle COD."
+          title={filtering ? 'No one matches' : 'No customers yet'}
+          message={
+            filtering
+              ? 'Try another name, number or filter.'
+              : 'Each order adds the buyer here, with what they spent, how often they come back and how they handle COD.'
+          }
         />
       )}
 
+      <LoadMore list={list} noun="customers" />
       <CustomerDrawer customerId={openId} onClose={() => setOpenId(null)} />
     </>
   );

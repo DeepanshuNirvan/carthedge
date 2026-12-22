@@ -150,7 +150,7 @@ func (h *Handler) Bulk(w http.ResponseWriter, r *http.Request) {
 // LowStock powers the restock queue: tracked products at or under ?threshold=.
 func (h *Handler) LowStock(w http.ResponseWriter, r *http.Request) {
 	threshold := 5
-	if n, err := strconv.Atoi(r.URL.Query().Get("threshold")); err == nil && n >= 0 {
+	if n, err := strconv.Atoi(r.URL.Query().Get("threshold")); err == nil && n >= 0 && n <= 1_000_000 {
 		threshold = n
 	}
 	products, err := h.svc.LowStock(r.Context(), middleware.BusinessID(r.Context()), threshold)

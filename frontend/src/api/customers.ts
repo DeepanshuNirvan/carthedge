@@ -1,20 +1,20 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { get, patch, post } from './http';
+import { PAGE_SIZE, usePaged } from './paged';
 import type { ConsentEvent, Customer } from './types';
 
 type CustomerFilters = { search?: string; segment?: string; risk?: boolean };
 
 export const useCustomers = (filters: CustomerFilters = {}) =>
-  useQuery({
-    queryKey: ['customers', filters],
-    queryFn: () =>
-      get<{ customers: Customer[] }>('/api/v1/customers', {
-        search: filters.search,
-        segment: filters.segment,
-        risk: filters.risk ? 'true' : undefined,
-      }),
-    select: (d) => d.customers,
-  });
+  usePaged(['customers', filters], (page) =>
+    get<{ customers: Customer[] }>('/api/v1/customers', {
+      search: filters.search,
+      segment: filters.segment,
+      risk: filters.risk ? 'true' : undefined,
+      page,
+      limit: PAGE_SIZE,
+    }).then((d) => d.customers),
+  );
 
 export const useCustomer = (id: string | undefined) =>
   useQuery({

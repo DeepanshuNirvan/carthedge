@@ -238,6 +238,17 @@ func (in *Input) stocked() bool {
 	return in.qty() != 0
 }
 
+// maxStock is the most pieces one product or option can hold.
+const maxStock = 1_000_000
+
+func variantPrices(vs []Variant) []int {
+	out := make([]int, len(vs))
+	for i, v := range vs {
+		out[i] = v.Price
+	}
+	return out
+}
+
 func (in *Input) validate() error {
 	if strings.TrimSpace(in.Name) == "" {
 		return errors.New("name is required")
@@ -250,6 +261,27 @@ func (in *Input) validate() error {
 	in.Category = strings.TrimSpace(in.Category)
 	if len([]rune(in.Name)) > 200 || len([]rune(in.Category)) > 60 || len([]rune(in.Description)) > 5000 || len(in.Sku) > 64 {
 		return errors.New("keep the name under 200 characters, the category under 60, the description under 5,000 and the SKU under 64")
+	}
+	for _, amount := range append([]int{in.Price, in.ResellerPrice, in.ComparePrice, deref(in.MRP)}, variantPrices(in.Variants)...) {
+		if amount < 0 || amount > httpx.MaxMoney {
+			return errors.New("prices must be between ₹0 and ₹2 crore")
+		}
+	}
+	if deref(in.StockQty) > maxStock {
+		return errors.New("stock can be up to 10 lakh pieces")
+	}
+	for _, v := range in.Variants {
+		if deref(v.StockQty) > maxStock {
+			return errors.New("stock can be up to 10 lakh pieces")
+		}
+	}
+	if len(in.Images) > 20 {
+		return errors.New("at most 20 photos on one product")
+	}
+	for _, src := range in.Images {
+		if !strings.HasPrefix(src, "https://") && !strings.HasPrefix(src, "http://") && !strings.HasPrefix(src, "/uploads/") {
+			return errors.New("photos must be uploaded images or web links")
+		}
 	}
 	if len(in.Details) > 20 {
 		return errors.New("at most 20 product details")
@@ -456,7 +488,9 @@ func (s *Service) SetStock(ctx context.Context, bizID, id string, inStock *bool,
 	// seller manages it by the toggle now; a count of 0 would refuse every order
 	err = s.pool.QueryRow(ctx, `update products set
 		stock_qty = case when $4 is true and $3::int is null and stock_qty = 0 then -1 else coalesce($3, stock_qty) end,
-		in_stock = coalesce($4, case when coalesce($3, stock_qty) = 0 then false else in_stock end),
+		in_stock = coalesce($4, case when coalesce($3, stock_qty) = 0 then false
+			when $3 > 0 and stock_qty = 0 then true -- sold out and restocked
+			else in_stock end),
 		updated_at = now()
 		where id=$1 and business_id=$2 returning in_stock`, id, bizID, qty, inStock).Scan(&nowInStock)
 	if err != nil {
@@ -552,7 +586,7 @@ func (f Filter) where(bizID string) (string, []any) {
 	where := "p.business_id = $1 and p.active"
 	args := []any{bizID}
 	if f.Search != "" {
-		args = append(args, "%"+f.Search+"%")
+		args = append(args, httpx.Contains(f.Search))
 		where += fmt.Sprintf(" and (p.name ilike $%d or p.category ilike $%d or p.description ilike $%d)", len(args), len(args), len(args))
 	}
 	if f.Category != "" {
@@ -952,8 +986,8 @@ func (s *Service) notifyWaitlist(bizID, productID string) {
 		msg := fmt.Sprintf("%s is back in stock at %s! Reply to order before it sells out.", name, bizName)
 		var byHand []string
 		for _, e := range entries {
-			err := s.notify.Offer(ctx, bizID, e.phone, msg)
-			if errors.Is(err, notify.ErrOffersOff) {
+			err := s.notify.Offer(ctx, notify.Offer{BusinessID: bizID, Phone: e.phone, Text: msg})
+			if notify.OfferStops(err) {
 				byHand = append(byHand, e.phone)
 			} else if err != nil {
 				continue // still waiting; the next restock tries again

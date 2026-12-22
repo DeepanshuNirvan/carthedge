@@ -74,6 +74,7 @@ These were confirmed against the live database on 25 Oct 2026 (read-only checks)
 5. Migration `0023_plans_v3` runs on boot: new prices, allowances, per-period AI counter, top-ups, WhatsApp add-on, empties `razorpay_plans` (old GST-inclusive amounts). Existing autopay mandates keep charging their old amount until the seller sets autopay up again; they are booked and logged as "autopay charge below the current price".
 6. Admin → AI usage now prices cached tokens and uses ₹99.5 per dollar (₹96 + ~3.5% card markup). Adjust in site_settings `aiPricing` if your bank's rate differs.
 7. WhatsApp offers (broadcasts, cart reminders, back-in-stock) now send from the seller's own number through YCloud, one prepaid offer credit each (Billing → 1,000 messages ₹1,199 + GST). On a seller's first connect CartHedge submits a MARKETING template `carthedgeoffer1` to Meta through YCloud; offers wait until Meta approves it (usually hours). Do one real broadcast to your own phone before telling sellers.
+8. Migration `0024_broadcast_results` runs on boot (broadcast results per buyer, two indexes). In the YCloud dashboard the webhook must be subscribed to both `whatsapp.message.updated` and `whatsapp.inbound_message.received`; without the first, delivered counts stay at 0 and late failures are not refunded.
 
 ### A1. Before deploying this version (new boot checks)
 

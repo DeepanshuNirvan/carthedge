@@ -213,6 +213,10 @@ func (h *Handler) Ship(w http.ResponseWriter, r *http.Request) {
 	if !httpx.Bind(w, r, &in) {
 		return
 	}
+	if len([]rune(in.CourierName)) > 60 || len([]rune(in.TrackingID)) > 80 {
+		httpx.Err(w, http.StatusBadRequest, "keep the courier name under 60 characters and the tracking id under 80")
+		return
+	}
 	if in.CourierName == "" && !middleware.HasFeature(r.Context(), "courier") {
 		httpx.JSON(w, http.StatusForbidden, httpx.M{
 			"error": "courier handoff is not in your plan — add the courier name and tracking id manually",

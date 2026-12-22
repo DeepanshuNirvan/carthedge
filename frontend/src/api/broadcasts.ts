@@ -1,13 +1,15 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { del, get, post } from './http';
+import { PAGE_SIZE, usePaged } from './paged';
 import type { Broadcast, BroadcastAudience } from './types';
 
 export const useBroadcasts = () =>
-  useQuery({
-    queryKey: ['broadcasts'],
-    queryFn: () => get<{ broadcasts: Broadcast[] }>('/api/v1/broadcasts'),
-    select: (d) => d.broadcasts,
-  });
+  usePaged(['broadcasts'], (page) =>
+    get<{ broadcasts: Broadcast[] }>('/api/v1/broadcasts', { page, limit: PAGE_SIZE }).then((d) => d.broadcasts),
+    true,
+    // a drop going out counts up on screen
+    (rows) => (rows.some((b) => b.status === 'sending') ? 3000 : false),
+  );
 
 export const useBroadcastAudience = () =>
   useQuery({
@@ -17,7 +19,11 @@ export const useBroadcastAudience = () =>
 
 export function useBroadcastMutations() {
   const qc = useQueryClient();
-  const invalidate = () => qc.invalidateQueries({ queryKey: ['broadcasts'] });
+  const invalidate = () => {
+    qc.invalidateQueries({ queryKey: ['broadcasts'] });
+    qc.invalidateQueries({ queryKey: ['broadcastAudience'] }); // messages left
+    qc.invalidateQueries({ queryKey: ['subscription'] });
+  };
   return {
     create: useMutation({
       mutationFn: (input: { name: string; message: string; segment: string; scheduledAt?: string }) =>

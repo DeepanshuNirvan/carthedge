@@ -191,7 +191,7 @@ func (s *Service) Businesses(ctx context.Context, search, status string, limit, 
 	where := "true"
 	args := []any{}
 	if search != "" {
-		args = append(args, "%"+search+"%")
+		args = append(args, httpx.Contains(search))
 		where += fmt.Sprintf(" and (b.name ilike $%d or b.email ilike $%d or b.code ilike $%d)", len(args), len(args), len(args))
 	}
 	if status != "" {

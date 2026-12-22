@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 
+	"carthedge/internal/httpx"
+
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -156,7 +158,7 @@ func (s *Service) List(ctx context.Context, bizID, search, segment string, riskO
 	where := "business_id = $1"
 	args := []any{bizID}
 	if search != "" {
-		args = append(args, "%"+search+"%")
+		args = append(args, httpx.Contains(search))
 		where += fmt.Sprintf(" and (name ilike $%d or phone like $%d)", len(args), len(args))
 	}
 	if segment != "" {
@@ -168,7 +170,7 @@ func (s *Service) List(ctx context.Context, bizID, search, segment string, riskO
 	}
 	args = append(args, limit, offset)
 	rows, err := s.pool.Query(ctx, baseSelect+` where `+where+
-		fmt.Sprintf(` order by last_order_at desc nulls last limit $%d offset $%d`, len(args)-1, len(args)), args...)
+		fmt.Sprintf(` order by last_order_at desc nulls last, id limit $%d offset $%d`, len(args)-1, len(args)), args...)
 	if err != nil {
 		return nil, err
 	}

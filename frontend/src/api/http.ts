@@ -24,6 +24,8 @@ type RequestOptions = {
   query?: Record<string, string | number | boolean | undefined>;
 };
 
+const unreachable = () => new ApiError(0, 'Could not reach CartHedge. Check your connection and try again.');
+
 let refreshing: Promise<boolean> | null = null;
 
 async function refreshSellerToken(): Promise<boolean> {
@@ -36,13 +38,18 @@ async function refreshSellerToken(): Promise<boolean> {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ refreshToken }),
       });
-      if (!res.ok) throw new Error();
+      if (res.status >= 500 || res.status === 429) throw unreachable();
+      if (!res.ok) {
+        clear();
+        return false;
+      }
       const tokens = (await res.json()) as Tokens;
       setTokens(tokens.accessToken, tokens.refreshToken);
       return true;
     } catch {
-      clear();
-      return false;
+      // only the server saying no ends the session: a deploy or a dropped
+      // signal must not log the seller out
+      throw unreachable();
     } finally {
       refreshing = null;
     }
@@ -50,7 +57,8 @@ async function refreshSellerToken(): Promise<boolean> {
   return refreshing;
 }
 
-export async function request<T>(path: string, opts: RequestOptions = {}): Promise<T> {
+/** One call with the session on it: renews an expired token once, and turns a refusal into an ApiError. */
+async function send(path: string, opts: RequestOptions = {}): Promise<Response> {
   const { method = 'GET', body, formData, auth = 'seller', query } = opts;
 
   let url = base + path;
@@ -108,7 +116,21 @@ export async function request<T>(path: string, opts: RequestOptions = {}): Promi
     if (res.status === 429 && code !== 'aiAllowanceUsed') message = 'Too many attempts, take a breath and retry in a minute.';
     throw new ApiError(res.status, message, code);
   }
-  return res.json() as Promise<T>;
+  return res;
+}
+
+export async function request<T>(path: string, opts: RequestOptions = {}): Promise<T> {
+  return (await send(path, opts)).json() as Promise<T>;
+}
+
+/** Saves a file the API produces, under the name the server gives it. */
+export async function download(path: string, query: RequestOptions['query'], fallbackName: string) {
+  const res = await send(path, { query });
+  const name = res.headers.get('content-disposition')?.match(/filename="([^"]+)"/)?.[1] ?? fallbackName;
+  const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(await res.blob()), download: name });
+  a.click();
+  // some phone browsers read the blob after the click returns
+  setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
 }
 
 export const get = <T>(path: string, query?: RequestOptions['query'], auth?: RequestOptions['auth']) =>

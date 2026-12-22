@@ -519,7 +519,11 @@ export function OptionsEditor({
                       aria-label={`Pieces of ${label} (empty = not counted)`}
                       inputMode="numeric"
                       value={r.stockQty}
-                      onChange={(e) => setRow(i, { stockQty: e.target.value.replace(/\D/g, '') })}
+                      onChange={(e) => {
+                        // a new count decides it: 0 is sold out, anything else is back on sale
+                        const stockQty = e.target.value.replace(/\D/g, '');
+                        setRow(i, stockQty === '' ? { stockQty } : { stockQty, inStock: Number(stockQty) > 0 });
+                      }}
                     />
                   </Cell>
                   <Cell label="In stock" show={head}>

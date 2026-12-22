@@ -1,13 +1,10 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { get, patch, post } from './http';
+import { PAGE_SIZE, usePaged } from './paged';
 import type { LinkCreateInput, ShareLink } from './types';
 
 export const useLinks = () =>
-  useQuery({
-    queryKey: ['links'],
-    queryFn: () => get<{ links: ShareLink[] }>('/api/v1/links'),
-    select: (d) => d.links,
-  });
+  usePaged(['links'], (page) => get<{ links: ShareLink[] }>('/api/v1/links', { page, limit: PAGE_SIZE }).then((d) => d.links));
 
 export function useLinkMutations() {
   const qc = useQueryClient();

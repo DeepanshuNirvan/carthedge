@@ -187,8 +187,8 @@ func (s *Service) resolve(ctx context.Context, q product.DB, bizID string, refs 
 		lines = append(lines, line)
 	}
 	for _, cl := range custom {
-		if cl.Name == "" || cl.Price <= 0 {
-			return nil, 0, errors.New("custom items need a name and positive price (paise)")
+		if cl.Name = strings.TrimSpace(cl.Name); cl.Name == "" || cl.Price <= 0 || cl.Price > httpx.MaxMoney || len([]rune(cl.Name)) > 200 {
+			return nil, 0, errors.New("custom items need a name (up to 200 characters) and a price up to ₹2 crore")
 		}
 		if cl.Qty < 1 {
 			cl.Qty = 1
@@ -313,8 +313,12 @@ func (p *CreateParams) check() error {
 	if p.Address.Line == "" || p.Address.Pincode == "" {
 		return errors.New("address line and pincode are required")
 	}
-	if p.Name == "" || p.Phone == "" {
+	if p.Name = strings.TrimSpace(p.Name); p.Name == "" || p.Phone == "" {
 		return errors.New("customer name and phone are required")
+	}
+	if len([]rune(p.Name)) > 120 || len([]rune(p.Email)) > 200 || len([]rune(p.Notes)) > 2000 ||
+		len([]rune(p.Address.Line)) > 500 || len([]rune(p.Address.City))+len([]rune(p.Address.State)) > 120 {
+		return errors.New("keep the name under 120 characters, the address under 500 and the note under 2,000")
 	}
 	p.BuyerGstin = strings.ToUpper(strings.TrimSpace(p.BuyerGstin))
 	if p.BuyerGstin != "" && !gst.ValidGSTIN(p.BuyerGstin) {
@@ -755,9 +759,10 @@ func (s *Service) SetStatus(ctx context.Context, bizID, orderID, newStatus, note
 	var status, code, phone, courierName, courierTracking, convID string
 	var customerID string
 	var total int
-	err := s.pool.QueryRow(ctx, `select o.status, o.order_code, o.customer_id, o.total, o.courier_name, o.courier_tracking_id,
+	var cod bool
+	err := s.pool.QueryRow(ctx, `select o.status, o.order_code, o.customer_id, o.total, o.payment_method='cod', o.courier_name, o.courier_tracking_id,
 		c.phone, coalesce(o.conversation_id::text, '') from orders o join customers c on c.id = o.customer_id
-		where o.id=$1 and o.business_id=$2`, orderID, bizID).Scan(&status, &code, &customerID, &total, &courierName, &courierTracking, &phone, &convID)
+		where o.id=$1 and o.business_id=$2`, orderID, bizID).Scan(&status, &code, &customerID, &total, &cod, &courierName, &courierTracking, &phone, &convID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -783,7 +788,9 @@ func (s *Service) SetStatus(ctx context.Context, bizID, orderID, newStatus, note
 	case "delivered":
 		s.customers.RecordDelivered(ctx, customerID, total)
 	case "rto":
-		s.customers.RecordRto(ctx, customerID)
+		if cod { // a prepaid parcel that bounced is not a buyer refusing to pay
+			s.customers.RecordRto(ctx, customerID)
+		}
 		s.restock(ctx, orderID)
 	case "cancelled":
 		s.restock(ctx, orderID)
@@ -951,7 +958,7 @@ type ListFilter struct {
 func (s *Service) List(ctx context.Context, bizID string, f ListFilter) ([]Order, error) {
 	where, args := f.sql(bizID)
 	args = append(args, f.Limit, f.Offset)
-	return s.query(ctx, where+fmt.Sprintf(" order by o.created_at desc limit $%d offset $%d", len(args)-1, len(args)), args...)
+	return s.query(ctx, where+fmt.Sprintf(" order by o.created_at desc, o.id limit $%d offset $%d", len(args)-1, len(args)), args...)
 }
 
 func (f ListFilter) sql(bizID string) (string, []any) {
@@ -981,11 +988,14 @@ func (f ListFilter) sql(bizID string) (string, []any) {
 		add("o.created_at < ($%d::date + 1)::timestamp at time zone 'Asia/Kolkata'", f.To)
 	}
 	if f.Search != "" {
-		args = append(args, "%"+f.Search+"%")
+		args = append(args, httpx.Contains(f.Search))
 		where += fmt.Sprintf(" and (o.order_code ilike $%d or c.name ilike $%d or c.phone like $%d)", len(args), len(args), len(args))
 	}
 	return where, args
 }
+
+// boardLane is how many cards one lane carries; the list view has the rest.
+const boardLane = 60
 
 // Board returns the kanban: counts per status plus recent orders per column.
 func (s *Service) Board(ctx context.Context, bizID string) (map[string]any, error) {
@@ -1005,8 +1015,11 @@ func (s *Service) Board(ctx context.Context, bizID string) (map[string]any, erro
 	}
 	rows.Close()
 
-	orders, err := s.query(ctx, `o.business_id=$1 and o.created_at > now() - interval '60 days'
-		order by o.created_at desc limit 300`, bizID)
+	// a share of cards per lane: one cap over the whole board let a busy lane
+	// push every other lane's older cards off it
+	orders, err := s.query(ctx, `o.id in (select l.id from unnest($2::text[]) st, lateral (
+			select id from orders where business_id=$1 and status = st and created_at > now() - interval '60 days'
+			order by created_at desc limit $3) l) order by o.created_at desc`, bizID, Statuses, boardLane)
 	if err != nil {
 		return nil, err
 	}
@@ -1079,15 +1092,38 @@ func (s *Service) RemindAbandoned(ctx context.Context, can func(ctx context.Cont
 	if h := time.Now().In(shop.IST).Hour(); h < 10 || h >= 20 {
 		return 0, nil
 	}
+	// only sellers whose reminders can really leave: claiming the rest would
+	// show their buyers as reminded when nothing was sent
+	bizRows, err := s.pool.Query(ctx, `select distinct business_id::text from checkout_sessions
+		where verified_at between now() - interval '24 hours' and now() - interval '1 hour'`)
+	if err != nil {
+		return 0, err
+	}
+	all, err := pgx.CollectRows(bizRows, pgx.RowTo[string])
+	if err != nil {
+		return 0, err
+	}
+	ready := []string{}
+	for _, id := range all {
+		if can(ctx, id, "recovery") && s.notify.OfferReady(ctx, id) == nil {
+			ready = append(ready, id)
+		}
+	}
+	if len(ready) == 0 {
+		return 0, nil
+	}
+	// a reminder is marketing to WhatsApp and to the law: only to a buyer who
+	// said yes to this shop's offers
 	rows, err := s.pool.Query(ctx, `update checkout_sessions cs set reminded_at=now()
 		from businesses b
-		where b.id = cs.business_id and b.status='active'
+		where b.id = cs.business_id and b.status='active' and cs.business_id = any($1::uuid[])
+		and exists (select 1 from customers c where c.business_id = cs.business_id and c.phone = cs.phone and c.marketing_opt_in)
 		and cs.verified_at between now() - interval '24 hours' and now() - interval '1 hour'
 		and (cs.reminded_at is null or cs.reminded_at < now() - interval '7 days')
 		and coalesce((b.checkout_rules->>'recovery')::boolean, true)
 		and not exists (select 1 from orders o join customers c on c.id = o.customer_id
 			where o.business_id = cs.business_id and c.phone = cs.phone and o.created_at > cs.verified_at)
-		returning cs.business_id, cs.phone, cs.items, cs.link_token, b.code, b.name`)
+		returning cs.business_id, cs.phone, cs.items, cs.link_token, b.code, b.name`, ready)
 	if err != nil {
 		return 0, err
 	}
@@ -1107,9 +1143,6 @@ func (s *Service) RemindAbandoned(ctx context.Context, can func(ctx context.Cont
 	rows.Close()
 	sent := 0
 	for _, d := range list {
-		if !can(ctx, d.bizID, "recovery") {
-			continue
-		}
 		link := s.baseURL + "/s/" + d.code
 		if d.token != "" {
 			link = s.baseURL + "/l/" + d.code + "/" + d.token
@@ -1119,8 +1152,10 @@ func (s *Service) RemindAbandoned(ctx context.Context, can func(ctx context.Cont
 			what = names
 		}
 		msg := fmt.Sprintf("Hi! You were checking out %s at %s. It is still waiting for you — finish your order here: %s", what, d.name, link)
-		if err := s.notify.Offer(ctx, d.bizID, d.phone, msg); err != nil {
+		if err := s.notify.Offer(ctx, notify.Offer{BusinessID: d.bizID, Phone: d.phone, Text: msg}); err != nil {
 			s.log.Warn("abandoned checkout reminder failed", "businessId", d.bizID, "err", err)
+			// not reminded after all: the seller sees them as still to follow up
+			s.pool.Exec(ctx, `update checkout_sessions set reminded_at=null where business_id=$1 and phone=$2`, d.bizID, d.phone)
 			continue
 		}
 		sent++

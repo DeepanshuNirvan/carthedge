@@ -64,7 +64,7 @@ func (h *Handler) Dashboard(w http.ResponseWriter, r *http.Request) {
 	out["codAtRisk"] = codAtRisk
 
 	var totalCustomers, repeatCustomers int
-	h.pool.QueryRow(ctx, `select count(*), count(*) filter (where orders_count > 1) from customers where business_id=$1`,
+	h.pool.QueryRow(ctx, `select count(*) filter (where orders_count > 0), count(*) filter (where orders_count > 1) from customers where business_id=$1`,
 		bizID).Scan(&totalCustomers, &repeatCustomers)
 	out["totalCustomers"] = totalCustomers
 	repeatRate := 0.0
@@ -73,13 +73,10 @@ func (h *Handler) Dashboard(w http.ResponseWriter, r *http.Request) {
 	}
 	out["repeatRatePercent"] = int(repeatRate + 0.5)
 
-	rto, err := h.rtoSavings(ctx, bizID)
+	from, to := monthOf(time.Now())
+	rto, err := h.rtoSavings(ctx, bizID, from, to)
 	if err == nil {
 		out["rtoMeter"] = rto
-	}
-	quota, err := h.quotaUsage(ctx, bizID, monthOrders)
-	if err == nil {
-		out["quota"] = quota
 	}
 
 	raw, _ := json.Marshal(out)
@@ -88,68 +85,77 @@ func (h *Handler) Dashboard(w http.ResponseWriter, r *http.Request) {
 	w.Write(raw)
 }
 
+// codOutcomes counts the COD parcels that were delivered or refused inside a
+// window. The day comes from the order's own history: updated_at also moves
+// when a refund or a note touches an old order, and would drag it into this
+// month. It still narrows the scan, as nothing can settle after it.
+func (h *Handler) codOutcomes(ctx context.Context, bizID string, from, to time.Time) (delivered, rto int, avgValue float64, err error) {
+	err = h.pool.QueryRow(ctx, `select count(*) filter (where status='delivered'), count(*) filter (where status='rto'),
+		coalesce(avg(total), 0) from (
+			select o.status, o.total, coalesce((select max(e.created_at) from order_events e
+				where e.order_id = o.id and e.status = o.status), o.updated_at) settled
+			from orders o where o.business_id=$1 and o.payment_method='cod'
+			and o.status in ('delivered','rto') and o.updated_at >= $2) t
+		where settled >= $2 and settled < $3`, bizID, from, to).Scan(&delivered, &rto, &avgValue)
+	return
+}
+
 // rtoSavings: baseline RTO% (industry default, seller-tunable) vs the seller's
-// actual COD outcome rate this month, priced at their average COD order value.
-func (h *Handler) rtoSavings(ctx context.Context, bizID string) (httpx.M, error) {
+// actual COD outcome rate in the month, priced at their average COD order value.
+func (h *Handler) rtoSavings(ctx context.Context, bizID string, from, to time.Time) (httpx.M, error) {
 	var baseline int
 	if err := h.pool.QueryRow(ctx, `select baseline_rto_percent from businesses where id=$1`, bizID).Scan(&baseline); err != nil {
 		return nil, err
 	}
-	var delivered, rto int
-	var avgValue float64
-	err := h.pool.QueryRow(ctx, `select
-		count(*) filter (where status='delivered'),
-		count(*) filter (where status='rto'),
-		coalesce(avg(total), 0)
-		from orders where business_id=$1 and payment_method='cod'
-		and status in ('delivered','rto') and updated_at >= (date_trunc('month', now() at time zone 'Asia/Kolkata') at time zone 'Asia/Kolkata')`, bizID).Scan(&delivered, &rto, &avgValue)
+	delivered, rto, avgValue, err := h.codOutcomes(ctx, bizID, from, to)
 	if err != nil {
 		return nil, err
 	}
 	outcomes := delivered + rto
-	actualPercent := 0
-	savedPaise := 0
-	if outcomes > 0 {
-		actualPercent = rto * 100 / outcomes
-		if actualPercent < baseline {
-			savedPaise = (baseline - actualPercent) * outcomes * int(avgValue) / 100
-		}
-	}
+	// parcels the old refusal rate would have lost, less the ones really lost
+	saved := max(float64(baseline*outcomes)/100-float64(rto), 0) * avgValue
 	return httpx.M{
 		"baselinePercent": baseline,
-		"actualPercent":   actualPercent,
+		"actualPercent":   percent(rto, outcomes),
 		"codOutcomes":     outcomes,
-		"savedThisMonth":  savedPaise,
+		"savedThisMonth":  int64(saved + 0.5),
 	}, nil
 }
 
-// quotaUsage compares month order count with the plan quota and prices the overage.
-func (h *Handler) quotaUsage(ctx context.Context, bizID string, monthOrders int) (httpx.M, error) {
-	var quota, perOrderFee int
-	var planName string
-	err := h.pool.QueryRow(ctx, `select p.order_quota, p.per_order_fee, p.name
-		from subscriptions s join plans p on p.id = s.plan_id where s.business_id=$1`, bizID).Scan(&quota, &perOrderFee, &planName)
-	if err != nil {
-		return nil, err
+// percent is part of whole to the nearest whole percent.
+func percent(part, whole int) int {
+	if whole == 0 {
+		return 0
 	}
-	overage := max(monthOrders-quota, 0)
-	return httpx.M{
-		"plan": planName, "used": monthOrders, "included": quota,
-		"overageOrders": overage, "overageFee": overage * perOrderFee,
-	}, nil
+	return (part*200 + whole) / (2 * whole)
 }
 
-// Sales returns a daily revenue/orders series for the last N days (default 30).
+// monthOf is the Indian calendar month holding t: its start and the next one's.
+func monthOf(t time.Time) (from, to time.Time) {
+	t = t.In(ist)
+	from = time.Date(t.Year(), t.Month(), 1, 0, 0, 0, 0, ist)
+	return from, from.AddDate(0, 1, 0)
+}
+
+// window reads ?days= (1 to 90, else 30) as whole Indian days ending today, so
+// the first day on a chart is never half a day.
+func window(r *http.Request) (days int, from time.Time) {
+	days, err := strconv.Atoi(r.URL.Query().Get("days"))
+	if err != nil || days < 1 || days > 90 {
+		days = 30
+	}
+	now := time.Now().In(ist)
+	return days, time.Date(now.Year(), now.Month(), now.Day()-days+1, 0, 0, 0, 0, ist)
+}
+
+// Sales returns a daily revenue/orders series for the last ?days= (default 30).
 func (h *Handler) Sales(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	days := 30
-	if r.URL.Query().Get("days") == "90" {
-		days = 90
-	}
+	_, from := window(r)
 	rows, err := h.pool.Query(ctx, `select (created_at at time zone 'Asia/Kolkata')::date, count(*), coalesce(sum(total),0)
-		from orders where business_id=$1 and created_at > now() - make_interval(days => $2)
+		from orders where business_id=$1 and created_at >= $2
 		and status not in ('cancelled','rto')
-		group by 1 order by 1`, middleware.BusinessID(ctx), days)
+		group by 1 order by 1`, middleware.BusinessID(ctx), from)
 	if err != nil {
 		httpx.Err(w, http.StatusInternalServerError, "could not load sales")
 		return
@@ -174,15 +180,21 @@ func (h *Handler) Sales(w http.ResponseWriter, r *http.Request) {
 	httpx.OK(w, httpx.M{"series": series})
 }
 
-// TopProducts aggregates order lines from the item snapshots.
+// topProductsSQL ranks products by what their lines sold for since $2. A
+// product renamed on the way is one row under its latest name; custom lines
+// have no product and group by name.
+const topProductsSQL = `select coalesce(i->>'productId',''), (array_agg(i->>'name' order by o.created_at desc))[1],
+	sum((i->>'qty')::bigint)::bigint, sum((i->>'qty')::bigint * (i->>'price')::bigint)::bigint
+	from orders o, jsonb_array_elements(o.items) i
+	where o.business_id=$1 and o.created_at >= $2 and o.status not in ('cancelled','rto')
+	group by coalesce(i->>'productId',''), case when coalesce(i->>'productId','') = '' then i->>'name' end
+	order by 4 desc limit $3`
+
+// TopProducts aggregates order lines from the item snapshots over ?days=.
 func (h *Handler) TopProducts(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	rows, err := h.pool.Query(ctx, `select coalesce(i->>'productId',''), i->>'name',
-		sum((i->>'qty')::int), sum((i->>'qty')::int * (i->>'price')::int)
-		from orders o, jsonb_array_elements(o.items) i
-		where o.business_id=$1 and o.created_at > now() - interval '90 days'
-		and o.status not in ('cancelled','rto')
-		group by 1, 2 order by 4 desc limit 10`, middleware.BusinessID(ctx))
+	_, from := window(r)
+	rows, err := h.pool.Query(ctx, topProductsSQL, middleware.BusinessID(ctx), from, 10)
 	if err != nil {
 		httpx.Err(w, http.StatusInternalServerError, "could not load products report")
 		return
@@ -220,18 +232,16 @@ func (h *Handler) Insights(w http.ResponseWriter, r *http.Request) {
 		Revenue int64  `json:"revenue"`
 	}
 	best := []seller{}
-	rows, err := h.pool.Query(ctx, `select i->>'name', sum((i->>'qty')::int), sum((i->>'qty')::int * (i->>'price')::int)
-		from orders o, jsonb_array_elements(o.items) i
-		where o.business_id=$1 and o.created_at >= (date_trunc('month', now() at time zone 'Asia/Kolkata') at time zone 'Asia/Kolkata')
-		and o.status not in ('cancelled','rto')
-		group by 1 order by 3 desc limit 5`, bizID)
+	month, monthEnd := monthOf(time.Now())
+	rows, err := h.pool.Query(ctx, topProductsSQL, bizID, month, 5)
 	if err != nil {
 		httpx.Err(w, http.StatusInternalServerError, "could not load insights")
 		return
 	}
 	for rows.Next() {
 		var s seller
-		if rows.Scan(&s.Name, &s.Units, &s.Revenue) == nil {
+		var id string
+		if rows.Scan(&id, &s.Name, &s.Units, &s.Revenue) == nil {
 			best = append(best, s)
 		}
 	}
@@ -280,14 +290,9 @@ func (h *Handler) Insights(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	if rto, err := h.rtoSavings(ctx, bizID); err == nil {
-		var prevDelivered, prevRto int
-		h.pool.QueryRow(ctx, `select count(*) filter (where status='delivered'), count(*) filter (where status='rto')
-			from orders where business_id=$1 and payment_method='cod'
-			and updated_at >= (date_trunc('month', now() at time zone 'Asia/Kolkata') at time zone 'Asia/Kolkata') - interval '1 month'
-			and updated_at < (date_trunc('month', now() at time zone 'Asia/Kolkata') at time zone 'Asia/Kolkata')`, bizID).Scan(&prevDelivered, &prevRto)
-		if prev := prevDelivered + prevRto; prev > 0 {
-			rto["lastMonthPercent"] = prevRto * 100 / prev
+	if rto, err := h.rtoSavings(ctx, bizID, month, monthEnd); err == nil {
+		if delivered, refused, _, err := h.codOutcomes(ctx, bizID, month.AddDate(0, -1, 0), month); err == nil && delivered+refused > 0 {
+			rto["lastMonthPercent"] = percent(refused, delivered+refused)
 		}
 		out["rtoTrend"] = rto
 	}
@@ -299,13 +304,10 @@ func (h *Handler) Insights(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) MonthlyReport(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	bizID := middleware.BusinessID(ctx)
-	month := r.URL.Query().Get("month")
-	start, err := time.ParseInLocation("2006-01", month, ist)
-	if err != nil {
-		now := time.Now().In(ist)
-		start = time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, ist)
+	start, end := monthOf(time.Now())
+	if t, err := time.ParseInLocation("2006-01", r.URL.Query().Get("month"), ist); err == nil {
+		start, end = monthOf(t)
 	}
-	end := start.AddDate(0, 1, 0)
 
 	if r.URL.Query().Get("format") == "csv" {
 		h.exportCSV(w, r, bizID, start, end)
@@ -341,13 +343,15 @@ func (h *Handler) MonthlyReport(w http.ResponseWriter, r *http.Request) {
 		from orders where business_id=$1 and created_at >= $2 and created_at < $3`, bizID, start, end).Scan(
 		&revenue, &codRevenue, &prepaidRevenue)
 
-	quota, _ := h.quotaUsage(ctx, bizID, total)
-	rto, _ := h.rtoSavings(ctx, bizID)
-
+	// money handed back this month, whenever the order was placed
+	var refunded int64
+	h.pool.QueryRow(ctx, `select coalesce(sum(amount), 0) from refunds where business_id=$1 and status='processed'
+		and processed_at >= $2 and processed_at < $3`, bizID, start, end).Scan(&refunded)
+	rto, _ := h.rtoSavings(ctx, bizID, start, end)
 	httpx.OK(w, httpx.M{
 		"month": start.Format("2006-01"), "orders": total, "ordersByStatus": byStatus,
 		"revenue": revenue, "codRevenue": codRevenue, "prepaidRevenue": prepaidRevenue,
-		"quota": quota, "rtoMeter": rto,
+		"refunded": refunded, "rtoMeter": rto,
 	})
 }
 
@@ -356,8 +360,11 @@ func (h *Handler) MonthlyReport(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) exportCSV(w http.ResponseWriter, r *http.Request, bizID string, start, end time.Time) {
 	rows, err := h.pool.Query(r.Context(), `select o.order_code, o.created_at, c.name, c.phone,
 		coalesce(o.address->>'city', ''), coalesce(o.address->>'pincode', ''),
-		o.payment_method, o.payment_status, o.status,
-		o.subtotal, o.discount, o.shipping, o.total, coalesce(i.invoice_number, '')
+		o.payment_method,
+		case when o.payment_method='cod' and o.status='delivered' and o.payment_status in ('pending','token_paid') then 'collected' else o.payment_status end, o.status,
+		o.subtotal, o.discount, o.prepaid_discount, o.shipping, o.cod_fee, o.total,
+		(select coalesce(sum(f.amount), 0) from refunds f where f.order_id = o.id and f.status='processed')::bigint,
+		coalesce(i.invoice_number, ''), coalesce(o.buyer_gstin, '')
 		from orders o join customers c on c.id = o.customer_id
 		left join invoices i on i.order_id = o.id
 		where o.business_id=$1 and o.created_at >= $2 and o.created_at < $3
@@ -370,21 +377,24 @@ func (h *Handler) exportCSV(w http.ResponseWriter, r *http.Request, bizID string
 
 	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
 	w.Header().Set("Content-Disposition", `attachment; filename="carthedge-`+start.Format("2006-01")+`.csv"`)
+	// Excel reads a CSV as the local code page without this mark, and turns
+	// Hindi names into noise
+	w.Write([]byte("\ufeff"))
 	cw := csv.NewWriter(w)
 	defer cw.Flush()
 	cw.Write([]string{"orderCode", "date", "customer", "phone", "city", "pincode", "paymentMethod",
-		"paymentStatus", "status", "subtotal", "discount", "shipping", "total", "invoiceNumber"})
+		"paymentStatus", "status", "subtotal", "discount", "prepaidDiscount", "shipping", "codFee", "total", "refunded", "invoiceNumber", "buyerGstin"})
 
 	for rows.Next() {
-		var code, name, phone, city, pincode, method, payStatus, status, invoice string
+		var code, name, phone, city, pincode, method, payStatus, status, invoice, buyerGstin string
 		var createdAt time.Time
-		var subtotal, discount, shipping, total int
+		var subtotal, discount, prepaid, shipping, codFee, total, refunded int
 		if err := rows.Scan(&code, &createdAt, &name, &phone, &city, &pincode, &method, &payStatus, &status,
-			&subtotal, &discount, &shipping, &total, &invoice); err != nil {
+			&subtotal, &discount, &prepaid, &shipping, &codFee, &total, &refunded, &invoice, &buyerGstin); err != nil {
 			return // headers are already out; truncate rather than write a broken body
 		}
 		cw.Write([]string{code, createdAt.In(ist).Format("2006-01-02"), cell(name), phone, cell(city), pincode, method, payStatus, status,
-			rupees(subtotal), rupees(discount), rupees(shipping), rupees(total), invoice})
+			rupees(subtotal), rupees(discount), rupees(prepaid), rupees(shipping), rupees(codFee), rupees(total), rupees(refunded), invoice, buyerGstin})
 	}
 }
 

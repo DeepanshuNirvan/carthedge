@@ -28,8 +28,9 @@ export function formatRupees(paise: number) {
 export function formatPaiseCompact(paise: number) {
   const r = Math.abs(paise) / 100;
   const sign = paise < 0 ? '-' : '';
-  if (r >= 1e7) return `${sign}₹${(r / 1e7).toFixed(r >= 1e8 ? 0 : 1)}Cr`;
-  if (r >= 1e5) return `${sign}₹${(r / 1e5).toFixed(r >= 1e6 ? 0 : 1)}L`;
+  // thresholds sit where the smaller unit would round up to 100k or 100L
+  if (r >= 99.95e5) return `${sign}₹${(r / 1e7).toFixed(r >= 1e8 ? 0 : 1)}Cr`;
+  if (r >= 99_950) return `${sign}₹${(r / 1e5).toFixed(r >= 1e6 ? 0 : 1)}L`;
   if (r >= 1e3) return `${sign}₹${(r / 1e3).toFixed(1)}k`;
   return inr.format(paise / 100);
 }

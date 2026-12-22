@@ -131,7 +131,7 @@ func TestOffers(t *testing.T) {
 		t.Fatalf("in review: %v", err)
 	}
 	setCredits(10)
-	if err := svc.Offer(ctx, biz, "919876543210", "hi"); !errors.Is(err, notify.ErrOfferTemplateWait) || credits() != 10 {
+	if err := svc.Offer(ctx, notify.Offer{BusinessID: biz, Phone: "919876543210", Text: "hi"}); !errors.Is(err, notify.ErrOfferTemplateWait) || credits() != 10 {
 		t.Fatalf("send during review: %v, credits %d", err, credits())
 	}
 	mu.Lock()
@@ -145,18 +145,27 @@ func TestOffers(t *testing.T) {
 		t.Fatal("template submitted twice")
 	}
 
-	if err := svc.Offer(ctx, biz, "919876543210", "New drop!\nFlat 20% off"); err != nil || credits() != 9 || sent.Load() != 1 {
+	if err := svc.Offer(ctx, notify.Offer{BusinessID: biz, Phone: "9876543210", Text: "New drop!\nFlat 20% off"}); err != nil || credits() != 9 || sent.Load() != 1 {
 		t.Fatalf("send: %v credits %d sent %d", err, credits(), sent.Load())
 	}
 	tpl := lastBody["template"].(map[string]any)
 	params := tpl["components"].([]any)[0].(map[string]any)["parameters"].([]any)
 	if tpl["name"] != offerTemplate || params[0].(map[string]any)["text"] != "Ritu Kurtis" ||
-		params[1].(map[string]any)["text"] != "New drop! Flat 20% off" || lastBody["from"] != phone {
+		params[1].(map[string]any)["text"] != "New drop! Flat 20% off" || lastBody["from"] != phone || lastBody["to"] != "+919876543210" {
 		t.Fatalf("payload: %+v", lastBody)
 	}
 
+	// WhatsApp takes it, then turns it down: the credit comes back once
+	for range 3 {
+		svc.offerReport(ctx, partnerReport{Wamid: "wamid.x", Status: "failed", Code: "131049"})
+	}
+	if credits() != 10 {
+		t.Fatalf("late failure: %d credits, want 10", credits())
+	}
+	setCredits(9)
+
 	failSends.Store(true)
-	if err := svc.Offer(ctx, biz, "919876543210", "x"); err == nil || credits() != 9 {
+	if err := svc.Offer(ctx, notify.Offer{BusinessID: biz, Phone: "919876543210", Text: "x"}); err == nil || credits() != 9 {
 		t.Fatalf("refused send: %v, credits %d (must be given back)", err, credits())
 	}
 	failSends.Store(false)
@@ -168,7 +177,7 @@ func TestOffers(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			switch err := svc.Offer(ctx, biz, "919876543210", "x"); {
+			switch err := svc.Offer(ctx, notify.Offer{BusinessID: biz, Phone: "919876543210", Text: "x"}); {
 			case err == nil:
 				ok.Add(1)
 			case errors.Is(err, notify.ErrNoOfferCredits):
@@ -188,7 +197,7 @@ func TestOffers(t *testing.T) {
 	setCredits(5)
 	planHasNumber.Store(false)
 	before := sent.Load()
-	if err := svc.Offer(ctx, biz, "919876543210", "x"); !errors.Is(err, notify.ErrNoOwnWhatsApp) || credits() != 5 || sent.Load() != before {
+	if err := svc.Offer(ctx, notify.Offer{BusinessID: biz, Phone: "919876543210", Text: "x"}); !errors.Is(err, notify.ErrNoOwnWhatsApp) || credits() != 5 || sent.Load() != before {
 		t.Fatalf("add-on off: %v credits %d", err, credits())
 	}
 	// and neither do ordinary replies on that number

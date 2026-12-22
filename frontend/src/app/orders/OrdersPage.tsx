@@ -4,7 +4,7 @@ import { AlertTriangle, Check, ChevronLeft, ChevronRight, KanbanSquare, LayoutLi
 import type { Order, OrderStatus } from '@/api/types';
 import { orderStatuses } from '@/api/types';
 import { useQueryClient } from '@tanstack/react-query';
-import { useOrderBoard, useOrderMutations, useOrders } from '@/api/orders';
+import { useOrderBoard, useOrderList, useOrderMutations, useOrders } from '@/api/orders';
 import { useReturns } from '@/api/aftersale';
 import { PageHeader } from '../shell/PageHeader';
 import { OrderDrawer } from './OrderDrawer';
@@ -17,6 +17,7 @@ import { MoneyText } from '@/ui/MoneyText';
 import { StatusChip } from '@/ui/Badge';
 import { Table, Td, Th, Tr } from '@/ui/Table';
 import { Tabs } from '@/ui/Tabs';
+import { LoadMore } from '@/ui/LoadMore';
 import { Skeleton } from '@/ui/Skeleton';
 import { EmptyState } from '@/ui/EmptyState';
 import { Modal } from '@/ui/Modal';
@@ -134,9 +135,8 @@ export default function OrdersPage() {
   const [dropTarget, setDropTarget] = useState<OrderStatus | null>(null);
 
   const { data: board, isLoading } = useOrderBoard();
-  const { data: tableOrders, isLoading: tableLoading } = useOrders(
-    view === 'table' ? { search, payment, status: statusFilter, limit: 100 } : { limit: 0 },
-  );
+  const list = useOrderList({ search, payment, status: statusFilter }, view === 'table');
+  const { data: tableOrders, isLoading: tableLoading } = list;
   const { setStatus } = useOrderMutations();
   const qc = useQueryClient();
   const boardRef = useRef<HTMLDivElement>(null);
@@ -315,7 +315,24 @@ export default function OrdersPage() {
                     <Skeleton className="h-24" />
                   </>
                 ) : col.orders.length > 0 ? (
-                  col.orders.map((o) => <OrderCard key={o.id} order={o} onOpen={() => setOpenOrderId(o.id)} />)
+                  <>
+                    {col.orders.map((o) => (
+                      <OrderCard key={o.id} order={o} onOpen={() => setOpenOrderId(o.id)} />
+                    ))}
+                    {/* a lane carries its newest cards; say so rather than end as if that were all */}
+                    {(board?.columns[col.status].length ?? 0) < (board?.counts[col.status] ?? 0) && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setStatusFilter(col.status);
+                          setView('table');
+                        }}
+                        className="min-h-11 rounded-md px-1 text-center text-xs font-medium text-jade-ink hover:underline"
+                      >
+                        See all {(board?.counts[col.status] ?? 0).toLocaleString('en-IN')} in the list
+                      </button>
+                    )}
+                  </>
                 ) : (board?.counts[col.status] ?? 0) > 0 ? (
                   <LaneFallback status={col.status} filter={filterCard} onOpen={setOpenOrderId} />
                 ) : (
@@ -352,13 +369,13 @@ export default function OrdersPage() {
                   <Th className="w-10">
                     <input
                       type="checkbox"
-                      aria-label="Select all orders shown"
+                      aria-label="Select the orders shown, up to 100"
                       className="size-4 accent-jade-500"
-                      checked={selected.length > 0 && selected.length === tableOrders.length}
-                      onChange={(e) => setSelected(e.target.checked ? tableOrders.map((o) => o.id) : [])}
+                      checked={selected.length > 0 && selected.length === Math.min(tableOrders.length, 100)}
+                      onChange={(e) => setSelected(e.target.checked ? tableOrders.slice(0, 100).map((o) => o.id) : [])}
                     />
                   </Th>
-                  <Th>Order</Th>
+                  <Th className="hidden sm:table-cell">Order</Th>
                   <Th>Buyer</Th>
                   <Th className="hidden sm:table-cell">Items</Th>
                   <Th className="hidden sm:table-cell">Payment</Th>
@@ -369,7 +386,7 @@ export default function OrdersPage() {
               <tbody>
                 {tableOrders.map((o) => (
                   <Tr key={o.id} onClick={() => setOpenOrderId(o.id)} className="cursor-pointer">
-                    <Td onClick={(e) => e.stopPropagation()} className="w-10">
+                    <Td onClick={(e) => e.stopPropagation()} className="w-10 pr-0 sm:pr-4">
                       <input
                         type="checkbox"
                         aria-label={`Select order ${o.code}`}
@@ -378,10 +395,13 @@ export default function OrdersPage() {
                         onChange={(e) => setSelected((s) => (e.target.checked ? [...s, o.id] : s.filter((x) => x !== o.id)))}
                       />
                     </Td>
-                    <Td className="font-mono text-xs">{o.code}</Td>
+                    <Td className="hidden font-mono text-xs sm:table-cell">{o.code}</Td>
                     <Td>
-                      <p className="font-medium text-hi">{o.customerName}</p>
-                      <p className="font-mono text-xs text-low">{o.customerPhone}</p>
+                      <p className="break-words font-medium text-hi">{o.customerName}</p>
+                      <p className="font-mono text-xs text-low">
+                        <span className="sm:hidden">{o.code}</span>
+                        <span className="hidden sm:inline">{o.customerPhone}</span>
+                      </p>
                     </Td>
                     <Td className="hidden max-w-52 truncate text-mid sm:table-cell">
                       {o.items.map((i) => `${i.qty}× ${i.name}`).join(', ')}
@@ -404,6 +424,7 @@ export default function OrdersPage() {
               message="Try clearing the filters, or share a checkout link to get orders flowing."
             />
           )}
+          <LoadMore list={list} noun="orders" />
         </>
       )}
 

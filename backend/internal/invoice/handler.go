@@ -430,7 +430,7 @@ func scanInvoice(row pgx.Row, inv *Invoice) error {
 
 func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 	limit, offset := httpx.Page(r)
-	rows, err := h.pool.Query(r.Context(), listSelect+` where i.business_id=$1 order by i.created_at desc limit $2 offset $3`,
+	rows, err := h.pool.Query(r.Context(), listSelect+` where i.business_id=$1 order by i.created_at desc, i.id limit $2 offset $3`,
 		middleware.BusinessID(r.Context()), limit, offset)
 	if err != nil {
 		httpx.Err(w, http.StatusInternalServerError, "could not load invoices")

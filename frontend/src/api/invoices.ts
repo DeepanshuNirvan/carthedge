@@ -1,13 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { get, post } from './http';
+import { PAGE_SIZE, usePaged } from './paged';
 import type { Invoice, InvoiceCreateInput, PlatformInvoice } from './types';
 
 export const useInvoices = () =>
-  useQuery({
-    queryKey: ['invoices'],
-    queryFn: () => get<{ invoices: Invoice[] }>('/api/v1/invoices'),
-    select: (d) => d.invoices,
-  });
+  usePaged(['invoices', 'list'], (page) =>
+    get<{ invoices: Invoice[] }>('/api/v1/invoices', { page, limit: PAGE_SIZE }).then((d) => d.invoices),
+  );
 
 export const useInvoice = (id: string | undefined) =>
   useQuery({

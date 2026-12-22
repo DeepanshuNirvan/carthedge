@@ -144,6 +144,7 @@ var errPartner = errors.New("ycloud request failed")
 type partnerStatus struct {
 	code int
 	msg  string
+	body []byte
 }
 
 func (e *partnerStatus) Error() string { return e.msg }
@@ -217,15 +218,17 @@ func (c *Client) createPartnerTemplate(ctx context.Context, wabaID, name, lang, 
 
 // sendPartnerTemplate delivers an approved template with its body
 // parameters. YCloud answers once WhatsApp has the message; a "failed"
-// answer is a refusal, not a send.
-func (c *Client) sendPartnerTemplate(ctx context.Context, from, to, name, lang string, params []string) error {
+// answer is a refusal, not a send. It returns Meta's message id; a refusal is
+// a *refusal carrying Meta's code.
+func (c *Client) sendPartnerTemplate(ctx context.Context, from, to, name, lang string, params []string) (string, error) {
 	ps := make([]map[string]string, len(params))
 	for i, p := range params {
 		ps[i] = map[string]string{"type": "text", "text": p}
 	}
 	var out struct {
+		Wamid        string `json:"wamid"`
 		Status       string `json:"status"`
-		ErrorCode    string `json:"errorCode"`
+		ErrorCode    any    `json:"errorCode"`
 		ErrorMessage string `json:"errorMessage"`
 	}
 	err := c.ycloud(ctx, "/whatsapp/messages/sendDirectly", map[string]any{
@@ -234,9 +237,72 @@ func (c *Client) sendPartnerTemplate(ctx context.Context, from, to, name, lang s
 			"components": []map[string]any{{"type": "body", "parameters": ps}}},
 	}, &out)
 	if err == nil && out.Status == "failed" {
-		err = fmt.Errorf("%w: template send failed: %s %s", errPartner, out.ErrorCode, out.ErrorMessage)
+		return "", &refusal{code: codeOf(out.ErrorCode), msg: out.ErrorMessage}
 	}
-	return err
+	if st := (*partnerStatus)(nil); errors.As(err, &st) {
+		var e struct {
+			Error struct {
+				Code     any    `json:"code"`
+				Message  string `json:"message"`
+				WhatsApp struct {
+					Code    any    `json:"code"`
+					Message string `json:"message"`
+				} `json:"whatsappApiError"`
+			} `json:"error"`
+		}
+		json.Unmarshal(st.body, &e)
+		r := &refusal{http: st.code, code: codeOf(e.Error.WhatsApp.Code), msg: e.Error.Message}
+		if r.code == "" {
+			r.code = codeOf(e.Error.Code)
+		}
+		return "", r
+	}
+	return out.Wamid, err
+}
+
+// refusal is WhatsApp (or the partner) turning one message down.
+type refusal struct {
+	http int    // the partner's HTTP status, 0 when it accepted the call
+	code string // Meta's error code when there is one
+	msg  string
+}
+
+func (r *refusal) Error() string {
+	return fmt.Sprintf("ycloud refused: http %d code %s %s", r.http, r.code, r.msg)
+}
+func (r *refusal) Unwrap() error { return errPartner }
+
+// codeOf reads an error code sent as a number or as text.
+func codeOf(v any) string {
+	switch c := v.(type) {
+	case string:
+		return c
+	case float64:
+		return strconv.Itoa(int(c))
+	}
+	return ""
+}
+
+// partnerReport is WhatsApp's word on a message sent earlier.
+type partnerReport struct {
+	Wamid, Status, Code, Message string
+}
+
+// parseReport reads a YCloud whatsapp.message.updated event.
+func parseReport(body []byte) (partnerReport, bool) {
+	var ev struct {
+		Type string `json:"type"`
+		M    struct {
+			Wamid        string `json:"wamid"`
+			Status       string `json:"status"`
+			ErrorCode    any    `json:"errorCode"`
+			ErrorMessage string `json:"errorMessage"`
+		} `json:"whatsappMessage"`
+	}
+	if json.Unmarshal(body, &ev) != nil || ev.Type != "whatsapp.message.updated" || ev.M.Wamid == "" {
+		return partnerReport{}, false
+	}
+	return partnerReport{ev.M.Wamid, ev.M.Status, codeOf(ev.M.ErrorCode), ev.M.ErrorMessage}, true
 }
 
 // partnerNumbers is how many WhatsApp numbers YCloud holds for CartHedge,
@@ -275,7 +341,7 @@ func (c *Client) ycloudDo(ctx context.Context, method, path string, body, dst an
 	defer res.Body.Close()
 	out, _ := io.ReadAll(io.LimitReader(res.Body, 1<<16))
 	if res.StatusCode >= 300 {
-		return &partnerStatus{code: res.StatusCode, msg: fmt.Sprintf("%v: %s returned %d: %s", errPartner, path, res.StatusCode, out)}
+		return &partnerStatus{code: res.StatusCode, body: out, msg: fmt.Sprintf("%v: %s returned %d: %s", errPartner, path, res.StatusCode, out)}
 	}
 	if dst == nil {
 		return nil

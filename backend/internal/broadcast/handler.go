@@ -1,7 +1,6 @@
 package broadcast
 
 import (
-	"errors"
 	"net/http"
 
 	"carthedge/internal/customer"
@@ -58,7 +57,7 @@ func (h *Handler) Send(w http.ResponseWriter, r *http.Request) {
 // status: offers that cannot go out yet are a state of the platform, not a
 // bad request.
 func status(err error) int {
-	if errors.Is(err, notify.ErrOffersOff) {
+	if notify.OfferStops(err) {
 		return http.StatusConflict
 	}
 	return http.StatusBadRequest

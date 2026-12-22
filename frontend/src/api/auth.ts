@@ -1,4 +1,4 @@
-import { get, post, put, request } from './http';
+import { get, post, put, request, download } from './http';
 import type { RegisterInput, Session, StoreCodeStatus, Tokens } from './types';
 import { useAuth } from '@/store/auth';
 
@@ -51,17 +51,7 @@ export async function signOutOtherDevices() {
 }
 
 /** Downloads everything the seller keeps in CartHedge as one JSON file. */
-export async function downloadExport() {
-  const base = import.meta.env.VITE_API_BASE_URL || '';
-  const token = useAuth.getState().accessToken;
-  const res = await fetch(`${base}/api/v1/account/export`, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
-  if (!res.ok) throw new Error(res.status === 429 ? 'Try again in a while. Exports are limited to a few an hour.' : 'Export failed');
-  const blob = await res.blob();
-  const name = res.headers.get('content-disposition')?.match(/filename="([^"]+)"/)?.[1] ?? 'carthedge-export.json';
-  const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: name });
-  a.click();
-  URL.revokeObjectURL(a.href);
-}
+export const downloadExport = () => download('/api/v1/account/export', undefined, 'carthedge-export.json');
 
 export const deleteAccount = (password: string, confirm: string) =>
   request<{ ok: boolean }>('/api/v1/account/delete', { method: 'POST', body: { password, confirm } });

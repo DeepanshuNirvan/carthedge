@@ -69,6 +69,8 @@ type Service struct {
 	// templateChecked is when each seller's offer template review was last
 	// asked about. ponytail: in-process, like busy.
 	templateChecked sync.Map
+	// offersPaused holds when the owner was last told the partner refuses to bill
+	offersPaused sync.Map
 }
 
 func NewService(pool *pgxpool.Pool, client *Client, aiSvc *ai.Service, bus *events.Bus, cipher *secure.Cipher,
@@ -387,6 +389,10 @@ func (s *Service) Receive(ctx context.Context, body []byte) {
 // for a seller connected through the partner: a number on a seller's own Meta
 // billing is never reached this way.
 func (s *Service) ReceivePartner(ctx context.Context, body []byte) {
+	if rep, ok := parseReport(body); ok {
+		s.offerReport(ctx, rep)
+		return
+	}
 	ins := parseYCloud(body)
 	keep := ins[:0]
 	for _, in := range ins {

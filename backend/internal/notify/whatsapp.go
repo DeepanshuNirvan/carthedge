@@ -166,17 +166,41 @@ func paramText(s string) string {
 	return s
 }
 
-// OfferFunc sends one marketing message (an offer, a cart reminder, a
-// back-in-stock note) from the seller's own WhatsApp number.
-type OfferFunc func(ctx context.Context, bizID, phone, text string) error
+// Offer is one marketing message (an offer, a cart reminder, a back-in-stock
+// note) from the seller's own WhatsApp number.
+type Offer struct {
+	BusinessID, Phone, Text string
+	// set when it belongs to a broadcast: its result is kept on that drop
+	BroadcastID, CustomerID string
+}
 
-// Why an offer cannot leave for one seller right now.
+type OfferFunc func(ctx context.Context, o Offer) error
+
+// MaxOfferText is the longest text one offer carries: Meta caps the whole
+// message at 1,024 characters, the shop's name and fixed words included.
+const MaxOfferText = 880
+
+// Why no offer can leave for this seller right now. Anything after one of
+// these would fail the same way (see OfferStops).
 var (
-	ErrNoOwnWhatsApp     = errors.New("connect your own WhatsApp number in Settings to send offers")
-	ErrNoOfferCredits    = errors.New("you have no WhatsApp offer messages left: add 1,000 in Billing")
-	ErrOfferTemplateWait = errors.New("Meta is still reviewing your WhatsApp offer message, usually within a few hours. Try again a little later")
-	ErrOfferTemplateOff  = errors.New("Meta has not approved or has paused your WhatsApp offer message. Contact CartHedge support")
+	ErrNoOwnWhatsApp     = errors.New("Connect your own WhatsApp number in Settings to send offers")
+	ErrNoOfferCredits    = errors.New("You have no WhatsApp offer messages left. Add 1,000 in Billing")
+	ErrOfferTemplateWait = errors.New("Meta is still reviewing your WhatsApp offer message, usually within a few hours")
+	ErrOfferTemplateOff  = errors.New("Meta has rejected or paused your WhatsApp offer message. Contact CartHedge support")
+	ErrOfferLimit        = errors.New("WhatsApp's sending limit for your number is reached. New numbers can message about 250 buyers in 24 hours; it grows as buyers respond well. Try again tomorrow")
+	ErrOfferPaused       = errors.New("WhatsApp sending is paused on our side for the moment. We are on it, try again in a while")
 )
+
+// OfferStops says whether err stops every offer for the seller, not just one.
+func OfferStops(err error) bool {
+	for _, e := range []error{ErrOffersOff, ErrNoOwnWhatsApp, ErrNoOfferCredits, ErrOfferTemplateWait,
+		ErrOfferTemplateOff, ErrOfferLimit, ErrOfferPaused} {
+		if errors.Is(err, e) {
+			return true
+		}
+	}
+	return false
+}
 
 // SetOffers wires marketing to sellers' own WhatsApp numbers: send delivers
 // one message, ready says whether a seller can send at all (own number,
@@ -202,9 +226,9 @@ func (n *Notifier) OfferReady(ctx context.Context, bizID string) error {
 }
 
 // Offer sends one marketing message from the seller's own WhatsApp.
-func (n *Notifier) Offer(ctx context.Context, bizID, phone, text string) error {
+func (n *Notifier) Offer(ctx context.Context, o Offer) error {
 	if n.offers == nil {
 		return ErrOffersOff
 	}
-	return n.offers(ctx, bizID, phone, text)
+	return n.offers(ctx, o)
 }

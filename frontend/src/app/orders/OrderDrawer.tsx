@@ -141,7 +141,14 @@ export function OrderDrawer({ orderId, onClose }: { orderId: string | null; onCl
         <div className="flex flex-col gap-6">
           <div className="flex flex-wrap items-center gap-2">
             <StatusChip status={order.status} />
-            <StatusChip status={order.paymentStatus || (order.paymentMethod === 'cod' ? 'pending' : 'paid')} />
+            {/* the courier took the cash when a COD parcel was delivered */}
+            <StatusChip
+              status={
+                order.paymentMethod === 'cod' && order.status === 'delivered' && ['pending', 'token_paid'].includes(order.paymentStatus)
+                  ? 'paid'
+                  : order.paymentStatus || (order.paymentMethod === 'cod' ? 'pending' : 'paid')
+              }
+            />
             {order.riskFlagged && <StatusChip status="rto" />}
             {order.replacementOf && (
               <span className="rounded-full bg-jade-500/12 px-2.5 py-0.5 text-[11.5px] font-semibold text-jade-ink">

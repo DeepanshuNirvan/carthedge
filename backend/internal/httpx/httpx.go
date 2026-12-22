@@ -26,9 +26,22 @@ func OK(w http.ResponseWriter, v any) { JSON(w, http.StatusOK, v) }
 
 func Created(w http.ResponseWriter, v any) { JSON(w, http.StatusCreated, v) }
 
+// MaxMoney is the largest amount accepted anywhere, in paise (₹2 crore): it
+// keeps every sum inside the int4 money columns.
+const MaxMoney = 2_000_000_000
+
 func Err(w http.ResponseWriter, status int, msg string) {
+	if dbText.MatchString(msg) {
+		// a value no check caught reached the database: the user gets a plain
+		// line, the log gets the detail
+		slog.Error("database error kept from the response", "err", msg)
+		msg = "something in that request is not valid, check it and try again"
+	}
 	JSON(w, status, M{"error": msg})
 }
+
+// dbText is a driver or Postgres error that must never reach a screen.
+var dbText = regexp.MustCompile(`SQLSTATE|failed to encode args|unable to encode|cannot scan|conn busy|failed to connect`)
 
 func Bind(w http.ResponseWriter, r *http.Request, dst any) bool {
 	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
@@ -37,6 +50,12 @@ func Bind(w http.ResponseWriter, r *http.Request, dst any) bool {
 		return false
 	}
 	return true
+}
+
+// Contains is a LIKE pattern for text holding s: a % or _ someone types is
+// looked for, not run as a wildcard.
+func Contains(s string) string {
+	return "%" + strings.NewReplacer(`\`, `\\`, "%", `\%`, "_", `\_`).Replace(strings.TrimSpace(s)) + "%"
 }
 
 // Page parses ?page & ?limit into limit/offset (default 20, max 100).

@@ -102,12 +102,12 @@ func TestWhatsAppWithoutNumber(t *testing.T) {
 
 func TestOffersWaitForSellerChannel(t *testing.T) {
 	n := New(&config.Config{}, quiet())
-	if n.OffersOn() || !errors.Is(n.Offer(context.Background(), "b", "9876543210", "hi"), ErrOffersOff) {
+	if n.OffersOn() || !errors.Is(n.Offer(context.Background(), Offer{BusinessID: "b", Phone: "9876543210", Text: "hi"}), ErrOffersOff) {
 		t.Fatal("nothing is wired: offers are off")
 	}
 	var sent string
-	n.SetOffers(func(_ context.Context, bizID, phone, text string) error { sent = bizID + phone + text; return nil }, nil)
-	if !n.OffersOn() || n.Offer(context.Background(), "b", "9", "hi") != nil || sent != "b9hi" {
+	n.SetOffers(func(_ context.Context, o Offer) error { sent = o.BusinessID + o.Phone + o.Text; return nil }, nil)
+	if !n.OffersOn() || n.Offer(context.Background(), Offer{BusinessID: "b", Phone: "9", Text: "hi"}) != nil || sent != "b9hi" {
 		t.Fatal("a wired sender carries the offer")
 	}
 }

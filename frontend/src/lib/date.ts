@@ -34,10 +34,9 @@ const dayKey = (d: Date) =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
 /**
- * The sales endpoint returns only the days that had orders, and answers any
- * window other than 90 with 30 days. Charts need every day of the window the
- * seller picked, or a single sale draws as a lone dot: this fills the gaps with
- * zero days and clips to the last `days` days (plus today). It ends on the later
+ * The sales endpoint returns only the days that had orders. Charts need every
+ * day of the window the seller picked, or a single sale draws as a lone dot:
+ * this fills the gaps with zero days, `days` of them in all. It ends on the later
  * of today and the newest point, so no returned day is ever dropped off the end.
  */
 export function fillDays(series: SalesPoint[], days: number, today = new Date()): SalesPoint[] {
@@ -45,8 +44,8 @@ export function fillDays(series: SalesPoint[], days: number, today = new Date())
   const last = series.reduce((m, p) => (p.date.slice(0, 10) > m ? p.date.slice(0, 10) : m), dayKey(today));
   const [y, m, d] = last.split('-').map(Number);
   const end = Date.UTC(y, m - 1, d);
-  return Array.from({ length: days + 1 }, (_, i) => {
-    const key = new Date(end - (days - i) * 86_400_000).toISOString().slice(0, 10);
+  return Array.from({ length: days }, (_, i) => {
+    const key = new Date(end - (days - 1 - i) * 86_400_000).toISOString().slice(0, 10);
     return byDate.get(key) ?? { date: key, orders: 0, revenue: 0 };
   });
 }

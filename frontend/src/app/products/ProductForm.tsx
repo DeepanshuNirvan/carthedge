@@ -87,7 +87,8 @@ const toInput = (v: ProductFormValues, dirty: Dirty | null, options: OptionsStat
   comparePrice: v.comparePrice ? (rupeesToPaise(v.comparePrice) ?? 0) : 0,
   sku: v.sku,
   images: v.images,
-  inStock: v.inStock,
+  // like the count: sent only when touched, so a save never undoes what orders did meanwhile
+  inStock: !dirty || dirty.inStock ? v.inStock : undefined,
   trending: v.trending,
   stockQty: !dirty || dirty.stockQty ? qtyOf(v.stockQty) : undefined,
   ...optionsInput(options, v.images, editing),
@@ -370,7 +371,15 @@ export function ProductForm({ open, onClose, editing }: { open: boolean; onClose
                   : 'Orders reduce it and it shows sold out at 0. Leave empty if you don\'t count.'
               }
             >
-              <Input inputMode="numeric" placeholder="Not counted" className="sm:max-w-48" {...register('stockQty')} />
+              <Input
+                inputMode="numeric"
+                placeholder="Not counted"
+                className="sm:max-w-48"
+                {...register('stockQty', {
+                  // a new count decides it: 0 is sold out, anything else is back on sale
+                  onChange: (e: { target: { value: string } }) => e.target.value !== '' && setValue('inStock', Number(e.target.value) > 0, { shouldDirty: true }),
+                })}
+              />
             </Field>
           )}
         </div>

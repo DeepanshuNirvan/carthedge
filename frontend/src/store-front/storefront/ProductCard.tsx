@@ -86,7 +86,7 @@ export function ProductCard({
       </div>
 
       <Link to={href} className="mt-2.5 block px-0.5">
-        <h3 className="line-clamp-2 text-[13.5px] font-medium leading-snug text-hi">{product.name}</h3>
+        <h3 className="line-clamp-2 break-words text-[13.5px] font-medium leading-snug text-hi">{product.name}</h3>
         <p className="mt-1 flex flex-wrap items-baseline gap-x-1.5">
           {isService ? (
             <span className="text-[14px] font-semibold text-hi">

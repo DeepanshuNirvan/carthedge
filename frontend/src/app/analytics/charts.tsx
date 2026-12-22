@@ -34,7 +34,7 @@ function ChartTooltip({
   if (!active || !payload?.length) return null;
   return (
     <div className="glass-nav rounded-md px-3 py-2 text-xs shadow-float">
-      <p className="text-low">{label}</p>
+      <p className="text-low">{label && /^\d{4}-\d{2}-\d{2}$/.test(label) ? dayLabel(label) : label}</p>
       {payload.map((p) => (
         <p key={p.name} className="mt-0.5 text-[13px] font-semibold text-hi tnum">
           {money ? formatPaise(p.value) : p.value.toLocaleString('en-IN')}
@@ -43,6 +43,9 @@ function ChartTooltip({
     </div>
   );
 }
+
+/** Long product names wrap over each other on the axis; the tooltip has the whole name. */
+const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s);
 
 const dayLabel = (iso: string) =>
   new Date(iso).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
@@ -117,7 +120,9 @@ export function TopProductsChart({ products, height = 260 }: { products: TopProd
         <YAxis
           type="category"
           dataKey="name"
-          width={mobile ? 76 : 120}
+          interval={0}
+          tickFormatter={(name: string) => clip(name, mobile ? 11 : 18)}
+          width={mobile ? 84 : 124}
           tick={{ ...tickStyle, fontFamily: 'Geist, sans-serif', fill: 'rgb(var(--text-mid))' }}
           axisLine={false}
           tickLine={false}

@@ -8,6 +8,8 @@ import (
 	"strings"
 	"time"
 
+	"carthedge/internal/httpx"
+
 	"github.com/jackc/pgx/v5"
 )
 
@@ -33,11 +35,19 @@ func (in *Offer) validate() (productIDs, expiresAt any, err error) {
 	if in.Code == "" || len(in.Code) > 30 {
 		return nil, nil, errors.New("code is required (up to 30 characters)")
 	}
+	// buyers type it on a phone: no spaces or symbols to get wrong
+	if strings.ContainsFunc(in.Code, func(r rune) bool { return !(r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-' || r == '_') }) {
+		return nil, nil, errors.New("use only letters, numbers, - and _ in the code")
+	}
 	if in.Kind != "percent" && in.Kind != "flat" {
 		return nil, nil, errors.New("kind must be percent or flat")
 	}
 	if in.Value <= 0 || (in.Kind == "percent" && in.Value > 100) {
 		return nil, nil, errors.New("invalid offer value")
+	}
+	if in.Value > httpx.MaxMoney || in.MinAmount > httpx.MaxMoney || in.MaxDiscount > httpx.MaxMoney ||
+		in.MaxUses > 1_000_000_000 || in.MaxPerCustomer > 1_000_000_000 {
+		return nil, nil, errors.New("that number is too large for a coupon")
 	}
 	if in.MinAmount < 0 || in.MaxDiscount < 0 || in.MaxUses < 0 || in.MaxPerCustomer < 0 {
 		return nil, nil, errors.New("limits cannot be negative")
@@ -60,6 +70,9 @@ func (s *Service) CreateOffer(ctx context.Context, bizID string, in Offer) (*Off
 	productIDs, expiresAt, err := in.validate()
 	if err != nil {
 		return nil, err
+	}
+	if t, ok := expiresAt.(time.Time); ok && t.Before(time.Now()) {
+		return nil, errors.New("that expiry has already passed, pick a later date")
 	}
 	err = s.pool.QueryRow(ctx, `insert into offers (business_id, code, kind, value, min_amount, product_ids, active, expires_at,
 		max_discount, max_uses, max_per_customer, first_order_only)

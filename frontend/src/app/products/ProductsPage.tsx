@@ -20,6 +20,7 @@ import { Skeleton } from '@/ui/Skeleton';
 import { EmptyState } from '@/ui/EmptyState';
 import { NoPhoto } from '@/ui/NoPhoto';
 import { Modal } from '@/ui/Modal';
+import { useIsMobile } from '@/hooks/useMediaQuery';
 import { cn } from '@/lib/cn';
 
 function ProductCard({
@@ -35,10 +36,11 @@ function ProductCard({
 }) {
   const { setStock, setTrending } = useProductMutations();
   const [shareOpen, setShareOpen] = useState(false);
+  const mobile = useIsMobile();
   const isService = product.kind === 'service';
   const price = priceParts(product);
   return (
-    <article className="panel group overflow-hidden rounded-xl transition-[transform,box-shadow] duration-std ease-enter [@media(hover:hover)]:hover:-translate-y-0.5 [@media(hover:hover)]:hover:shadow-raised">
+    <article className="panel group relative overflow-hidden rounded-xl transition-[transform,box-shadow] duration-std ease-enter [@media(hover:hover)]:hover:-translate-y-0.5 [@media(hover:hover)]:hover:shadow-raised">
       <div className="relative aspect-[4/3] overflow-hidden bg-surface-2">
         {product.images[0] ? (
           <img src={product.images[0]} alt={product.name} loading="lazy" className="size-full object-cover transition-transform duration-expr ease-enter [@media(hover:hover)]:group-hover:scale-[1.03]" />
@@ -55,20 +57,20 @@ function ProductCard({
             {isService ? 'Not taking bookings' : 'Out of stock'}
           </span>
         )}
-        {/* always reachable on touch; reveals on hover only where a cursor exists */}
-        <div className="absolute right-2 top-2 flex gap-1 transition-opacity duration-micro [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100">
-          {businessCode && (
-            <IconButton label={`Share ${product.name}`} className="glass-nav text-hi" onClick={() => setShareOpen((v) => !v)}>
-              <Share2 className="size-4" />
-            </IconButton>
-          )}
-          <IconButton label={`Edit ${product.name}`} className="glass-nav text-hi" onClick={onEdit}>
-            <Pencil className="size-4" />
+      </div>
+      {/* on a phone the card is half the screen: the actions sit under the photo, not on it */}
+      <div className="flex justify-around border-b md:absolute md:right-2 md:top-2 md:justify-start md:gap-1 md:border-b-0 md:transition-opacity md:duration-micro md:[@media(hover:hover)]:opacity-0 md:[@media(hover:hover)]:focus-within:opacity-100 md:[@media(hover:hover)]:group-hover:opacity-100">
+        {businessCode && (
+          <IconButton label={`Share ${product.name}`} className={mobile ? 'text-mid' : 'glass-nav text-hi'} onClick={() => setShareOpen((v) => !v)}>
+            <Share2 className="size-4" />
           </IconButton>
-          <IconButton label={`Delete ${product.name}`} className="glass-nav text-danger-ink" onClick={onDelete}>
-            <Trash2 className="size-4" />
-          </IconButton>
-        </div>
+        )}
+        <IconButton label={`Edit ${product.name}`} className={mobile ? 'text-mid' : 'glass-nav text-hi'} onClick={onEdit}>
+          <Pencil className="size-4" />
+        </IconButton>
+        <IconButton label={`Delete ${product.name}`} className={mobile ? 'text-danger-ink' : 'glass-nav text-danger-ink'} onClick={onDelete}>
+          <Trash2 className="size-4" />
+        </IconButton>
       </div>
       <div className="p-3 sm:p-3.5">
         <p className="truncate text-[14px] font-semibold tracking-snug text-hi">{product.name}</p>

@@ -110,8 +110,7 @@ func main() {
 	afterSvc.SetCreditNoteIssuer(invoice.IssueCreditNote)
 	// money already paid on a cancelled or RTO order becomes a refund due
 	orderSvc.SetCloseHook(afterSvc.OnOrderClosed)
-	broadcastSvc := broadcast.NewService(pool, notifier, customerSvc, log, cfg.PublicBaseURL)
-	broadcastSvc.StartScheduler(ctx)
+	broadcastSvc := broadcast.NewService(pool, notifier, customerSvc, alerts, log, cfg.PublicBaseURL)
 	aiClient := ai.NewClient(cfg, log)
 	aiSvc := ai.NewService(pool, aiClient, orderSvc, productSvc, log, cfg.PublicBaseURL)
 	metaClient := messaging.NewClient(cfg.MetaGraphVersion, cfg.MetaAppSecret, cfg.MetaIgAppSecret)
@@ -123,6 +122,9 @@ func main() {
 	// offers, cart reminders and back-in-stock notes leave from the seller's
 	// own WhatsApp number, one prepaid credit each
 	notifier.SetOffers(messagingSvc.Offer, messagingSvc.OfferReady)
+	// after offers are wired: its first pass runs at once and picks up drops
+	// a restart left half sent
+	broadcastSvc.StartScheduler(ctx)
 	messagingSvc.SetOwnerAlert(func(subject, body string) {
 		if cfg.AdminEmail != "" {
 			notifier.Async("ownerAlert", func() error { return notifier.Email(cfg.AdminEmail, subject, body) })

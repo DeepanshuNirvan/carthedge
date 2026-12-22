@@ -78,42 +78,47 @@ export function GstDocument({ doc, number, date, logoUrl }: { doc: GstDoc; numbe
       </div>
 
       <div className="mt-5 overflow-x-auto">
-        <table className="w-full min-w-[34rem] border-collapse text-[13px]">
+        <table className="w-full border-collapse sm:min-w-[34rem] text-[13px]">
           <thead>
             <tr className="border-b text-left text-[11px] text-low">
               <th className="py-2 pr-2 font-medium">Item</th>
-              <th className="py-2 pr-2 font-medium">HSN/SAC</th>
+              <th className="hidden py-2 pr-2 font-medium sm:table-cell">HSN/SAC</th>
               <th className="py-2 pr-2 text-right font-medium">Qty</th>
-              <th className="py-2 pr-2 text-right font-medium">{taxed ? 'Taxable value' : 'Amount'}</th>
-              {taxed && <th className="py-2 pr-2 text-right font-medium">GST</th>}
-              {taxed && !igst && <th className="py-2 pr-2 text-right font-medium">CGST</th>}
-              {taxed && !igst && <th className="py-2 pr-2 text-right font-medium">SGST</th>}
-              {taxed && igst && <th className="py-2 pr-2 text-right font-medium">IGST</th>}
+              <th className="hidden py-2 pr-2 text-right font-medium sm:table-cell">{taxed ? 'Taxable value' : 'Amount'}</th>
+              {taxed && <th className="hidden py-2 pr-2 text-right font-medium sm:table-cell">GST</th>}
+              {taxed && !igst && <th className="hidden py-2 pr-2 text-right font-medium sm:table-cell">CGST</th>}
+              {taxed && !igst && <th className="hidden py-2 pr-2 text-right font-medium sm:table-cell">SGST</th>}
+              {taxed && igst && <th className="hidden py-2 pr-2 text-right font-medium sm:table-cell">IGST</th>}
               <th className="py-2 text-right font-medium">Total</th>
             </tr>
           </thead>
           <tbody>
             {doc.lines.map((l, i) => (
               <tr key={i} className="border-b last:border-0 align-top">
-                <td className="py-2.5 pr-2 font-medium">{l.description}</td>
-                <td className="py-2.5 pr-2 font-mono text-xs text-mid">{l.hsn || '-'}</td>
+                <td className="py-2.5 pr-2 font-medium">
+                  {l.description}
+                  <span className="block text-xs font-normal text-low sm:hidden">
+                    {[l.hsn && `HSN ${l.hsn}`, taxed && `GST ${l.rate}%`].filter(Boolean).join(', ')}
+                  </span>
+                </td>
+                <td className="hidden py-2.5 pr-2 font-mono text-xs text-mid sm:table-cell">{l.hsn || '-'}</td>
                 <td className="py-2.5 pr-2 text-right tnum">{l.qty}</td>
-                <td className="py-2.5 pr-2 text-right">
+                <td className="hidden py-2.5 pr-2 text-right sm:table-cell">
                   <MoneyText paise={l.taxable} />
                 </td>
-                {taxed && <td className="py-2.5 pr-2 text-right tnum">{l.rate}%</td>}
+                {taxed && <td className="hidden py-2.5 pr-2 text-right tnum sm:table-cell">{l.rate}%</td>}
                 {taxed && !igst && (
-                  <td className="py-2.5 pr-2 text-right">
+                  <td className="hidden py-2.5 pr-2 text-right sm:table-cell">
                     <MoneyText paise={l.cgst} />
                   </td>
                 )}
                 {taxed && !igst && (
-                  <td className="py-2.5 pr-2 text-right">
+                  <td className="hidden py-2.5 pr-2 text-right sm:table-cell">
                     <MoneyText paise={l.sgst} />
                   </td>
                 )}
                 {taxed && igst && (
-                  <td className="py-2.5 pr-2 text-right">
+                  <td className="hidden py-2.5 pr-2 text-right sm:table-cell">
                     <MoneyText paise={l.igst} />
                   </td>
                 )}
