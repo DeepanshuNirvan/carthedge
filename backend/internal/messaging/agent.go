@@ -12,6 +12,7 @@ import (
 	"carthedge/internal/alert"
 	"carthedge/internal/enquiry"
 	"carthedge/internal/httpx"
+	"carthedge/internal/order"
 	"carthedge/internal/product"
 	"carthedge/internal/shop"
 )
@@ -201,10 +202,26 @@ func (s *Service) converse(ctx context.Context, c dueConv, autoOrder, nudge bool
 		return
 	}
 
+	var o *order.Order
+	var draftID string
+	if res.Action == ai.ActPlace {
+		o, draftID, err = s.ai.PlaceFromChat(ctx, in.Store, c.id, c.channel, res.Cart, res.Quote, autoOrder)
+		if err != nil && autoOrder {
+			// the shop changed in the seconds since this turn read it (last piece
+			// sold, a price raised): read it again, and the buyer hears what is
+			// true now instead of a thank-you for an order that cannot be made
+			if fresh, ferr := s.turnInput(ctx, c); ferr == nil {
+				fresh.AutoOrder = true
+				if again, terr := s.ai.Turn(ctx, fresh); terr == nil && again.Action != ai.ActPlace {
+					in, res, err = fresh, again, nil
+				}
+			}
+		}
+	}
+
 	placed := false
 	switch res.Action {
 	case ai.ActPlace:
-		o, draftID, err := s.ai.PlaceFromChat(ctx, in.Store, c.id, c.channel, res.Cart, res.Quote, autoOrder)
 		if err != nil && autoOrder {
 			// stock ran out, COD switched off… the buyer said yes, so the seller
 			// gets a draft to sort out rather than the buyer getting an error

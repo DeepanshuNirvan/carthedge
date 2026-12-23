@@ -130,7 +130,7 @@ func TestDecide(t *testing.T) {
 		{"spam", Understanding{Intent: "spam", ReplyNeeded: no()}, "open", "", false, ActSilent},
 	}
 	for _, c := range cases {
-		if got := decide(c.u, c.stage, c.hash, cart, c.complete, false); got != c.want {
+		if got := decide(c.u, c.stage, c.hash == cart.hash(), c.complete, false); got != c.want {
 			t.Errorf("%s: got %s want %s", c.name, got, c.want)
 		}
 	}
@@ -404,11 +404,10 @@ func TestRegionalLanguageKeepsTheScript(t *testing.T) {
 }
 
 func TestDecideNeverIgnoresARealMessage(t *testing.T) {
-	c := Cart{}
-	if got := decide(Understanding{Intent: "confirm", ReplyNeeded: no()}, "open", "", c, false, false); got != ActReply {
+	if got := decide(Understanding{Intent: "confirm", ReplyNeeded: no()}, "open", false, false, false); got != ActReply {
 		t.Errorf("'yes confirm' with nothing to confirm went silent: %s", got)
 	}
-	if got := decide(Understanding{Intent: "spam", OffTopic: true, ReplyNeeded: no()}, "open", "", c, false, false); got != ActReply {
+	if got := decide(Understanding{Intent: "spam", OffTopic: true, ReplyNeeded: no()}, "open", false, false, false); got != ActReply {
 		t.Errorf("an off-topic question went silent: %s", got)
 	}
 	if !abusiveRe.MatchString("bc reply kyu nahi karta madarchod") || abusiveRe.MatchString("kutte ka collar chahiye, unisex bhi") {
@@ -454,13 +453,13 @@ func TestConfirmedOrderIsNotShownOrPlacedAgain(t *testing.T) {
 	c := fullCart()
 	h := c.hash()
 	for _, u := range []Understanding{{Intent: "browse"}, {Intent: "ack", ReplyNeeded: no()}, {Intent: "confirm", Confirmed: true}} {
-		if got := decide(u, "awaiting_seller", h, c, true, false); got == ActSummary || got == ActPlace {
+		if got := decide(u, "awaiting_seller", c.hash() == h, true, false); got == ActSummary || got == ActPlace {
 			t.Errorf("%s while the seller approves: %s", u.Intent, got)
 		}
 	}
 	changed := c
 	changed.Items = append(changed.Items, CartItem{ProductID: "jhumka", Qty: 1})
-	if got := decide(Understanding{Intent: "order"}, "awaiting_seller", h, changed, true, false); got != ActSummary {
+	if got := decide(Understanding{Intent: "order"}, "awaiting_seller", changed.hash() == h, true, false); got != ActSummary {
 		t.Errorf("a changed order needs a fresh summary, got %s", got)
 	}
 	st := serviceStore()

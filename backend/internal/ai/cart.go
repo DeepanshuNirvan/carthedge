@@ -1,6 +1,7 @@
 package ai
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -108,11 +109,18 @@ func (st Store) check(c Cart) (Cart, Quote, []string, []string) {
 		p, ok, close := st.find(it)
 		if !ok {
 			switch {
+			case it.ProductID != "":
+				// they picked it and the seller has since removed it
+				gone := cmp.Or(it.Name, "the item they picked") + " is no longer available"
+				if len(close) > 0 {
+					gone += " (closest the shop has now: " + strings.Join(close, ", ") + ")"
+				}
+				problems = append(problems, gone)
 			case len(close) > 0:
 				problems = append(problems, fmt.Sprintf("not sure which product %q means — closest: %s. Ask which one they want",
 					it.Name, strings.Join(close, ", ")))
 			case it.Name != "":
-				problems = append(problems, fmt.Sprintf("%q is not something the shop sells", it.Name))
+				problems = append(problems, it.Name+" is not available at this shop now")
 			}
 			continue
 		}
@@ -123,6 +131,11 @@ func (st Store) check(c Cart) (Cart, Quote, []string, []string) {
 				problems = append(problems, p.Name+" is out of stock")
 			}
 			continue
+		}
+		if it.ProductID == "" && !describes(p, it.Name) {
+			// a guess is said out loud: the buyer may mean something the shop
+			// no longer has, not its nearest neighbour
+			problems = append(problems, fmt.Sprintf("the closest match to %q is %s; name it, in case it is not the one they mean", it.Name, p.Name))
 		}
 		it.ProductID, it.Name = p.ID, p.Name
 		if it.Qty < 1 {
@@ -225,7 +238,9 @@ func (st Store) check(c Cart) (Cart, Quote, []string, []string) {
 
 	// plain words on purpose: the writer echoes these, and form language
 	// ("10-digit mobile number") is exactly what makes a chat feel automated
-	if ships {
+	// nothing in the cart, nothing to deliver: "it is gone, and what is your
+	// address?" is what listing these beside an empty cart produced
+	if ships && len(kept) > 0 {
 		if c.Name == "" {
 			missing = append(missing, "name")
 		}
@@ -265,8 +280,22 @@ func (st Store) payOptions(codAllowed bool) string {
 	return strings.Join(opts, " or ")
 }
 
+// describes reports whether every meaningful word the buyer used is in the
+// product: "chikankari kurti" is, "pink kurti" may be another one.
+func describes(p product.Product, said string) bool {
+	text := strings.ToLower(p.Name + " " + p.Category + " " + p.Description)
+	for _, w := range keywords(said) {
+		if !strings.Contains(text, w) {
+			return false
+		}
+	}
+	return true
+}
+
 // find resolves an item: by catalog id, by exact name, then by the buyer's own
-// words ("pink wali kurti") when one product fits clearly. When it cannot
+// words ("pink wali kurti") when one product fits clearly. An item that had an
+// id and lost it was removed by the seller: its lookalikes are only offered,
+// never put in its place. When it cannot
 // decide, close names the nearest products so the reply can offer them —
 // "which one do you mean?" sells; "we don't have that" loses the buyer.
 func (st Store) find(it CartItem) (p product.Product, ok bool, close []string) {
@@ -303,7 +332,7 @@ func (st Store) find(it CartItem) (p product.Product, ok bool, close []string) {
 	if best == 0 {
 		return product.Product{}, false, nil
 	}
-	if len(hits) == 1 {
+	if len(hits) == 1 && it.ProductID == "" {
 		return hits[0], true, nil
 	}
 	seen := map[string]bool{}
@@ -360,7 +389,37 @@ func (st Store) goods(c Cart) Cart {
 	return c
 }
 
-// hash pins the exact cart a summary showed, so "yes" confirms only that. It
+// pin is what a "yes" agrees to: the cart and the card the buyer read, word
+// for word. Whatever the seller changes meanwhile (a price, stock, a name, the
+// delivery charge) changes the card, so a stale yes gets the new one instead
+// of an order they never saw.
+func (st Store) pin(c Cart, q Quote) string {
+	c = st.goods(c)
+	sum := sha256.Sum256([]byte(c.hash() + st.summary(c, q)))
+	return hex.EncodeToString(sum[:8])
+}
+
+// cardChanges is the priced lines of a new summary that the last one in the
+// chat did not have, "" when there is no earlier one to compare.
+func cardChanges(lines []ChatLine, card string) string {
+	for i := len(lines) - 1; i >= 0; i-- {
+		if lines[i].Who == "buyer" || !strings.Contains(lines[i].Text, summaryTitle) {
+			continue
+		}
+		var diff []string
+		for _, l := range strings.Split(card, "\n") {
+			if strings.Contains(l, " — ") && !strings.Contains(lines[i].Text, l) {
+				diff = append(diff, l)
+			}
+		}
+		return strings.Join(diff, "; ")
+	}
+	return ""
+}
+
+const summaryTitle = "🧾 Order summary"
+
+// hash is the cart's own part of the pin. It
 // is about the order: the enquiry kept beside it has its own pin (Sent).
 func (c Cart) hash() string {
 	c.Answers, c.Sent = nil, ""
@@ -373,7 +432,7 @@ func (c Cart) hash() string {
 // model: it carries the money.
 func (st Store) summary(c Cart, q Quote) string {
 	var b strings.Builder
-	b.WriteString("🧾 Order summary\n")
+	b.WriteString(summaryTitle + "\n")
 	for _, l := range q.Lines {
 		name := l.Name
 		if l.Variant != "" {
@@ -541,11 +600,13 @@ const (
 //
 // lead reports an enquiry that has everything the business asked for and has
 // not been handed to the owner in this form yet.
-func decide(u Understanding, stage, summaryHash string, c Cart, complete, lead bool) Action {
+//
+// same reports that the order is still exactly the one on the last summary.
+func decide(u Understanding, stage string, same, complete, lead bool) Action {
 	if u.Handoff != "" {
 		return ActHandoff
 	}
-	if u.Confirmed && stage == "confirming" && complete && c.hash() == summaryHash {
+	if u.Confirmed && stage == "confirming" && complete && same {
 		return ActPlace
 	}
 	// only a no, a later or spam holds the next step back
@@ -558,7 +619,7 @@ func decide(u Understanding, stage, summaryHash string, c Cart, complete, lead b
 	// one step from an order.
 	// the order they already said yes to is with the seller: showing it again
 	// on every later message, and "placing" it again on the next ok, is a loop
-	shown := (stage == "confirming" || stage == "awaiting_seller") && c.hash() == summaryHash
+	shown := (stage == "confirming" || stage == "awaiting_seller") && same
 	if complete && !shown && !quiet {
 		return ActSummary
 	}

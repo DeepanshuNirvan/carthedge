@@ -112,6 +112,10 @@ type CreateParams struct {
 	ReplacementOf string
 	Credit        int
 	Shipping      int
+	// MaxTotal is what the buyer said yes to in a chat (paise, 0 = not asked).
+	// The seller can raise a price between that yes and this order: it is
+	// refused rather than billed for more than they agreed.
+	MaxTotal int
 	// MarketingOptIn is the buyer ticking "send me offers on WhatsApp" at
 	// checkout; it is recorded with Proof in the order's transaction.
 	MarketingOptIn bool
@@ -401,6 +405,9 @@ func (s *Service) place(ctx context.Context, tx pgx.Tx, p *CreateParams) (*Place
 		if limit := settings.Policies.CodMaxOrder; p.PaymentMethod == "cod" && p.Source != "manual" && limit > 0 && t.Total > limit {
 			return nil, codLimitError(limit)
 		}
+	}
+	if p.MaxTotal > 0 && t.Total > p.MaxTotal {
+		return nil, fmt.Errorf("the total is now %s, more than the %s the buyer agreed to", notify.Rupees(t.Total), notify.Rupees(p.MaxTotal))
 	}
 	if t.Total > math.MaxInt32 { // the money columns are int4
 		return nil, errors.New("order total is too large for one order")

@@ -89,7 +89,7 @@ func TestServiceNeverReachesTheBill(t *testing.T) {
 	}
 	// complete (order) is never true, so there is no summary and no order
 	u := Understanding{Intent: "confirm", Confirmed: true}
-	if got := decide(u, "confirming", c.hash(), c, len(missing) == 0 && len(q.Lines) > 0, false); got == ActPlace || got == ActSummary {
+	if got := decide(u, "confirming", true, len(missing) == 0 && len(q.Lines) > 0, false); got == ActPlace || got == ActSummary {
 		t.Errorf("a yes on a service chat must not place or summarise: %s", got)
 	}
 }
@@ -164,26 +164,26 @@ func TestDecideHandsAnEnquiryOverOnce(t *testing.T) {
 	complete := len(missing) == 0 && len(q.Lines) > 0
 	due := func(c Cart) bool { return ready && lead.Hash() != c.Sent }
 
-	if got := decide(Understanding{Intent: "order"}, "open", "", c, complete, due(c)); got != ActLead {
+	if got := decide(Understanding{Intent: "order"}, "open", false, complete, due(c)); got != ActLead {
 		t.Fatalf("a ready enquiry goes to the owner, got %s", got)
 	}
 	c.Sent = lead.Hash()
-	if got := decide(Understanding{Intent: "ack", ReplyNeeded: no()}, "open", "", c, complete, due(c)); got != ActSilent {
+	if got := decide(Understanding{Intent: "ack", ReplyNeeded: no()}, "open", false, complete, due(c)); got != ActSilent {
 		t.Errorf("the same enquiry must not be handed over twice, got %s", got)
 	}
 	// a changed detail is a changed enquiry
 	c.Answers[1].Value = "6"
 	lead, _, ready = st.enquire(c, "")
-	if got := decide(Understanding{Intent: "change"}, "open", "", c, complete, due(c)); got != ActLead {
+	if got := decide(Understanding{Intent: "change"}, "open", false, complete, due(c)); got != ActLead {
 		t.Errorf("a changed enquiry is handed over again, got %s", got)
 	}
 	for _, intent := range []string{"decline", "later", "spam"} {
 		c.Sent = ""
-		if got := decide(Understanding{Intent: intent}, "open", "", c, complete, due(c)); got == ActLead {
+		if got := decide(Understanding{Intent: intent}, "open", false, complete, due(c)); got == ActLead {
 			t.Errorf("%s must not hand an enquiry over", intent)
 		}
 	}
-	if got := decide(Understanding{Intent: "order", Handoff: "wants to pay"}, "open", "", c, complete, true); got != ActHandoff {
+	if got := decide(Understanding{Intent: "order", Handoff: "wants to pay"}, "open", false, complete, true); got != ActHandoff {
 		t.Errorf("handoff wins, got %s", got)
 	}
 }
@@ -210,11 +210,11 @@ func TestProductAndServiceInOneChat(t *testing.T) {
 		t.Errorf("lead=%+v ready=%v", lead, ready)
 	}
 	// the enquiry first, then the order summary on the next turn
-	if got := decide(Understanding{Intent: "order"}, "open", "", c, true, true); got != ActLead {
+	if got := decide(Understanding{Intent: "order"}, "open", false, true, true); got != ActLead {
 		t.Errorf("got %s", got)
 	}
 	c.Sent = lead.Hash()
-	if got := decide(Understanding{Intent: "ack", ReplyNeeded: no()}, "open", "", c, true, false); got != ActSummary {
+	if got := decide(Understanding{Intent: "ack", ReplyNeeded: no()}, "open", false, true, false); got != ActSummary {
 		t.Errorf("got %s", got)
 	}
 }

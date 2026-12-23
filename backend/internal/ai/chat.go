@@ -101,7 +101,7 @@ func (s *Service) Practice(ctx context.Context, bizID string, in PracticeInput) 
 func (s *Service) PlaceFromChat(ctx context.Context, st Store, convID, source string, c Cart, q Quote, auto bool) (*order.Order, string, error) {
 	if auto {
 		p := order.CreateParams{BusinessID: st.ID, Source: "ai", ConversationID: convID,
-			Name: c.Name, Phone: c.Phone, Address: c.Address, PaymentMethod: c.Payment,
+			Name: c.Name, Phone: c.Phone, Address: c.Address, PaymentMethod: c.Payment, MaxTotal: q.Total,
 			Notes: "Ordered and confirmed by the buyer in the " + source + " chat"}
 		for _, l := range q.Lines {
 			p.Refs = append(p.Refs, order.Ref{ProductID: l.ProductID, VariantID: l.VariantID, Qty: l.Qty})
@@ -111,7 +111,7 @@ func (s *Service) PlaceFromChat(ctx context.Context, st Store, convID, source st
 	}
 
 	data := DraftData{CustomerName: c.Name, Phone: c.Phone, Address: c.Address, PaymentMethod: c.Payment,
-		Notes: "Buyer confirmed this order in the chat", Confidence: 100}
+		Notes: "Buyer confirmed this order in the chat", Confidence: 100, Total: q.Total}
 	for _, l := range q.Lines {
 		data.Items = append(data.Items, DraftItem{ProductID: l.ProductID, Name: l.Name, Variant: l.Variant, Qty: l.Qty, Price: l.Price})
 	}

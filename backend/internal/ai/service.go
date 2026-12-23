@@ -60,6 +60,9 @@ type DraftData struct {
 	PaymentMethod string           `json:"paymentMethod"`
 	Notes         string           `json:"notes"`
 	Confidence    int              `json:"confidence"`
+	// Total is what the buyer said yes to in the chat; confirming the draft
+	// never bills more. Zero on a draft read from a chat nobody confirmed.
+	Total int `json:"total,omitempty"`
 }
 
 type Draft struct {
@@ -131,7 +134,9 @@ func (s *Service) parse(ctx context.Context, bizID, conversation, source, conver
 		return nil, err
 	}
 	var data DraftData
-	if err := json.Unmarshal([]byte(stripFences(raw)), &data); err != nil {
+	err = json.Unmarshal([]byte(stripFences(raw)), &data)
+	data.Total = 0 // only a buyer's yes sets it, never the model
+	if err != nil {
 		s.log.Error("ai parse: bad json from model", "err", err)
 		return nil, errors.New("could not parse the conversation, try again")
 	}
@@ -207,11 +212,14 @@ func (s *Service) ConfirmDraft(ctx context.Context, bizID, draftID string, overr
 	params := order.CreateParams{
 		BusinessID: bizID, Source: "ai", AiDraftID: draftID, ConversationID: convID,
 		Name: data.CustomerName, Phone: data.Phone, Email: "",
-		Address: data.Address, PaymentMethod: data.PaymentMethod, Notes: data.Notes,
+		Address: data.Address, PaymentMethod: data.PaymentMethod, Notes: data.Notes, MaxTotal: data.Total,
 	}
 	for _, item := range data.Items {
 		if item.ProductID != "" {
-			variantID := s.variantID(ctx, bizID, item.ProductID, item.Variant)
+			variantID, err := s.variantID(ctx, bizID, item.ProductID, item.Variant)
+			if err != nil {
+				return nil, err
+			}
 			params.Refs = append(params.Refs, order.Ref{ProductID: item.ProductID, VariantID: variantID, Qty: item.Qty})
 		} else {
 			params.CustomLines = append(params.CustomLines, product.Line{Name: item.Name, Variant: item.Variant, Qty: item.Qty, Price: item.Price})
@@ -220,20 +228,21 @@ func (s *Service) ConfirmDraft(ctx context.Context, bizID, draftID string, overr
 	return s.orders.Create(ctx, params)
 }
 
-// variantID finds the variant a draft line names ("pink M" or "M / Pink"). An
-// unmatched one orders the base product; the seller adjusts it on review.
-func (s *Service) variantID(ctx context.Context, bizID, productID, said string) string {
+// variantID finds the variant a draft line names ("pink M" or "M / Pink"). One
+// the product no longer comes in is refused: ordered as the base product, the
+// seller would pack an order with no size on it.
+func (s *Service) variantID(ctx context.Context, bizID, productID, said string) (string, error) {
 	if said == "" {
-		return ""
+		return "", nil
 	}
 	p, err := s.products.Get(ctx, bizID, productID)
-	if err != nil {
-		return ""
+	if err != nil || len(p.Variants) == 0 {
+		return "", nil // a removed product is refused when the order is placed
 	}
 	if ch := p.Choose(said); ch.Found {
-		return ch.Variant.ID
+		return ch.Variant.ID, nil
 	}
-	return ""
+	return "", fmt.Errorf("%s does not come in %q now (available: %s). Discard this draft and ask the buyer which one they want", p.Name, said, p.ChoiceText(nil))
 }
 
 func (s *Service) DiscardDraft(ctx context.Context, bizID, draftID string) error {

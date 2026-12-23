@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -47,6 +48,7 @@ Rules:
 - cart is the FULL order after the buyer's latest messages. Start from the order being built and apply only what the buyer said: add, change, remove items; fill in details they gave. Never invent a name, phone, address, pincode or item.
 - Earlier orders are already placed and closed. Never copy their items into cart: "ek jhumka bhi chahiye" after an order means a new order with just the jhumka. Add an earlier item only if the buyer names it again ("ek aur kurti").
 - Match items to catalog ids by name, colour or description ("pink wali kurti" = the pink kurti). If you cannot tell which product, leave productId empty and keep the buyer's words in name: "ye wala", "this one", "same" or a photo/post marker with no product named and none in the order being built means you cannot tell. qty defaults to 1.
+- The catalog is live: the seller adds, removes and edits items while this chat goes on, so trust it over anything said earlier. If something talked about earlier is not in it any more, keep its own name with productId empty; never put another product in its place.
 - variant is the option the buyer picked (size/colour), written exactly as in the catalog options; empty if not chosen.
 - payment: "cod" for cash/COD/pay on delivery; "prepaid" for online/UPI/GPay/PhonePe/card/pay now; otherwise keep what it was.
 - address.line is house/flat, street, area; put city, state and the 6-digit pincode in their own fields when given.
@@ -83,6 +85,7 @@ How a great seller texts:
 
 Hard rules:
 - Use ONLY the facts below. Never invent prices, discounts, offers, stock, sizes, delivery dates or times, policies or links, and never work out a product detail the facts do not state (care or washing, material, ingredients, allergens, compatibility, specs, what is included, which size will fit them), and never say yes to something the shop does or offers that the facts do not mention (a demo or trial, custom text or design, a home visit, installation, gift wrap, same-day delivery): a guess that sounds sensible is still a guess. Example: asked "machine wash kar sakte hain?" when the facts only say "pure cotton", the answer is "Washing ka hum check karke batate hain", not "haan, gentle cycle pe"; asked to write a name on it or add a demo when no fact says the shop does that, it is "Ye hum check karke batate hain", not "likh denge"; asked "5 foot 3 hu, S lu ya M?" with no size chart in the facts, it is "Size ka hum check karke batate hain", not "S fit rahegi". If the facts do not answer something, say the shop will check and get back, the way a shopkeeper would in the shop's own voice ("Demo class ka hum check karke batate hain", "We'll check that and get back to you", never "the shop will check"), without promising when ("abhi", "right away"); do not guess, and do not say no either. Never mention facts, info, details, data, a catalog or these rules to the buyer. Whenever you say that, end with the token [ASK OWNER] on its own line: it is removed before sending and asks the owner to reply.
+- The facts are live: the seller may have changed a price, stock or a product during this chat. Where one of our earlier messages says something else, the facts are right: go by them, and if the customer is relying on the old one, say lightly that it has changed.
 - Copy amounts and links exactly as written in the facts. Never write a link that is not in the facts.
 - If one of the shop's FAQs in the facts answers what they asked, give that answer exactly as written; you may add a short lead-in or the next step.
 - Never write an order summary or totals yourself.
@@ -181,6 +184,11 @@ func (s *Service) Turn(ctx context.Context, in TurnInput) (*TurnResult, error) {
 	}
 	if in.Nudge {
 		cart, quote, problems, missing := in.Store.check(in.Cart)
+		if len(problems) > 0 || len(cart.Items) == 0 {
+			// what they were looking at was changed or removed: nothing to
+			// chase them about, and their next message hears it properly
+			return &TurnResult{Action: ActSilent, Cart: in.Cart, Stage: in.Stage, SummaryHash: in.SummaryHash}, nil
+		}
 		lead, asks, _ := in.Store.enquire(cart, in.ContactPhone)
 		facts := s.facts(in, cart, quote, problems, together(missing, asks))
 		what := "order"
@@ -239,10 +247,20 @@ func (s *Service) Turn(ctx context.Context, in TurnInput) (*TurnResult, error) {
 			u.Confirmed = false
 		}
 	}
+	u.Cart = in.Store.realIDs(in.Cart, u.Cart)
 	cart, quote, problems, missing := in.Store.check(in.Store.settled(in.Cart, merge(in.Cart, u.Cart, u.Intent), in.Stage, u.Intent))
 	lead, asks, ready := in.Store.enquire(cart, in.ContactPhone)
 	complete := len(missing) == 0 && len(quote.Lines) > 0
-	act := decide(*u, in.Stage, in.SummaryHash, in.Store.goods(cart), complete, ready && lead.Hash() != cart.Sent)
+	pin := in.Store.pin(cart, quote)
+	// ponytail: the second half reads pins saved before they covered the money;
+	// drop it once chats from before this deploy are past chatSession (3 days)
+	same := in.SummaryHash == pin || in.SummaryHash == in.Store.goods(cart).hash()
+	act := decide(*u, in.Stage, same, complete, ready && lead.Hash() != cart.Sent)
+	// "kurti kitne ki batayi thi?" was read as an ok and got silence, and an
+	// "ok" about an item that has just gone is owed the news
+	if act == ActSilent && (len(problems) > 0 || questionRe.MatchString(newest)) {
+		act = ActReply
+	}
 	// a big order goes to the owner instead of the summary, if they asked for that
 	if limit := in.Store.Profile.HandoffAbove; act == ActSummary && limit > 0 && quote.Total > limit {
 		act, u.Handoff = ActHandoff, "an order of "+inr(quote.Total)+", above what the owner wants the assistant to confirm"
@@ -254,14 +272,9 @@ func (s *Service) Turn(ctx context.Context, in TurnInput) (*TurnResult, error) {
 	var task, summary string
 	switch act {
 	case ActSilent:
-		// "kurti kitne ki batayi thi?" was read as an ok and got silence
-		if !questionRe.MatchString(newestBuyer(in.Transcript)) {
-			return res, nil
-		}
-		act, res.Action = ActReply, ActReply
-		task = replyTask(*u, in, cart, problems, missing, asks)
+		return res, nil
 	case ActLead:
-		task = leadTask(*u, cart.Sent != "", opensWords(in.Store.Profile.Hours, time.Now()))
+		task = tellFirst(problems) + leadTask(*u, cart.Sent != "", opensWords(in.Store.Profile.Hours, time.Now()))
 		summary = in.Store.recap(lead)
 		// the number the owner will call is now part of the chat's state, so
 		// no later turn asks for it
@@ -270,9 +283,13 @@ func (s *Service) Turn(ctx context.Context, in TurnInput) (*TurnResult, error) {
 		res.Stage = "handoff"
 		task = handoffTask(u.Handoff, opensWords(in.Store.Profile.Hours, time.Now()))
 	case ActSummary:
-		res.Stage, res.SummaryHash = "confirming", in.Store.goods(cart).hash()
+		res.Stage, res.SummaryHash = "confirming", pin
 		summary = in.Store.summary(cart, quote)
-		task = answerFirst(*u) + "Their order is ready to confirm. Write one short line before the summary, then put the exact token " + summaryToken +
+		task = answerFirst(*u) + tellFirst(problems)
+		if diff := cardChanges(in.Transcript, summary); in.SummaryHash != "" && diff != "" {
+			task += "The order is not the same as the last summary they saw. New in it: " + diff + ". Name what changed (the new price or charge itself, not just that something was updated), so they look again. "
+		}
+		task += "Their order is ready to confirm. Write one short line before the summary, then put the exact token " + summaryToken +
 			" on its own line (it will be replaced by the order summary), then one short line asking them to reply yes to confirm. Do not list items or amounts yourself."
 	case ActPlace:
 		if in.AutoOrder {
@@ -281,8 +298,9 @@ func (s *Service) Turn(ctx context.Context, in TurnInput) (*TurnResult, error) {
 		res.Stage = "awaiting_seller"
 		task = "They just said yes to their order. Thank them warmly in one line and say the shop will confirm it shortly and send the order details here. Do not say it is already confirmed, and do not mention payment links."
 	case ActReply:
-		if in.Stage == "confirming" && in.Store.goods(cart).hash() != in.SummaryHash {
-			res.Stage = "open" // the summary they saw no longer matches
+		if (in.Stage == "confirming" || in.Stage == "awaiting_seller") && !same {
+			// the summary they saw, or said yes to, no longer holds
+			res.Stage, in.Stage = "open", "open"
 		}
 		task = replyTask(*u, in, cart, problems, missing, asks)
 		switch {
@@ -290,10 +308,10 @@ func (s *Service) Turn(ctx context.Context, in TurnInput) (*TurnResult, error) {
 			// a wrong "it's safe" can hurt someone: no model judgement, no sale
 			task = "They asked a health question about using something we sell. In one warm line, say their doctor is the right person to ask about that. Do not say whether it is safe or how much to take, and do not suggest buying anything in this reply."
 		case media:
-			task = "They sent a photo, video, voice note or post that you cannot open. In one short, friendly line say the owner will have a look, and ask them to type what they are looking for meanwhile. Do not guess what it shows and do not say you saw or heard it."
+			task = tellFirst(problems) + "They sent a photo, video, voice note or post that you cannot open. In one short, friendly line say the owner will have a look, and ask them to type what they are looking for meanwhile. Do not guess what it shows and do not say you saw or heard it."
 		case u.OffTopic:
 			// models answer "who is the PM" or invent today's weather when merely asked not to
-			task = "They asked about something unrelated to this business. In one short, friendly line say you can only help with " + in.Store.Name +
+			task = tellFirst(problems) + "They asked about something unrelated to this business. In one short, friendly line say you can only help with " + in.Store.Name +
 				" here, and ask what they would like from it. Do not answer the unrelated question, not even partly, and do not joke about it."
 		}
 	}
@@ -321,6 +339,21 @@ var bareOkRe = regexp.MustCompile(`(?i)^[\s\p{P}]*(ok|okay|ji)[\s\p{P}]*$`)
 
 // plainYesRe is a message that only agrees: "yes", "haan ji confirm", "ok kar do 👍".
 var plainYesRe = regexp.MustCompile(`(?i)^[\s\p{P}\p{So}]*((ok|okay|ji|haan|han|ha|yes|yess|yup|yeah|sure|confirm|confirmed|done|pakka|chalega|theek hai|thik hai|kar do|kardo|krdo|book kar do|place kar do|order kar do)[\s\p{P}\p{So}]*)+$`)
+
+// realIDs drops a product id the model made up: one that is neither in the
+// catalog nor in the cart. What is left missing from the catalog was picked
+// earlier and has since been removed by the seller.
+func (st Store) realIDs(prev, next Cart) Cart {
+	items := append([]CartItem(nil), next.Items...)
+	for i, it := range items {
+		_, live := st.product(it.ProductID)
+		if !live && !slices.ContainsFunc(prev.Items, func(p CartItem) bool { return p.ProductID == it.ProductID }) {
+			items[i].ProductID = ""
+		}
+	}
+	next.Items = items
+	return next
+}
 
 // settled keeps an order the buyer was shown, or already said yes to, as it
 // was unless they asked to change it. Models fill fields nobody gave (the
@@ -369,7 +402,7 @@ func (s *Service) Listen(ctx context.Context, in TurnInput) (*TurnResult, error)
 	if err != nil {
 		return nil, err
 	}
-	cart, quote, _, _ := in.Store.check(merge(in.Cart, u.Cart, u.Intent))
+	cart, quote, _, _ := in.Store.check(merge(in.Cart, in.Store.realIDs(in.Cart, u.Cart), u.Intent))
 	lead, _, ready := in.Store.enquire(cart, in.ContactPhone)
 	res := &TurnResult{Action: ActSilent, Cart: cart, Quote: quote, Stage: in.Stage, SummaryHash: in.SummaryHash, Intent: u.Intent}
 	// the same rule decide applies: a no, a later or spam hands nothing over
@@ -607,15 +640,23 @@ func answerFirst(u Understanding) string {
 	return "First answer briefly: " + strings.Join(u.Questions, "; ") + ". "
 }
 
+// tellFirst is the news every reply opens with when the live catalog cannot
+// give the buyer what is in their cart. The item leaves the cart this turn, so
+// a reply that skips it leaves them waiting for something they will not get.
+func tellFirst(problems []string) string {
+	if len(problems) == 0 {
+		return ""
+	}
+	return "Kindly tell them: " + strings.Join(problems, "; ") + ". Suggest an available alternative from the products if one fits. "
+}
+
 // replyTask tells the writer what this message is for. Delivery details are
 // asked as one request; payment after them; nothing is asked before the buyer
 // has picked something.
 func replyTask(u Understanding, in TurnInput, c Cart, problems, missing, asks []string) string {
 	var b strings.Builder
 	b.WriteString(answerFirst(u))
-	if len(problems) > 0 {
-		b.WriteString("Kindly tell them: " + strings.Join(problems, "; ") + ". Suggest an available alternative from the products if one fits. ")
-	}
+	b.WriteString(tellFirst(problems))
 	switch u.Intent {
 	case "decline":
 		b.WriteString("They don't want to go ahead. Accept it graciously and say they can message anytime.")
@@ -641,6 +682,7 @@ func replyTask(u Understanding, in TurnInput, c Cart, problems, missing, asks []
 		return b.String()
 	}
 	if len(c.Items) == 0 {
+		b.WriteString("Nothing is chosen yet, so do not ask for a name, number, address or payment. ")
 		switch {
 		case u.Intent == "browse":
 			b.WriteString("Then a light question: would they like it, or what else are they looking for.")
@@ -774,7 +816,7 @@ func (s *Service) understand(ctx context.Context, in TurnInput) (*Understanding,
 		rules += "\n- The owner already has this chat's enquiry for " + e.Title() + " and quoted " + inr(e.QuotedAmount) +
 			". The buyer saying that is too much or asking for less is bargaining."
 	}
-	system := fmt.Sprintf(understandPrompt, wordingFor(in.Store.Sells).between, in.Store.catalogLines(), cartJSON, in.Stage,
+	system := fmt.Sprintf(understandPrompt, wordingFor(in.Store.Sells).between, in.Store.nearest(in.Cart.Items, in.Transcript).catalogLines(), cartJSON, in.Stage,
 		returning, ordersLine(in.Orders), answers, rules)
 	var lastErr error
 	for attempt := 0; attempt < 2; attempt++ {
@@ -817,6 +859,7 @@ func (s *Service) write(ctx context.Context, in TurnInput, language, facts, task
 	system := fmt.Sprintf(dmReplyPrompt, in.Store.Name, w.identity, v.tone, language, w.examples, v.emoji, v.address,
 		services, facts, task)
 	chat := transcript(in.Transcript, 16)
+	hasProblems := strings.Contains(facts, `"problems":[`)
 	note, rough := "", ""
 	for attempt := 0; attempt < 2; attempt++ {
 		raw, err := s.client.Complete(ctx, system+note, chat, false)
@@ -837,7 +880,12 @@ func (s *Service) write(ctx context.Context, in TurnInput, language, facts, task
 			}
 			continue
 		}
-		if problem := styleProblem(text, language, in.Transcript, in.Store); problem != "" && attempt == 0 {
+		problem := styleProblem(text, language, in.Transcript, in.Store)
+		if m := soldOutRe.FindString(text); problem == "" && m != "" && summary != "" && !hasProblems {
+			// seen live: "M size out of stock hai" above a summary for that M
+			problem = "says \"" + m + "\", but everything in this order is available. Say it only about something else they asked for"
+		}
+		if problem != "" && attempt == 0 {
 			rough, askOwner = text, asked
 			note = "\n\nYour previous draft " + problem + ". Rewrite it."
 			continue
@@ -889,9 +937,10 @@ func styleProblem(text, language string, lines []ChatLine, st Store) string {
 var (
 	botSpeakRe = regexp.MustCompile(`(?i)(^|[.!?]\s+)would you like to|\b(happy to help|glad to help|could you please|please share|kindly|i understand|i apologi[sz]e|feel free|i'?d be (happy|glad) to|is there anything else|how (can|may) i (help|assist)|assist you|certainly|absolutely|rest assured|thank you for reaching out|dear customer|valued customer|(do not|don't) hesitate|image received|thanks for (sharing|the image|the photo))\b`)
 	// feminine verbs addressed to the buyer; a buyer who wrote "chahti hu" told us
-	guessedGenderRe = regexp.MustCompile(`(?i)\b(chahengi|lengi|karengi|dengi|dekhengi|bhejengi|sakengi|rahi hain|rahi ho|sakti hain|chahti hain)\b`)
+	guessedGenderRe = regexp.MustCompile(`(?i)\b(chahengi|lengi|karengi|dengi|dekhengi|bhejengi|sakengi|rahengi|ho ja(?:y|e)?engi|rahi hain|rahi ho|sakti hain|chahti hain)\b`)
 	questionRe      = regexp.MustCompile(`(?i)\?|\b(kya|kitn[aei]|kab|kaise|kaun|kahan|kyu|kyun|what|when|how|where|which|why)\b`)
 	sizeAskRe       = regexp.MustCompile(`(?i)\b(size|saiz)\b[^.?!\n]{0,25}(kaun|kya|which|lenge|chahiye|chahenge|bata)|(kaun|which|kya)[^.?!\n]{0,15}\bsize\b`)
+	soldOutRe       = regexp.MustCompile(`(?i)out of stock|sold out|stock (me|mein|main) nahi|not available|available nahi|khatam`)
 	newAddressRe    = regexp.MustCompile(`(?i)\b(naya|new) (address|pata)\b.{0,30}\b(bhej|send|share|bata|dijiye|dena|do)`)
 	orderChangeRe   = regexp.MustCompile(`(?i)cancel|\baddress\b|\bpata\b|badal`)
 	mixedScriptRe   = regexp.MustCompile(`[A-Za-z]+[\x{0900}-\x{097F}]+|[\x{0900}-\x{097F}]+[A-Za-z]+`)
@@ -957,7 +1006,8 @@ var (
 
 var (
 	// models sometimes change the token's case or spacing
-	askOwnerRe = regexp.MustCompile(`(?i)\[\s*ask\s+owner\s*\]`)
+	askOwnerRe = regexp.MustCompile(`(?i)\[\s*a\s*s\s*k[\s_]*o\s*w\s*n\s*e\s*r\s*\]`)
+	summaryRe  = regexp.MustCompile(`(?i)\[[\s*_]*s\s*u\s*m\s*m\s*a\s*r\s*y[\s*_]*\]`)
 	// "check karke batate hain", "we'll get back to you", "पता करके बताते हैं"
 	defersRe = regexp.MustCompile(`(?i)\b(check|confirm|pata)\s*kar\w*\s*(ke\s*)?bata|\b(pooch|puch)\w*\s*(kar\w*\s*)?(ke\s*)?bata|` +
 		`\bwe('ll| will)\s+(check|confirm|find out|get back)|\bget back to you|\blet you know|` +
@@ -1017,8 +1067,13 @@ func tidy(s string) string {
 	for _, p := range []string{"shop:", "Shop:", "assistant:", "Assistant:"} {
 		s = strings.TrimSpace(strings.TrimPrefix(s, p))
 	}
-	s = strings.Trim(s, "\"“”")
+	// only a wrapped reply: one that opens with a quoted name keeps its marks
+	if r := []rune(s); len(r) > 1 && strings.ContainsRune("\"“”", r[0]) && strings.ContainsRune("\"“”", r[len(r)-1]) {
+		s = strings.Trim(s, "\"“”")
+	}
 	s = strings.ReplaceAll(s, "**", "")
+	// seen live: "[S U M M A R Y]" went out to a buyer
+	s = summaryRe.ReplaceAllString(s, summaryToken)
 	// the offer every chatbot opens with; a shopkeeper just asks
 	s = wouldYouLikeRe.ReplaceAllString(s, "${1}Want to ")
 	s = kindlyRe.ReplaceAllString(s, "${1}Please ")
@@ -1074,6 +1129,39 @@ func ordersLine(orders []OrderFact) string {
 		parts = append(parts, fmt.Sprintf("%s (%s, %s)", o.Code, o.Status, inr(o.Total)))
 	}
 	return strings.Join(parts, "; ")
+}
+
+// factProducts is how many products the writer sees in one turn.
+const factProducts = 60
+
+// nearest puts the products this chat is about first: what is in the cart,
+// then what the recent messages name, then the rest as the shop lists them
+// (newest first). The prompts read a limited number, and a seller adding fifty
+// items must not push the one being discussed out of sight.
+func (st Store) nearest(cart []CartItem, lines []ChatLine) Store {
+	if len(st.Products) <= factProducts {
+		return st
+	}
+	said := map[string]bool{}
+	for _, l := range lines[max(0, len(lines)-10):] {
+		for _, w := range keywords(l.Text) {
+			said[w] = true
+		}
+	}
+	score := make(map[string]int, len(st.Products))
+	for _, p := range st.Products {
+		for _, w := range slices.Compact(slices.Sorted(slices.Values(keywords(p.Name + " " + p.Category + " " + p.Description)))) {
+			if said[w] {
+				score[p.ID]++
+			}
+		}
+	}
+	for _, it := range cart {
+		score[it.ProductID] += 1000
+	}
+	st.Products = slices.Clone(st.Products)
+	slices.SortStableFunc(st.Products, func(a, b product.Product) int { return score[b.ID] - score[a.ID] })
+	return st
 }
 
 // catalogLines is the catalog for the understanding step: ids included,
@@ -1153,7 +1241,7 @@ func clip(s string, n int) string {
 
 // facts is the only material the writer may quote.
 func (s *Service) facts(in TurnInput, c Cart, q Quote, problems, missing []string) string {
-	st := in.Store
+	st := in.Store.nearest(c.Items, in.Transcript)
 	shop := map[string]any{"name": st.Name, "city": st.City, "storeLink": st.storeLink(), "notesFromSeller": st.Notes}
 	if st.ships() {
 		shop["deliveryCharge"] = inr(st.ShippingFee)
@@ -1186,8 +1274,11 @@ func (s *Service) facts(in TurnInput, c Cart, q Quote, problems, missing []strin
 		}
 	}
 	var products []map[string]any
+	if n := len(st.Products) - factProducts; n > 0 {
+		shop["moreProducts"] = fmt.Sprintf("%d more are not listed here. If they ask for something you do not see, share the store link instead of saying the shop does not have it.", n)
+	}
 	for i, p := range st.Products {
-		if i == 60 {
+		if i == factProducts {
 			break
 		}
 		item := map[string]any{"name": p.Name, "price": p.PriceLabel(), "available": p.InStock,
