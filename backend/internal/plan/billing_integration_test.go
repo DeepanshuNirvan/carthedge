@@ -218,6 +218,90 @@ func TestBilling(t *testing.T) {
 		}
 	})
 
+	t.Run("time left is worth what was paid for it, and the quote says so", func(t *testing.T) {
+		for _, c := range []struct {
+			name, from, status, to string
+			addon                  bool
+			want                   int // days carried from 300
+		}{
+			{"same plan keeps every day", "starter", "active", "starter", false, 300},
+			{"a dearer plan takes them at its price", "starter", "active", "pro", false, 53},
+			{"adding the number is dearer too", "starter", "active", "starter", true, 171},
+			{"a cheaper plan never grows them", "pro", "active", "starter", false, 300},
+			{"free trial days carry over whole", "pro", "trial", "starter", false, 300},
+			{"a trial already over carries nothing", "pro", "expired", "growth", false, 0},
+		} {
+			biz := newSeller(t, c.from, c.status)
+			left := "300 days"
+			if c.status == "expired" {
+				left = "-2 days"
+			}
+			pool.Exec(ctx, `update subscriptions set ends_at = now() + $2::text::interval where business_id=$1`, biz, left)
+			q, err := svc.Quote(ctx, biz, c.to, c.addon)
+			if err != nil || q.CarryDays != c.want {
+				t.Fatalf("%s: quote carries %d days, want %d (%v)", c.name, q.CarryDays, c.want, err)
+			}
+			pay := paidPayment(t, biz, "subscription", q.Total, map[string]any{"planCode": c.to, "whatsapp": c.addon})
+			inTx(t, func(tx pgx.Tx) error { return payment.ActivateSubscription(ctx, tx, biz, c.to, pay) })
+			var days float64
+			var ends time.Time
+			pool.QueryRow(ctx, `select extract(epoch from ends_at - now()) / 86400, ends_at from subscriptions where business_id=$1`, biz).Scan(&days, &ends)
+			if days < float64(c.want)+29 || days > float64(c.want)+31 || ends.Sub(q.RunsUntil).Abs() > time.Minute {
+				t.Fatalf("%s: runs %.1f days, want %d + 30; quoted %s, got %s", c.name, days, c.want, q.RunsUntil, ends)
+			}
+		}
+	})
+
+	t.Run("a long paid period gets its quota every month, and owes each month's extra orders", func(t *testing.T) {
+		setGST("")
+		biz := newSeller(t, "starter", "active")
+		// bought on day one of the trial: 59 days, 31 of them gone
+		pool.Exec(ctx, `update subscriptions set starts_at = now() - interval '31 days', ends_at = now() + interval '28 days',
+			ai_used = 500, ai_over = 40, ai_extra = 10 where business_id=$1`, biz)
+		var startsAt time.Time
+		pool.QueryRow(ctx, `select starts_at from subscriptions where business_id=$1`, biz).Scan(&startsAt)
+		addOrders(t, biz, 160, startsAt.Add(time.Hour), "new")               // 10 over in the month that ended
+		addOrders(t, biz, 7, startsAt.Add(30*24*time.Hour+time.Hour), "new") // the new month
+		before, _ := svc.Overage(ctx, biz)
+		if n, err := svc.RollPeriods(ctx); err != nil || n < 1 {
+			t.Fatalf("rolled %d: %v", n, err)
+		}
+		sub, _ := svc.Current(ctx, biz)
+		if sub.OrdersUsed != 7 || sub.AIRepliesUsed != 0 || sub.AIStopped || sub.AIExtra != 5 || sub.ResetsAt != sub.EndsAt {
+			t.Fatalf("after the month ended: %+v", sub)
+		}
+		if o, _ := svc.Overage(ctx, biz); before.Orders != 10 || o.Orders != 10 || o.Fee != 2000 {
+			t.Fatalf("extra orders of the closed month: before %+v, after %+v", before, o)
+		}
+		if svc.RollPeriods(ctx); func() bool { s2, _ := svc.Current(ctx, biz); return s2.StartsAt != sub.StartsAt }() {
+			t.Fatal("rolled twice")
+		}
+		// paying clears what was owed
+		q, _ := svc.Quote(ctx, biz, "starter", false)
+		pay := paidPayment(t, biz, "subscription", q.Total, map[string]any{"planCode": "starter", "periodFrom": q.PeriodFrom})
+		inTx(t, func(tx pgx.Tx) error { return payment.ActivateSubscription(ctx, tx, biz, "starter", pay) })
+		if o, _ := svc.Overage(ctx, biz); q.Overage != 2000 || o.Orders != 0 || o.Fee != 0 {
+			t.Fatalf("quoted %d, still owed after paying: %+v", q.Overage, o)
+		}
+		// an ordinary month, renewed two days early, is left alone
+		plain := newSeller(t, "starter", "active")
+		pool.Exec(ctx, `update subscriptions set starts_at = now() - interval '31 days', ends_at = now() + interval '1 day', ai_used = 90 where business_id=$1`, plain)
+		svc.RollPeriods(ctx)
+		if s3, _ := svc.Current(ctx, plain); s3.AIRepliesUsed != 45 {
+			t.Fatalf("a 32-day period was split: %+v", s3)
+		}
+	})
+
+	t.Run("cancelling a trial keeps the trial's AI cap", func(t *testing.T) {
+		biz := newSeller(t, "pro", "trial")
+		if err := svc.Cancel(ctx, biz); err != nil {
+			t.Fatal(err)
+		}
+		if sub, _ := svc.Current(ctx, biz); sub.AIReplies != 200 {
+			t.Fatalf("allowance %d after cancelling a trial", sub.AIReplies)
+		}
+	})
+
 	t.Run("top-ups add once, and their invoice matches", func(t *testing.T) {
 		biz := newSeller(t, "growth", "active")
 		pay := paidPayment(t, biz, "topup", 106082, map[string]any{"pack": "ai", "qty": 500,

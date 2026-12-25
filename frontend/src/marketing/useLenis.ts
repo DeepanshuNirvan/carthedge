@@ -45,8 +45,8 @@ export function useLenis() {
   // Arriving from another route with a section hash. Route it through Lenis:
   // a plain scrollIntoView is undone on the next frame by Lenis's own position.
   useEffect(() => {
-    if (!hash) return;
-    const el = document.querySelector<HTMLElement>(hash);
+    // by id, not as a selector: "#_=_" (Facebook adds it) is no valid selector and would throw
+    const el = document.getElementById(hash.slice(1));
     if (!el) return;
     // a tick after mount so the sections are laid out before we measure
     const id = setTimeout(() => scrollToSection(el, true), 0);

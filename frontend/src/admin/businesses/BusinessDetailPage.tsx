@@ -66,15 +66,16 @@ export default function BusinessDetailPage() {
       toast('error', 'Pick a plan');
       return;
     }
+    const price = customPrice.trim() ? rupeesToPaise(customPrice) : undefined;
+    if (price === null) {
+      toast('error', 'Check the custom price', 'Use numbers only, like 999.');
+      return;
+    }
+    const days = Number(extendDays);
     assignPlan.mutate(
+      { id, planCode, customPrice: price, extendDays: days },
       {
-        id,
-        planCode,
-        customPrice: customPrice ? (rupeesToPaise(customPrice) ?? undefined) : undefined,
-        extendDays: Number(extendDays) || 30,
-      },
-      {
-        onSuccess: () => toast('success', 'Plan assigned', `${planCode} for ${extendDays} days.`),
+        onSuccess: () => toast('success', 'Plan assigned', days ? `${days} days added.` : 'The end date stays as it was.'),
         onError: (e) => toast('error', 'Assign failed', e.message),
       },
     );
@@ -102,7 +103,10 @@ export default function BusinessDetailPage() {
                     id &&
                     setStatus.mutate(
                       { id, status: 'active' },
-                      { onSuccess: () => toast('success', 'Business reactivated', 'Their store is live again.') },
+                      {
+                        onSuccess: () => toast('success', 'Business reactivated', 'Their store is live again.'),
+                        onError: (e) => toast('error', 'Not reactivated', e.message),
+                      },
                     )
                   }
                 >
@@ -146,7 +150,7 @@ export default function BusinessDetailPage() {
           <dl className="grid grid-cols-2 gap-4">
             <div>
               <dt className="text-xs text-low">Total orders</dt>
-              <dd className="font-display text-xl font-semibold tnum text-hi">{usage.ordersTotal}</dd>
+              <dd className="font-display text-xl font-semibold tnum text-hi">{usage.ordersTotal.toLocaleString('en-IN')}</dd>
             </div>
             <div>
               <dt className="text-xs text-low">GMV</dt>
@@ -156,15 +160,15 @@ export default function BusinessDetailPage() {
             </div>
             <div>
               <dt className="text-xs text-low">Orders (30d)</dt>
-              <dd className="font-display text-xl font-semibold tnum text-hi">{usage.ordersLast30Days}</dd>
+              <dd className="font-display text-xl font-semibold tnum text-hi">{usage.ordersLast30Days.toLocaleString('en-IN')}</dd>
             </div>
             <div>
               <dt className="text-xs text-low">Products</dt>
-              <dd className="font-display text-xl font-semibold tnum text-hi">{usage.products}</dd>
+              <dd className="font-display text-xl font-semibold tnum text-hi">{usage.products.toLocaleString('en-IN')}</dd>
             </div>
             <div>
               <dt className="text-xs text-low">Customers</dt>
-              <dd className="font-display text-xl font-semibold tnum text-hi">{usage.customers}</dd>
+              <dd className="font-display text-xl font-semibold tnum text-hi">{usage.customers.toLocaleString('en-IN')}</dd>
             </div>
           </dl>
         </Card>
@@ -190,21 +194,22 @@ export default function BusinessDetailPage() {
               <Field label="Assign plan">
                 <Select value={planCode} onChange={(e) => setPlanCode(e.target.value)}>
                   <option value="">Choose plan…</option>
-                  {plans?.map((p) => (
+                  {plans?.filter((p) => p.active !== false).map((p) => (
                     <option key={p.code} value={p.code}>
                       {p.name} ({p.code})
                     </option>
                   ))}
                 </Select>
               </Field>
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-2 items-end gap-3 lg:grid-cols-1 xl:grid-cols-2">
                 <Field label="Custom ₹/mo, before GST" optional>
                   <Input inputMode="decimal" value={customPrice} onChange={(e) => setCustomPrice(e.target.value)} />
                 </Field>
                 <Field label="Extend days">
-                  <Input inputMode="numeric" value={extendDays} onChange={(e) => setExtendDays(e.target.value)} />
+                  <Input inputMode="numeric" value={extendDays} onChange={(e) => setExtendDays(e.target.value.replace(/\D/g, ''))} />
                 </Field>
               </div>
+              <p className="text-xs text-low">Moving them to another plan or price turns off their autopay. They can set it up again from Billing.</p>
               <Button onClick={doAssign} loading={assignPlan.isPending}>
                 Assign plan
               </Button>
@@ -220,7 +225,7 @@ export default function BusinessDetailPage() {
             <dl className="grid grid-cols-2 gap-4">
               <div>
                 <dt className="text-xs text-low">Model calls</dt>
-                <dd className="font-display text-xl font-semibold tnum text-hi">{aiUsage.totals.calls}</dd>
+                <dd className="font-display text-xl font-semibold tnum text-hi">{aiUsage.totals.calls.toLocaleString('en-IN')}</dd>
               </div>
               <div>
                 <dt className="text-xs text-low">Estimated cost</dt>

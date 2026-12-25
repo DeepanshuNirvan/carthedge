@@ -7,8 +7,7 @@ import { CheckCircle2, Clock, Mail, MapPin, Phone } from 'lucide-react';
 import { Seo } from '@/lib/seo';
 import { contact } from '@/strings/marketing';
 import { emailSchema, phoneSchema } from '@/lib/validators';
-import { useSite } from '@/api/site';
-import { sendContactMessage } from '@/api/site';
+import { sendContactMessage, siteFallback, useSite } from '@/api/site';
 import { toast } from '@/store/ui';
 import { MarketingBackground } from '../MarketingBackground';
 import { MarketingNav } from '../MarketingNav';
@@ -17,17 +16,18 @@ import { Field, Input, Textarea } from '@/ui/Input';
 import { Button } from '@/ui/Button';
 
 const contactSchema = z.object({
-  name: z.string().min(2, 'Your name helps us reply personally'),
-  business: z.string().min(2, 'Business name is required'),
+  name: z.string().trim().min(2, 'Your name helps us reply personally'),
+  business: z.string().trim().min(2, 'Business name is required'),
   email: emailSchema,
   phone: phoneSchema,
-  message: z.string().min(12, 'A little more detail helps us help you'),
+  message: z.string().trim().min(12, 'A little more detail helps us help you'),
 });
 
 type ContactForm = z.infer<typeof contactSchema>;
 
 export default function ContactPage() {
   const { data: site } = useSite();
+  const email = site?.contact.email || siteFallback.contact.email;
   const [sent, setSent] = useState(false);
   const [busy, setBusy] = useState(false);
   const {
@@ -58,7 +58,7 @@ export default function ContactPage() {
       />
       <MarketingBackground />
       <MarketingNav />
-      <main className="mx-auto grid min-h-dvh w-full content-start max-w-6xl gap-10 px-5 pb-12 pt-[calc(7.5rem+env(safe-area-inset-top))] sm:gap-12 sm:px-8 sm:pb-24 lg:grid-cols-[1.2fr_1fr]">
+      <main className="mx-auto grid min-h-dvh w-full content-start max-w-6xl gap-10 px-5 pb-12 pt-[calc(8.5rem+env(safe-area-inset-top))] sm:gap-12 sm:px-8 sm:pb-24 lg:grid-cols-[1.2fr_1fr]">
         <div>
           <h1 className="text-d1 font-semibold text-hi">{contact.title}</h1>
           <p className="mt-4 max-w-md text-lg leading-relaxed text-mid">{contact.sub}</p>
@@ -75,20 +75,20 @@ export default function ContactPage() {
           ) : (
             <form onSubmit={handleSubmit(onSubmit)} className="panel mt-10 grid gap-5 rounded-xl p-5 sm:grid-cols-2 sm:p-7" noValidate>
               <Field label={contact.form.name} error={errors.name?.message}>
-                <Input {...register('name')} autoComplete="name" />
+                <Input {...register('name')} autoComplete="name" maxLength={100} />
               </Field>
               <Field label={contact.form.business} error={errors.business?.message}>
-                <Input {...register('business')} autoComplete="organization" />
+                <Input {...register('business')} autoComplete="organization" maxLength={120} />
               </Field>
               <Field label={contact.form.email} error={errors.email?.message}>
-                <Input type="email" {...register('email')} autoComplete="email" />
+                <Input type="email" {...register('email')} autoComplete="email" maxLength={254} />
               </Field>
               <Field label={contact.form.phone} error={errors.phone?.message}>
                 <Input type="tel" {...register('phone')} autoComplete="tel" />
               </Field>
               <div className="sm:col-span-2">
                 <Field label={contact.form.message} error={errors.message?.message}>
-                  <Textarea rows={5} {...register('message')} />
+                  <Textarea rows={5} {...register('message')} maxLength={3000} />
                 </Field>
               </div>
               <Button type="submit" size="lg" loading={busy} className="sm:col-span-2 sm:justify-self-start">
@@ -100,7 +100,7 @@ export default function ContactPage() {
 
         <aside className="flex flex-col gap-6 lg:pt-28">
           <a
-            href={`mailto:${site?.contact.email || 'hello@carthedge.in'}`}
+            href={`mailto:${email}`}
             className="group flex items-start gap-4 border-b pb-6"
           >
             <span className="flex size-11 shrink-0 items-center justify-center rounded-full bg-jade-500/12 text-jade-ink">
@@ -108,7 +108,7 @@ export default function ContactPage() {
             </span>
             <span>
               <span className="block text-title font-semibold text-hi group-hover:underline">
-                {site?.contact.email || 'hello@carthedge.in'}
+                {email}
               </span>
               <span className="mt-0.5 block text-sm text-low">Best for detailed questions</span>
             </span>
@@ -118,7 +118,7 @@ export default function ContactPage() {
               <Clock className="size-5" aria-hidden />
             </span>
             <span>
-              <span className="block text-title font-semibold text-hi">{site?.contact.supportHours}</span>
+              {site?.contact.supportHours && <span className="block text-title font-semibold text-hi">{site.contact.supportHours}</span>}
               <span className="mt-0.5 block text-sm text-low">We reply within a working day</span>
             </span>
           </div>

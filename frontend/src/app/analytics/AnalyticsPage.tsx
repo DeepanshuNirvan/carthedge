@@ -26,7 +26,7 @@ export default function AnalyticsPage() {
   const [month, setMonth] = useState('');
   const { data: sales } = useSales(Number(range));
   const { data: top } = useTopProducts(Number(range));
-  const { data: report } = useMonthlyReport(month || undefined);
+  const { data: report } = useMonthlyReport(/^\d{4}-\d{2}$/.test(month) ? month : undefined);
 
   const [exporting, setExporting] = useState(false);
   // every order of the month as a spreadsheet, amounts in rupees
@@ -79,7 +79,7 @@ export default function AnalyticsPage() {
             title="Monthly report"
             subtitle="Accountant-ready summary"
             action={
-              <div className="flex shrink-0 items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <input
                   type="month"
                   max={thisMonth}

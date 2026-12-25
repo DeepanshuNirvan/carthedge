@@ -24,6 +24,9 @@ type RequestOptions = {
   query?: Record<string, string | number | boolean | undefined>;
 };
 
+/** Nobody answered (no signal, a deploy, too many tries), so this says nothing about what was asked for. */
+export const unanswered = (e: unknown) => e instanceof ApiError && (e.status === 0 || e.status === 429 || e.status >= 500);
+
 const unreachable = () => new ApiError(0, 'Could not reach CartHedge. Check your connection and try again.');
 
 let refreshing: Promise<boolean> | null = null;
@@ -82,19 +85,23 @@ async function send(path: string, opts: RequestOptions = {}): Promise<Response> 
       const token = useAdminAuth.getState().accessToken;
       if (token) headers.Authorization = `Bearer ${token}`;
     }
-    return fetch(url, { method, headers, body: formData ?? (body ? JSON.stringify(body) : undefined) });
+    return fetch(url, { method, headers, body: formData ?? (body ? JSON.stringify(body) : undefined) }).catch(() => {
+      throw unreachable();
+    });
   };
-
-  let res = await doFetch();
 
   // silent refresh + replay, sellers only (a support view has nothing to refresh)
   const support = auth === 'seller' && !!activeSupport();
+  // a page just opened holds no access token: renew it first, not after a refusal
+  if (auth === 'seller' && !support && !useAuth.getState().accessToken) await refreshSellerToken();
+  let res = await doFetch();
   if (res.status === 401 && auth === 'seller' && !support && (await refreshSellerToken())) {
     res = await doFetch();
   }
 
   if (!res.ok) {
-    let message = res.statusText;
+    // a deploy answers with the proxy's own page, not ours
+    let message = res.status >= 500 ? 'CartHedge is not answering right now. Try again in a minute.' : res.statusText;
     let code: string | undefined;
     try {
       const data = await res.json();

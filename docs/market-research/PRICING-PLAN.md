@@ -40,6 +40,17 @@ Costs: AI ₹1.30 a reply; ₹0.60 of WhatsApp an order; gateway 2.36% of the GS
 | 500 AI replies | ₹899 | 650 + 25 = ₹675 | 25% |
 | 1,000 offer messages | ₹1,199 | ≈894 (Meta ₹0.8631 + forex) + 33 = ₹927 | 23% |
 
+**Measured on 25 Dec 2026** (25 real calls, a shop of 93 products, so prompts near their largest: 5,500 tokens in and 60 to 75 out a call, two calls a reply, ₹99.5 to the dollar):
+
+| Model | ₹ an AI reply | Starter | Growth | Pro | 500 replies |
+|---|---|---|---|---|---|
+| planned above | 1.30 | 37% | 29% | 26% | 25% |
+| `gpt-4.1` (off on 14 Jan 2027) | 2.28 | 6% | 1% | 4% | loses money |
+| `gpt-4.1-mini` (live today, off on 14 Jan 2027) | 0.44 | 64% | 54% | 46% | 73% |
+| `gpt-6-luna`, reasoning off (OpenAI's replacement) | 0.12 | 74% | 63% | 53% | 91% |
+
+So the prices hold with room to spare, and the AI allowance is now the tight part, not the cost: Starter's 250 replies are about 30 chats for 150 orders. On `gpt-6-luna` every plan could give 1,500 replies and still clear 50% at full use.
+
 At typical use (about 40% of each allowance) every plan clears 60%. On gpt-5.1 with good prompt caching a reply costs ≈₹0.80 and the margins above rise by 10 to 25 points. Measure the real figure in Admin → AI usage (now prices cached tokens) after a month and adjust allowances, not prices, first.
 
 ## 4. Against the market (Dec 2026, list prices before GST)

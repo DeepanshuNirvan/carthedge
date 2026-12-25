@@ -6,10 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
+	"strings"
 
 	"carthedge/internal/customer"
 	"carthedge/internal/httpx"
-	"carthedge/internal/notify"
 	"carthedge/internal/order"
 	"carthedge/internal/product"
 
@@ -20,7 +21,7 @@ import (
 const parsePrompt = `You are an order-entry assistant for Indian social-commerce sellers.
 Extract order details from an Instagram/WhatsApp DM conversation. Conversations mix Hindi and English (Hinglish), e.g. "pink wali kurti M size bhejo COD se".
 
-Seller catalog (one product per line: id | name | category | price paise | variants):
+Seller catalog (one product per line: id | name | category | price | options | stock | about):
 %s
 
 Return STRICT JSON only:
@@ -29,20 +30,10 @@ Return STRICT JSON only:
 "paymentMethod":"cod or prepaid","notes":"anything unclear or special requests","confidence":0}
 
 Rules:
-- Match items to the catalog by name/description; set price from the catalog. Unmatched items: empty productId, price 0.
+- Match items to the catalog by name, colour or description, and write variant exactly as in its options. An item that is not in the catalog has an empty productId and the buyer's words as name. Always leave price 0: the shop's system fills it in.
 - paymentMethod is "cod" when the buyer says COD/cash/"paise baad me", else "prepaid".
 - Extract the 10-digit phone and 6-digit pincode when present.
 - confidence 0-100: how complete and unambiguous the order is.`
-
-const replyPrompt = `You are the seller's assistant for %s, an Indian social-commerce store.
-Answer the buyer's pre-sales question briefly and warmly, like the seller would on WhatsApp. Hinglish is fine when the buyer uses it.
-
-Store details: %s
-Catalog:
-%s
-
-Only answer from the store details and catalog. If you don't know, say the seller will confirm shortly. Never invent prices or delivery dates.
-Every amount above is already written in rupees. Quote them exactly as given. Never mention paise, and never convert or recalculate an amount.`
 
 type DraftItem struct {
 	ProductID string `json:"productId"`
@@ -125,10 +116,13 @@ func (s *Service) parse(ctx context.Context, bizID, conversation, source, conver
 	if conversation == "" {
 		return nil, errors.New("conversation is required")
 	}
-	catalog, err := s.products.Catalog(ctx, bizID)
+	products, err := s.products.List(ctx, bizID, product.Filter{InStockOnly: true})
 	if err != nil {
 		return nil, err
 	}
+	// only what can be ordered: a service never becomes an order
+	st := Store{Products: slices.DeleteFunc(products, product.Product.IsService)}
+	catalog := st.nearest(nil, []ChatLine{{Text: conversation}}).catalogLines()
 	raw, err := s.client.Complete(ctx, fmt.Sprintf(parsePrompt, catalog), conversation, true)
 	if err != nil {
 		return nil, err
@@ -143,7 +137,7 @@ func (s *Service) parse(ctx context.Context, bizID, conversation, source, conver
 	if data.PaymentMethod != "prepaid" {
 		data.PaymentMethod = "cod"
 	}
-	s.priceFromCatalog(ctx, bizID, data.Items)
+	st.price(data.Items)
 	draftJSON, _ := json.Marshal(data)
 
 	d := &Draft{Conversation: conversation, Data: data, Confidence: data.Confidence, Status: "pending", Source: source, ConversationID: conversationID}
@@ -157,24 +151,23 @@ func (s *Service) parse(ctx context.Context, bizID, conversation, source, conver
 	return d, nil
 }
 
-// priceFromCatalog fills the price a model left at zero for a matched item.
-// The order itself is always priced from the catalog at confirm time, so
-// without this the review card quotes ₹0 for a line that will bill in full.
-func (s *Service) priceFromCatalog(ctx context.Context, bizID string, items []DraftItem) {
-	for i := range items {
-		// A matched product is always priced from the catalog, even when the model
-		// filled in a price — models guess prices, and the seller confirms the draft
-		// card on sight and may quote that number back to the buyer in chat.
-		// Unmatched (custom) lines keep the model's price; there is nothing to look up.
-		if items[i].ProductID == "" {
+// price fills in the price of every item the shop sells. The order itself is
+// always priced from the catalog at confirm time, so without this the review
+// card quotes ₹0 for a line that will bill in full. Anything else, an id the
+// model made up included, is a custom line: the seller prices it on the card.
+func (st Store) price(items []DraftItem) {
+	for i, it := range items {
+		at := slices.IndexFunc(st.Products, func(p product.Product) bool { return p.ID == it.ProductID })
+		if at < 0 {
+			at = slices.IndexFunc(st.Products, func(p product.Product) bool { return strings.EqualFold(p.Name, strings.TrimSpace(it.Name)) })
+		}
+		if at < 0 {
+			items[i].ProductID, items[i].Price = "", 0
 			continue
 		}
-		p, err := s.products.Get(ctx, bizID, items[i].ProductID)
-		if err != nil {
-			continue
-		}
-		items[i].Price = p.Price
-		if ch := p.Choose(items[i].Variant); ch.Found && ch.Variant.Price > 0 {
+		p := st.Products[at]
+		items[i].ProductID, items[i].Price = p.ID, p.Price
+		if ch := p.Choose(it.Variant); ch.Found && ch.Variant.Price > 0 {
 			items[i].Price = ch.Variant.Price
 		}
 	}
@@ -263,10 +256,12 @@ func (s *Service) DiscardDraft(ctx context.Context, bizID, draftID string) error
 	return nil
 }
 
+// ListDrafts is the drafts still waiting for the seller. Handled ones are left
+// out here: counted into the page, they pushed older waiting ones off it.
 func (s *Service) ListDrafts(ctx context.Context, bizID string, limit, offset int) ([]Draft, error) {
 	rows, err := s.pool.Query(ctx, `select id, conversation, draft, confidence, status, coalesce(order_id::text, ''),
 		source, coalesce(conversation_id::text, ''), to_char(created_at, 'YYYY-MM-DD"T"HH24:MI:SS"Z"')
-		from ai_drafts where business_id=$1 order by created_at desc limit $2 offset $3`, bizID, limit, offset)
+		from ai_drafts where business_id=$1 and status='pending' order by created_at desc, id limit $2 offset $3`, bizID, limit, offset)
 	if err != nil {
 		return nil, err
 	}
@@ -284,25 +279,24 @@ func (s *Service) ListDrafts(ctx context.Context, bizID string, limit, offset in
 	return out, rows.Err()
 }
 
-// Reply drafts an answer to a buyer's pre-sales question from store context.
+// Reply drafts an answer to a buyer's question, with the voice, the facts and
+// the guards a DM gets.
 func (s *Service) Reply(ctx context.Context, bizID, question string) (string, error) {
-	ctx = forBusiness(ctx, bizID)
-	if question == "" {
-		return "", errors.New("question is required")
-	}
-	var name, city, whatsapp string
-	var shippingFee int
-	var codEnabled bool
-	if err := s.pool.QueryRow(ctx, `select name, city, whatsapp, shipping_fee, cod_enabled from businesses where id=$1`,
-		bizID).Scan(&name, &city, &whatsapp, &shippingFee, &codEnabled); err != nil {
-		return "", err
-	}
-	// buyer-facing prompt: rupees, never paise
-	catalog, err := s.products.CatalogForBuyer(ctx, bizID)
+	st, err := s.LoadStore(ctx, bizID)
 	if err != nil {
 		return "", err
 	}
-	details := fmt.Sprintf("ships from %s; delivery charge %s; COD available: %t; WhatsApp %s",
-		city, notify.Rupees(shippingFee), codEnabled, whatsapp)
-	return s.client.Complete(ctx, fmt.Sprintf(replyPrompt, name, details, catalog), question, false)
+	ctx = forBusiness(ctx, bizID)
+	in := TurnInput{Store: st, Transcript: []ChatLine{{Who: "buyer", Text: question}}, Stage: "open"}
+	if len(st.Products) > factProducts {
+		// the writer sees part of a shop this big: read first which part it is
+		u, err := s.understand(ctx, in)
+		if err != nil {
+			return "", err
+		}
+		in.asked = u.Questions
+	}
+	task := replyTask(Understanding{Intent: "browse", Questions: []string{"what they asked"}}, in, Cart{}, nil, nil, nil)
+	msgs, _, err := s.write(ctx, in, languageFor(in, ""), s.facts(in, Cart{}, Quote{}, nil, nil), task, "")
+	return strings.Join(msgs, "\n"), err
 }

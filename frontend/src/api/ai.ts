@@ -5,7 +5,7 @@ import type { AiDraft, ChatCart, ChatStage, DraftData, PracticeTurn } from './ty
 export const useDrafts = () =>
   useQuery({
     queryKey: ['ai', 'drafts'],
-    queryFn: () => get<{ drafts: AiDraft[] }>('/api/v1/ai/drafts'),
+    queryFn: () => get<{ drafts: AiDraft[] }>('/api/v1/ai/drafts', { limit: 100 }),
     select: (d) => d.drafts ?? [],
     refetchInterval: 10_000, // DM drafts are created server-side; same cadence as the inbox
   });

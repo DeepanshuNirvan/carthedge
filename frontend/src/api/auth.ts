@@ -1,4 +1,5 @@
 import { get, post, put, request, download } from './http';
+import { disablePush, syncPush } from './push';
 import type { RegisterInput, Session, StoreCodeStatus, Tokens } from './types';
 import { useAuth } from '@/store/auth';
 
@@ -28,6 +29,8 @@ export async function register(input: RegisterInput) {
 }
 
 export async function logout() {
+  // alerts name buyers: a signed-out phone must not go on showing them
+  await disablePush().catch(() => {});
   const { refreshToken, clear } = useAuth.getState();
   if (refreshToken) await post('/api/v1/auth/logout', { refreshToken }, 'none').catch(() => {});
   clear();
@@ -43,11 +46,13 @@ export const resetPassword = (token: string, password: string) =>
 export async function changePassword(currentPassword: string, newPassword: string) {
   const t = await put<Tokens>('/api/v1/auth/password', { currentPassword, newPassword });
   useAuth.getState().setTokens(t.accessToken, t.refreshToken);
+  await syncPush().catch(() => {});
 }
 
 export async function signOutOtherDevices() {
   const t = await post<Tokens>('/api/v1/auth/sessions/revoke');
   useAuth.getState().setTokens(t.accessToken, t.refreshToken);
+  await syncPush().catch(() => {});
 }
 
 /** Downloads everything the seller keeps in CartHedge as one JSON file. */

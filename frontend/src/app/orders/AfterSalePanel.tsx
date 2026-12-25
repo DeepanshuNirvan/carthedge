@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import { PackageCheck, RotateCcw, Undo2 } from 'lucide-react';
-import type { Order, Refund, RefundMethod, ReturnRequest, ReturnStatus } from '@/api/types';
+import type { Order, Refund, RefundMethod, ReturnItem, ReturnRequest, ReturnStatus } from '@/api/types';
 import { refundMethodLabels, returnReasonLabels, useAfterSaleMutations, useOrderAfterSale } from '@/api/aftersale';
 import { returnReasons } from '@/api/types';
+import { useProduct } from '@/api/products';
 import { toast } from '@/store/ui';
 import { cn } from '@/lib/cn';
 import { formatDateTime } from '@/lib/date';
@@ -110,6 +111,25 @@ function RefundDialog({
   );
 }
 
+/** The size or colour that goes out in an exchange; nothing to pick when the product has no options. */
+function SendAs({ item, value, onPick }: { item: ReturnItem; value: string; onPick: (variantId: string) => void }) {
+  const { data: product } = useProduct(item.productId || undefined);
+  if (!product || product.variants.length === 0) return null;
+  return (
+    <Field label={`Send ${item.name} in`}>
+      <Select value={value} onChange={(e) => onPick(e.target.value)}>
+        <option value="">Choose an option</option>
+        {product.variants.map((v) => (
+          <option key={v.id} value={v.id} disabled={!v.inStock}>
+            {v.name}
+            {v.inStock ? '' : ' (sold out)'}
+          </option>
+        ))}
+      </Select>
+    </Field>
+  );
+}
+
 /** What the seller can do next with one request. */
 function ReturnCard({ order, ret, refundable, razorpay }: { order: Order; ret: ReturnRequest; refundable: number; razorpay: boolean }) {
   const { setStatus, replacement } = useAfterSaleMutations();
@@ -119,6 +139,8 @@ function ReturnCard({ order, ret, refundable, razorpay }: { order: Order; ret: R
   const [restock, setRestock] = useState<number[]>(ret.items.filter((i) => i.restock).map((i) => i.index));
   const [shipping, setShipping] = useState('');
   const [refunding, setRefunding] = useState(false);
+  const [sendAs, setSendAs] = useState<Record<number, string>>({});
+  const sending = (it: ReturnItem) => sendAs[it.index] ?? (it.exchangeVariantId || it.variantId || '');
   const can = (s: ReturnStatus) => ret.nextStatuses.includes(s);
   const open = !['completed', 'rejected', 'cancelled'].includes(ret.status);
 
@@ -219,16 +241,34 @@ function ReturnCard({ order, ret, refundable, razorpay }: { order: Order; ret: R
           )}
           {ret.kind === 'exchange' && !ret.replacementOrderId && ['approved', 'picked_up', 'received'].includes(ret.status) && (
             <div className="grid gap-2 sm:grid-cols-[1fr_auto] sm:items-end">
-              <Field label="Re-delivery charge ₹" optional hint="Free unless you charge for it">
+              {ret.items.map((it) => (
+                <div key={it.index} className="empty:hidden sm:col-span-2">
+                  <SendAs item={it} value={sending(it)} onPick={(id) => setSendAs((s) => ({ ...s, [it.index]: id }))} />
+                </div>
+              ))}
+              <Field
+                label="Re-delivery charge ₹"
+                optional
+                hint="Free unless you charge for it"
+                error={rupeesToPaise(shipping) === null ? 'Enter an amount in rupees' : undefined}
+              >
                 <Input inputMode="decimal" value={shipping} onChange={(e) => setShipping(e.target.value)} />
               </Field>
               <Button
                 variant="secondary"
                 icon={<PackageCheck className="size-4" />}
                 loading={replacement.isPending}
+                disabled={rupeesToPaise(shipping) === null}
                 onClick={() =>
                   replacement.mutate(
-                    { id: ret.id, shipping: rupeesToPaise(shipping) ?? 0 },
+                    {
+                      id: ret.id,
+                      shipping: rupeesToPaise(shipping) ?? 0,
+                      // a custom line is not in the catalog: the server says what to do instead
+                      items: ret.items.every((it) => it.productId)
+                        ? ret.items.map((it) => ({ productId: it.productId!, variantId: sending(it), qty: it.qty }))
+                        : [],
+                    },
                     {
                       onSuccess: (o) => toast('success', `Replacement order #${o.code} created`, 'It is on your board, ready to pack.'),
                       onError: (e) => toast('error', 'No replacement created', e.message),
@@ -247,7 +287,7 @@ function ReturnCard({ order, ret, refundable, razorpay }: { order: Order; ret: R
               </Button>
             )}
             {can('rejected') && (
-              <Button size="sm" variant="ghost" className="text-danger-ink" loading={setStatus.isPending} onClick={() => move('rejected', 'Request declined')}>
+              <Button size="sm" variant="dangerGhost" loading={setStatus.isPending} onClick={() => move('rejected', 'Request declined')}>
                 Decline
               </Button>
             )}

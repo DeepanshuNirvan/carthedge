@@ -42,7 +42,7 @@ func (s *Service) renewalPrice(ctx context.Context, bizID, planCode string) (pri
 	s.pool.QueryRow(ctx, `select custom_price, plan_id::text from subscriptions where business_id = $1`,
 		bizID).Scan(&customPrice, &current)
 	if isCustom && current != planID {
-		return 0, "", errors.New("custom plans are set up by CartHedge — request one from this page")
+		return 0, "", errors.New("custom plans are set up by CartHedge. Request one from this page")
 	}
 	if current == planID && customPrice != nil {
 		price = *customPrice
@@ -94,10 +94,11 @@ func (s *Service) StartAutopay(ctx context.Context, bizID, planCode string) (htt
 		name += " + WhatsApp"
 	}
 	if autopay == "active" {
-		return nil, errors.New("autopay is already on — turn it off first to switch plans")
+		return nil, errors.New("autopay is already on. Turn it off first to switch plans")
 	}
-	if oldSub != "" && autopay == "pending" {
-		s.platform.CancelSubscription(ctx, oldSub, false) // an abandoned earlier attempt
+	// an abandoned attempt, or one that stopped charging and could start again
+	if oldSub != "" && (autopay == "pending" || autopay == "halted") {
+		s.platform.CancelSubscription(ctx, oldSub, false)
 	}
 	rzpPlan, err := s.razorpayPlan(ctx, planCode, name, q.Total)
 	if err != nil {
@@ -113,9 +114,16 @@ func (s *Service) StartAutopay(ctx context.Context, bizID, planCode string) (htt
 		s.log.Error("razorpay subscription create failed", "err", err)
 		return nil, errors.New("could not start autopay, try again")
 	}
-	if _, err := s.pool.Exec(ctx, `update subscriptions set razorpay_subscription_id=$2, autopay='pending', autopay_plan=$3,
-		updated_at=now() where business_id=$1`, bizID, subID, planCode); err != nil {
-		return nil, s.tryAgain("autopay record", err)
+	ct, err := s.pool.Exec(ctx, `update subscriptions set razorpay_subscription_id=$2, autopay='pending', autopay_plan=$3,
+		updated_at=now() where business_id=$1 and razorpay_subscription_id=$4`, bizID, subID, planCode, oldSub)
+	if err != nil || ct.RowsAffected() == 0 {
+		// two tabs at once: a mandate we do not hold could be approved, and
+		// would then charge the seller every month for nothing
+		s.platform.CancelSubscription(ctx, subID, false)
+		if err != nil {
+			return nil, s.tryAgain("autopay record", err)
+		}
+		return nil, errors.New("autopay is already being set up in another window. Finish it there, or try again")
 	}
 	out := httpx.M{"mode": "subscription", "subscriptionId": subID, "razorpayKeyId": s.platform.KeyID(),
 		"amount": q.Total, "planCode": planCode, "quote": q, "businessName": "CartHedge", "orderCode": "Autopay", "kind": "subscription"}
@@ -134,7 +142,7 @@ func (s *Service) VerifyAutopay(ctx context.Context, bizID, paymentID, subID, si
 	}
 	var planCode string
 	if err := s.pool.QueryRow(ctx, `update subscriptions set autopay='active', updated_at=now()
-		where business_id=$1 and razorpay_subscription_id=$2 returning autopay_plan`, bizID, subID).Scan(&planCode); err != nil {
+		where business_id=$1 and razorpay_subscription_id=$2 and autopay <> 'cancelled' returning autopay_plan`, bizID, subID).Scan(&planCode); err != nil {
 		return errors.New("autopay not found")
 	}
 	var addon bool
@@ -153,8 +161,9 @@ func (s *Service) VerifyAutopay(ctx context.Context, bizID, paymentID, subID, si
 // recordCharge books one autopay charge and extends the plan, once per
 // Razorpay payment however many times it is reported. The charge is the
 // mandate's month plus any overage add-on, so its invoice lines are the
-// plan as quoted and the rest as overage. The new period starts where the
-// overage add-on stopped counting, so no order is billed twice or never.
+// plan as quoted and the rest as overage (with no extra orders, the mandate
+// was made at an older, higher price: one plan line). The new period starts
+// where the overage add-on stopped counting, so no order is billed twice or never.
 func (s *Service) recordCharge(ctx context.Context, bizID, planCode, rzpPaymentID, rzpOrderID string, amount int) error {
 	var addon bool
 	var periodFrom *time.Time
@@ -167,7 +176,11 @@ func (s *Service) recordCharge(ctx context.Context, bizID, planCode, rzpPaymentI
 	if q, err := s.quote(ctx, bizID, planCode, addon, false); err == nil && amount >= q.Total {
 		lines := q.Lines
 		if extra := amount - q.Total; extra > 0 {
-			lines = append(lines, invoice.ChargeLine{Description: "Orders above the plan quota", Gross: extra})
+			if o, err := s.Overage(ctx, bizID); err == nil && o.Fee == 0 {
+				lines = nil
+			} else {
+				lines = append(lines, invoice.ChargeLine{Description: "Orders above the plan quota", Gross: extra})
+			}
 		}
 		meta["lines"] = lines
 	} else if err == nil {
@@ -193,7 +206,8 @@ func (s *Service) recordCharge(ctx context.Context, bizID, planCode, rzpPaymentI
 	if err := payment.ActivateSubscription(ctx, tx, bizID, planCode, id); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, `update subscriptions set autopay='active' where business_id=$1`, bizID); err != nil {
+	// a charge reported after the seller turned autopay off is booked, no more
+	if _, err := tx.Exec(ctx, `update subscriptions set autopay='active' where business_id=$1 and autopay <> 'cancelled'`, bizID); err != nil {
 		return err
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -244,6 +258,9 @@ func (s *Service) HandleRazorpayEvent(ctx context.Context, event string, body []
 	err := s.pool.QueryRow(ctx, `select s.business_id, s.autopay_plan, b.email, b.owner_name from subscriptions s
 		join businesses b on b.id = s.business_id where s.razorpay_subscription_id=$1 and $1 <> ''`, subID).Scan(&bizID, &planCode, &email, &owner)
 	if errors.Is(err, pgx.ErrNoRows) {
+		if event == "subscription.charged" {
+			s.log.Error("charge on a mandate no seller holds: check it in Razorpay", "subscriptionId", subID)
+		}
 		return nil // not ours, or replaced by a newer mandate
 	}
 	if err != nil {
@@ -251,11 +268,12 @@ func (s *Service) HandleRazorpayEvent(ctx context.Context, event string, body []
 	}
 	tell := func(subject, line string) {
 		s.notify.Async("autopay", func() error {
-			return s.notify.Email(email, subject, fmt.Sprintf("Hi %s,\n\n%s\nBilling: %s/app/billing\n\n— CartHedge", owner, line, s.cfg.PublicBaseURL))
+			return s.notify.Email(email, subject, fmt.Sprintf("Hi %s,\n\n%s\nBilling: %s/app/billing\n\nCartHedge", owner, line, s.cfg.PublicBaseURL))
 		})
 	}
 	setAutopay := func(state string) error {
-		_, err := s.pool.Exec(ctx, `update subscriptions set autopay=$2, updated_at=now() where razorpay_subscription_id=$1`, subID, state)
+		// webhooks arrive late and out of order: a cancelled mandate stays cancelled
+		_, err := s.pool.Exec(ctx, `update subscriptions set autopay=$2, updated_at=now() where razorpay_subscription_id=$1 and autopay <> 'cancelled'`, subID, state)
 		s.invalidate(ctx, bizID)
 		return err
 	}
@@ -280,11 +298,12 @@ func (s *Service) HandleRazorpayEvent(ctx context.Context, event string, body []
 }
 
 // BillOverage adds orders above the plan quota to an autopay mandate's next
-// charge, once per period, the day before it renews — what a manual renewal
-// would have charged anyway.
+// charge, once per period, in its last three days — what a manual renewal
+// would have charged anyway. Three, because Razorpay charges by the calendar
+// month: in February that is two days before our 30 are over.
 func (s *Service) BillOverage(ctx context.Context) (int, error) {
 	rows, err := s.pool.Query(ctx, `update subscriptions set overage_billed_at=now()
-		where autopay='active' and ends_at between now() and now() + interval '1 day'
+		where autopay='active' and ends_at between now() and now() + interval '3 days'
 		and (overage_billed_at is null or overage_billed_at < starts_at)
 		returning business_id, razorpay_subscription_id`)
 	if err != nil {

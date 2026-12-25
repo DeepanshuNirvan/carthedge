@@ -251,7 +251,7 @@ export default function RegisterPage() {
 
   const confirmOtp = async () => {
     const parsed = cleanPhone();
-    if (!parsed.success || otp.length < 4) return;
+    if (!parsed.success || otp.length < 6) return;
     setBusy(true);
     try {
       const { phoneToken: token } = await verifySignupOtp(parsed.data, otp);
@@ -368,7 +368,7 @@ export default function RegisterPage() {
                   className="h-14 text-center text-2xl font-semibold tracking-[0.55em] tnum"
                 />
               </Field>
-              <Button type="button" size="lg" loading={busy} disabled={otp.length < 4} onClick={confirmOtp}>
+              <Button type="button" size="lg" loading={busy} disabled={otp.length < 6} onClick={confirmOtp}>
                 Verify
               </Button>
               <button

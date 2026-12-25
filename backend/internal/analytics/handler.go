@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/csv"
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
@@ -13,6 +12,7 @@ import (
 	"carthedge/internal/events"
 	"carthedge/internal/httpx"
 	"carthedge/internal/middleware"
+	"carthedge/internal/order"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/redis/go-redis/v9"
@@ -43,14 +43,13 @@ func (h *Handler) Dashboard(w http.ResponseWriter, r *http.Request) {
 	var todayOrders, monthOrders, pendingOrders, codAtRisk int
 	var todayRevenue, monthRevenue int64
 	err := h.pool.QueryRow(ctx, `select
-		count(*) filter (where (created_at at time zone 'Asia/Kolkata')::date = (now() at time zone 'Asia/Kolkata')::date and status <> 'cancelled'),
+		count(*) filter (where (created_at at time zone 'Asia/Kolkata')::date = (now() at time zone 'Asia/Kolkata')::date and status <> 'cancelled' and replacement_of is null),
 		coalesce(sum(total) filter (where (created_at at time zone 'Asia/Kolkata')::date = (now() at time zone 'Asia/Kolkata')::date and status not in ('cancelled','rto')), 0),
 		count(*) filter (where created_at >= (date_trunc('month', now() at time zone 'Asia/Kolkata') at time zone 'Asia/Kolkata') and status <> 'cancelled' and replacement_of is null),
 		coalesce(sum(total) filter (where created_at >= (date_trunc('month', now() at time zone 'Asia/Kolkata') at time zone 'Asia/Kolkata') and status not in ('cancelled','rto')), 0),
 		count(*) filter (where status in ('new','confirmed')),
-		count(*) filter (where payment_method='cod' and status in ('new','confirmed','packed','shipped')
-			and (risk_flagged or (cod_confirmed_at is null and payment_status <> 'token_paid')))
-		from orders where business_id = $1`, bizID).Scan(
+		count(*) filter (where `+order.AtRiskSQL+`)
+		from orders o where business_id = $1`, bizID).Scan(
 		&todayOrders, &todayRevenue, &monthOrders, &monthRevenue, &pendingOrders, &codAtRisk)
 	if err != nil {
 		httpx.Err(w, http.StatusInternalServerError, "could not load dashboard")
@@ -274,19 +273,21 @@ func (h *Handler) Insights(w http.ResponseWriter, r *http.Request) {
 
 	var thisMonth, lastMonth int
 	h.pool.QueryRow(ctx, `select
-		count(distinct customer_id) filter (where created_at >= (date_trunc('month', now() at time zone 'Asia/Kolkata') at time zone 'Asia/Kolkata')),
-		count(distinct customer_id) filter (where created_at >= (date_trunc('month', now() at time zone 'Asia/Kolkata') at time zone 'Asia/Kolkata') - interval '1 month'
-			and created_at < (date_trunc('month', now() at time zone 'Asia/Kolkata') at time zone 'Asia/Kolkata'))
-		from orders o where business_id=$1 and status <> 'cancelled'
-		and (select orders_count from customers c where c.id = o.customer_id) > 1`, bizID).Scan(&thisMonth, &lastMonth)
+		count(distinct customer_id) filter (where created_at >= $2),
+		count(distinct customer_id) filter (where created_at < $2)
+		from orders o where business_id=$1 and status <> 'cancelled' and created_at >= $3
+		and (select orders_count from customers c where c.id = o.customer_id) > 1`,
+		bizID, month, month.AddDate(0, -1, 0)).Scan(&thisMonth, &lastMonth)
 	out["repeatBuyers"] = httpx.M{"thisMonth": thisMonth, "lastMonth": lastMonth}
 
-	var hour, hourOrders int
-	if h.pool.QueryRow(ctx, `select extract(hour from created_at at time zone 'Asia/Kolkata')::int, count(*) from orders
-		where business_id=$1 and created_at > now() - interval '90 days'
-		group by 1 order by 2 desc limit 1`, bizID).Scan(&hour, &hourOrders) == nil {
+	// a busiest hour means nothing until a handful of orders exist
+	var hour, hourOrders, total int
+	if h.pool.QueryRow(ctx, `select extract(hour from created_at at time zone 'Asia/Kolkata')::int, count(*), sum(count(*)) over ()
+		from orders where business_id=$1 and created_at > now() - interval '90 days'
+		group by 1 order by 2 desc, 1 limit 1`, bizID).Scan(&hour, &hourOrders, &total) == nil && total >= 10 {
+		at := time.Date(2000, 1, 1, hour, 0, 0, 0, time.UTC)
 		out["suggestedBroadcastWindow"] = httpx.M{
-			"hour": hour, "label": fmt.Sprintf("%02d:00–%02d:00", hour, (hour+1)%24), "orders": hourOrders,
+			"hour": hour, "label": at.Format("3 pm") + " and " + at.Add(time.Hour).Format("3 pm"), "orders": hourOrders,
 		}
 	}
 

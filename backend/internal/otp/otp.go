@@ -37,12 +37,12 @@ func (s *Service) Send(ctx context.Context, bizCode, phone, email string) error 
 	if !s.notify.WhatsAppOn() && (email == "" || !s.notify.EmailOn()) {
 		return ErrUnavailable
 	}
-	sendKey := fmt.Sprintf("otpsend:%s:%s", bizCode, phone)
-	sends, err := cache.Count(ctx, s.rdb, sendKey, time.Hour)
+	// counted per phone, whichever shop asks: nobody's phone can be flooded
+	sends, err := cache.Count(ctx, s.rdb, "otpsend:"+phone, time.Hour)
 	if err != nil {
 		return err
 	}
-	if sends > 5 {
+	if sends > 8 {
 		return ErrTooMany
 	}
 
@@ -100,7 +100,19 @@ func (s *Service) Valid(ctx context.Context, bizCode, phone, token string) bool 
 // Restore hands back a token whose order was refused (a typo'd offer code,
 // stock, a paused store): fixing the cart must not cost the buyer a new OTP.
 func (s *Service) Restore(ctx context.Context, bizCode, phone, token string) {
-	s.rdb.Set(ctx, tokenKey(bizCode, phone, token), "1", 15*time.Minute)
+	s.rdb.Set(context.WithoutCancel(ctx), tokenKey(bizCode, phone, token), "1", 15*time.Minute)
+}
+
+// Spent records the order a used token bought. A buyer whose connection drops
+// before the answer arrives taps again: Bought finds that order, so the second
+// tap does not place another one.
+func (s *Service) Spent(ctx context.Context, bizCode, phone, token, orderCode string) {
+	s.rdb.Set(context.WithoutCancel(ctx), tokenKey(bizCode, phone, token)+":order", orderCode, 15*time.Minute)
+}
+
+// Bought is the order a used token was spent on, or "".
+func (s *Service) Bought(ctx context.Context, bizCode, phone, token string) string {
+	return s.rdb.Get(ctx, tokenKey(bizCode, phone, token)+":order").Val()
 }
 
 // Consume validates and burns an order token.

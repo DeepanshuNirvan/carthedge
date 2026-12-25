@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useLocation, useParams } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { Check, Copy, Truck } from 'lucide-react';
 import type { CheckoutInfo, TrackedOrder } from '@/api/types';
+import { unanswered } from '@/api/http';
 import { buyerPay, buyerVerifyPayment, trackOrder } from '@/api/storefront';
 import { UpiPayPanel } from '../checkout/UpiPayPanel';
 import { OffersPreference, SelfService } from './SelfService';
@@ -19,15 +20,17 @@ import { Field, Input } from '@/ui/Input';
 import { Button } from '@/ui/Button';
 import { MoneyText } from '@/ui/MoneyText';
 import { LaneGround } from '@/ui/LaneGround';
-import { StatusChip } from '@/ui/Badge';
+import { statusName } from '@/ui/Badge';
 
 const journey = ['confirmed', 'packed', 'shipped', 'delivered'] as const;
 const journeyLabels: Record<string, string> = {
   confirmed: 'Confirmed',
   packed: 'Packed',
-  shipped: 'Out for delivery',
+  shipped: 'On the way',
   delivered: 'Delivered',
 };
+// the seller's words for these would mean nothing to a buyer
+const updateLabels: Record<string, string> = { new: 'Order received', shipped: 'Shipped', rto: 'Returned to the seller' };
 
 // orders nobody can pay for any more; the API refuses them too
 const closedStatuses = ['cancelled', 'rto', 'delivered'];
@@ -61,11 +64,22 @@ function TrackView() {
     try {
       setOrder(await trackOrder(code.trim().toUpperCase(), parsed.data));
     } catch (err) {
-      toast('error', 'Order not found', err instanceof Error ? err.message : undefined);
+      toast('error', unanswered(err) ? 'Could not check your order' : 'Order not found', err instanceof Error ? err.message : undefined);
     } finally {
       setBusy(false);
     }
   };
+
+  // back from the payment app or from WhatsApp: the order may have moved on meanwhile
+  const shown = order?.orderCode;
+  useEffect(() => {
+    if (!shown) return;
+    const refresh = () => {
+      if (document.visibilityState === 'visible') trackOrder(shown, phone).then(setOrder, () => undefined);
+    };
+    document.addEventListener('visibilitychange', refresh);
+    return () => document.removeEventListener('visibilitychange', refresh);
+  }, [shown, phone]);
 
   const payNow = async () => {
     if (!order) return;
@@ -91,7 +105,7 @@ function TrackView() {
         toast('success', 'Payment received', 'We found your payment. Your order is confirmed.');
         setOrder(await trackOrder(order.orderCode, phone).catch(() => order));
       } else {
-        toast('error', 'Payment failed', msg || undefined);
+        toast('error', 'Payment not completed', msg || undefined);
       }
     } finally {
       setBusy(false);
@@ -100,6 +114,18 @@ function TrackView() {
 
   const currentStage = order ? journey.indexOf(order.status as (typeof journey)[number]) : -1;
   const derailed = order?.status === 'rto' || order?.status === 'cancelled';
+  const tokenPaid = order?.paymentStatus === 'token_paid' ? order.tokenAmount : 0;
+  const due = order ? order.total - tokenPaid : 0;
+  const cod = order?.paymentMethod === 'cod';
+  // how the bill is settled, said after the word Total
+  const settled =
+    derailed || due === 0
+      ? ''
+      : order?.paymentStatus === 'refunded'
+        ? ' (refunded)'
+        : cod
+          ? order?.status === 'delivered' ? ' (paid on delivery)' : ' (pay on delivery)'
+          : order?.paymentStatus === 'paid' ? ' (paid online)' : ' (pay online)';
   // when did each stage happen: the latest event carrying that status
   const stageTime = (stage: string) => {
     const hits = order?.events.filter((e) => e.status === stage) ?? [];
@@ -171,24 +197,19 @@ function TrackView() {
               {/* where the parcel is, said plainly, with the strand of stages under it */}
               <section className="panel overflow-hidden rounded-xl">
                 <div className="p-5 sm:p-6">
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="min-w-0">
-                      <p className="text-[13px] text-low">
-                        {order.businessName} <span aria-hidden>·</span> <span className="font-mono">{order.orderCode}</span>
-                      </p>
-                      <h1 className="mt-1.5 text-d3 font-semibold text-hi">
-                        {derailed
-                          ? order.status === 'rto'
-                            ? 'Returned to the seller'
-                            : 'Order cancelled'
-                          : currentStage >= 0
-                            ? journeyLabels[journey[currentStage]]
-                            : 'Order received'}
-                      </h1>
-                      <p className="mt-1 text-sm text-low">Placed {formatDateTime(order.createdAt)}</p>
-                    </div>
-                    <StatusChip status={order.status} className="mt-1 shrink-0" />
-                  </div>
+                  <p className="text-[13px] text-low">
+                    {order.businessName} <span aria-hidden>·</span> <span className="font-mono">{order.orderCode}</span>
+                  </p>
+                  <h1 className="mt-1.5 text-d3 font-semibold text-hi">
+                    {derailed
+                      ? order.status === 'rto'
+                        ? 'Returned to the seller'
+                        : 'Order cancelled'
+                      : currentStage >= 0
+                        ? journeyLabels[journey[currentStage]]
+                        : 'Order received'}
+                  </h1>
+                  <p className="mt-1 text-sm text-low">Placed {formatDateTime(order.createdAt)}</p>
                 </div>
 
                 {derailed ? (
@@ -305,11 +326,17 @@ function TrackView() {
                     <dt>Shipping</dt>
                     <dd>{order.shipping > 0 ? <MoneyText paise={order.shipping} /> : 'Free'}</dd>
                   </div>
+                  {tokenPaid > 0 && (
+                    <div className="flex justify-between text-mid">
+                      <dt>Token paid</dt>
+                      <dd>
+                        −<MoneyText paise={tokenPaid} />
+                      </dd>
+                    </div>
+                  )}
                   <div className="flex justify-between text-base font-semibold text-hi">
-                    <dt>
-                      Total ({order.paymentMethod === 'cod' ? 'pay on delivery' : order.paymentStatus === 'paid' ? 'paid online' : 'pay online'})
-                    </dt>
-                    <dd><MoneyText paise={order.total} /></dd>
+                    <dt>Total{settled}</dt>
+                    <dd><MoneyText paise={due} /></dd>
                   </div>
                 </dl>
                 {order.paymentMethod === 'prepaid' && order.paymentStatus === 'claimed' && !upiInfo && (
@@ -319,7 +346,7 @@ function TrackView() {
                     Your order moves on as soon as it is matched.
                   </p>
                 )}
-                {order.paymentMethod === 'prepaid' && order.paymentStatus !== 'paid' && !upiInfo && !closedStatuses.includes(order.status) && (
+                {order.paymentMethod === 'prepaid' && !['paid', 'refunded'].includes(order.paymentStatus) && !upiInfo && !closedStatuses.includes(order.status) && (
                   <Button className="mt-4 w-full" size="lg" loading={busy} onClick={payNow}>
                     {order.paymentStatus === 'claimed' ? 'Pay again' : 'Complete payment'}
                   </Button>
@@ -351,8 +378,8 @@ function TrackView() {
                       <li key={i} className="relative flex gap-3.5">
                         <span className="bulb mt-1.5 size-2 shrink-0" data-lit={i === 0} data-state={i > 0 ? 'done' : undefined} />
                         <div className="min-w-0">
-                          <p className="text-sm font-medium capitalize text-hi">{ev.status.replace(/_/g, ' ')}</p>
-                          {ev.note && <p className="text-[13px] text-mid">{ev.note}</p>}
+                          <p className="text-sm font-medium text-hi">{updateLabels[ev.status] ?? statusName(ev.status)}</p>
+                          {ev.note && <p className="text-[13px] text-mid first-letter:uppercase">{ev.note}</p>}
                           <p className="text-xs text-low">{formatDateTime(ev.createdAt)}</p>
                         </div>
                       </li>

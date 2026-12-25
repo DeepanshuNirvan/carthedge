@@ -12,12 +12,14 @@ async function registration() {
   return navigator.serviceWorker.register('/sw.js', { scope: '/' });
 }
 
+/** This browser's own subscription, if alerts are on here. */
+const subscription = async () =>
+  (await navigator.serviceWorker?.getRegistration('/'))?.pushManager?.getSubscription();
+
 export async function pushState(): Promise<PushState> {
   if (!pushSupported()) return 'unsupported';
   if (Notification.permission === 'denied') return 'blocked';
-  const reg = await navigator.serviceWorker.getRegistration('/');
-  const sub = await reg?.pushManager.getSubscription();
-  return sub ? 'on' : 'off';
+  return (await subscription()) ? 'on' : 'off';
 }
 
 const fromBase64Url = (s: string) => {
@@ -48,9 +50,15 @@ export async function enablePush(): Promise<PushState> {
   return 'on';
 }
 
+/** Tells the server alerts are on here. It may not know: another store signed in on
+ *  this browser, or "sign out other devices" just cleared every device. */
+export async function syncPush() {
+  const sub = await subscription();
+  if (sub) await post('/api/v1/push/subscriptions', sub.toJSON());
+}
+
 export async function disablePush(): Promise<PushState> {
-  const reg = await navigator.serviceWorker.getRegistration('/');
-  const sub = await reg?.pushManager.getSubscription();
+  const sub = await subscription();
   if (sub) {
     await request('/api/v1/push/subscriptions', { method: 'DELETE', body: { endpoint: sub.endpoint } }).catch(() => {});
     await sub.unsubscribe();

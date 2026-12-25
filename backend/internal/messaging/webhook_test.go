@@ -1,11 +1,13 @@
 package messaging
 
 import (
+	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -219,5 +221,22 @@ func TestInstagramAuthorizeForcesLogin(t *testing.T) {
 	u, err := OAuthConfig{AppID: "a", AppSecret: "s", RedirectURL: "https://x/cb", Version: "v25.0"}.AuthorizeURL("instagram", "st")
 	if err != nil || !strings.Contains(u, "force_reauth=true") {
 		t.Fatalf("instagram authorize url lacks force_reauth: %q %v", u, err)
+	}
+}
+
+type failingTransport struct{}
+
+func (failingTransport) RoundTrip(*http.Request) (*http.Response, error) {
+	return nil, errors.New("connection refused")
+}
+
+// Meta's token calls carry the app secret and access tokens in the URL, and Go
+// prints the URL in a network error: neither may reach a seller or a log.
+func TestNetworkErrorHidesSecrets(t *testing.T) {
+	c := NewClient("", "s")
+	c.hc = &http.Client{Transport: failingTransport{}}
+	_, err := c.exchangeWhatsApp(context.Background(), OAuthConfig{AppID: "1", AppSecret: "topsecret", Version: "v25.0"}, "code", "")
+	if err == nil || strings.Contains(err.Error(), "topsecret") || strings.Contains(err.Error(), "http") {
+		t.Fatalf("network error reads %q", err)
 	}
 }

@@ -1,4 +1,4 @@
-import { useId } from 'react';
+import { useEffect, useId, useRef } from 'react';
 import { motion } from 'framer-motion';
 import { cn } from '@/lib/cn';
 
@@ -16,8 +16,15 @@ export function Tabs<T extends string>({ tabs, value, onChange, className }: Tab
   // the pill is shared across the tabs of ONE control; two controls on a page
   // must not animate into each other
   const pillId = useId();
+  const strip = useRef<HTMLDivElement>(null);
+  // on a phone the strip scrolls sideways: keep the chosen tab in sight
+  useEffect(() => {
+    const el = strip.current;
+    const tab = el?.querySelector<HTMLElement>('[aria-selected=true]');
+    if (el && tab) el.scrollLeft = tab.offsetLeft - (el.clientWidth - tab.offsetWidth) / 2;
+  }, [value]);
   return (
-    <div role="tablist" className={cn('rail relative flex gap-0.5 rounded-full neu-inset p-1', className)}>
+    <div ref={strip} role="tablist" className={cn('rail relative flex gap-0.5 rounded-full neu-inset p-1', className)}>
       {tabs.map((t) => {
         const active = value === t.value;
         return (

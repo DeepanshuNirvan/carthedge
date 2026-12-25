@@ -65,6 +65,7 @@ export const carthedgePreset = {
         'safe-t': 'env(safe-area-inset-top)',
         4.5: '1.125rem',
         5.5: '1.375rem',
+        18: '4.5rem',
       },
       fontSize: {
         // UI and marketing text: one half-pixel step scale (~8% apart) instead of

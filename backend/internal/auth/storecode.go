@@ -69,7 +69,7 @@ func ValidateStoreCode(code string) error {
 	case len(code) > storeCodeMax:
 		return fmt.Errorf("%w: keep it under %d characters", ErrCodeInvalid, storeCodeMax+1)
 	case reservedCodes[code]:
-		return fmt.Errorf("%w: %q is reserved — pick something with your brand in it", ErrCodeInvalid, code)
+		return fmt.Errorf("%w: %q is reserved. Pick something with your brand in it", ErrCodeInvalid, code)
 	}
 	for i := 0; i < len(code); i++ {
 		c := code[i]

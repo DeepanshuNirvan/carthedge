@@ -66,7 +66,7 @@ func Page(r *http.Request) (limit, offset int) {
 	}
 	page := 1
 	if n, err := strconv.Atoi(r.URL.Query().Get("page")); err == nil && n > 1 {
-		page = n
+		page = min(n, 1_000_000)
 	}
 	return limit, (page - 1) * limit
 }
@@ -191,12 +191,12 @@ func Internal(err error) bool {
 func ErrOrInternal(w http.ResponseWriter, status int, err error) {
 	if errors.Is(err, context.Canceled) {
 		slog.Warn("client went away before the answer", "err", err)
-		Err(w, http.StatusInternalServerError, "something went wrong on our side — try again in a moment")
+		Err(w, http.StatusInternalServerError, "something went wrong on our side. Try again in a moment")
 		return
 	}
 	if Internal(err) {
 		slog.Error("request failed", "err", err)
-		Err(w, http.StatusInternalServerError, "something went wrong on our side — try again in a moment")
+		Err(w, http.StatusInternalServerError, "something went wrong on our side. Try again in a moment")
 		return
 	}
 	Err(w, status, err.Error())

@@ -35,10 +35,11 @@ import { cn } from '@/lib/cn';
 import { LogoMark } from '@/marketing/Wordmark';
 import { ThemeToggle } from '@/ui/ThemeToggle';
 import { Avatar } from '@/ui/Avatar';
-import { Badge } from '@/ui/Badge';
+import { StatusChip } from '@/ui/Badge';
 import { Button } from '@/ui/Button';
 import { Dropdown, DropdownItem } from '@/ui/Dropdown';
 import { LaneGround } from '@/ui/LaneGround';
+import { NotLoaded } from '@/ui/NotLoaded';
 import { Modal, Sheet } from '@/ui/Modal';
 
 type NavItem = { to: string; label: string; icon: typeof LayoutDashboard; end?: boolean; cap?: Capability };
@@ -209,7 +210,6 @@ function PlanCard() {
   const { data: sub } = useSubscription();
   if (!sub) return null;
   const left = daysLeft(sub.endsAt);
-  const tone = sub.status === 'trial' ? 'gold' : sub.status === 'expired' ? 'danger' : 'jade';
   return (
     <Link
       to="/app/billing"
@@ -219,10 +219,14 @@ function PlanCard() {
       <span className="min-w-0 flex-1">
         <span className="block truncate text-[13px] font-semibold capitalize text-hi">{sub.planName || sub.planCode}</span>
         <span className="block text-[11.5px] text-low">
-          {sub.status === 'trial' ? `${left} ${left === 1 ? 'day' : 'days'} of trial left` : sub.status === 'expired' ? 'Renew to reopen your store' : 'Active plan'}
+          {sub.status === 'expired'
+            ? 'Renew to reopen your store'
+            : sub.status === 'active' && sub.autopay === 'active'
+              ? 'Renews by autopay'
+              : `${left} ${left === 1 ? 'day' : 'days'} ${sub.status === 'trial' ? 'of trial left' : 'left'}`}
         </span>
       </span>
-      <Badge tone={tone}>{sub.status}</Badge>
+      <StatusChip status={sub.status} />
     </Link>
   );
 }
@@ -235,7 +239,7 @@ function TrialBanner() {
     return (
       <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1 bg-bg bg-gradient-to-r from-danger/12 to-danger/12 px-4 py-2 text-center text-xs font-medium text-danger-ink">
         Your subscription has expired and your store is paused.
-        <Link to="/app/billing" className="underline underline-offset-2">
+        <Link to="/app/billing" className="-my-2 py-2 underline underline-offset-2">
           Renew now
         </Link>
       </div>
@@ -248,7 +252,7 @@ function TrialBanner() {
         {sub.aiDraftsStopped
           ? 'AI replies are used up: the assistant has stopped reading chats.'
           : 'AI replies are used up: the assistant now only drafts orders for you to approve.'}
-        <Link to="/app/billing#topup" className="underline underline-offset-2">
+        <Link to="/app/billing#topup" className="-my-2 py-2 underline underline-offset-2">
           Add 500 replies
         </Link>
       </div>
@@ -258,7 +262,7 @@ function TrialBanner() {
     return (
       <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1 bg-bg bg-gradient-to-r from-gold-400/12 to-gold-400/12 px-4 py-2 text-center text-xs font-medium text-gold-ink lg:hidden">
         Trial: {left} {left === 1 ? 'day' : 'days'} left.
-        <Link to="/app/billing" className="underline underline-offset-2">
+        <Link to="/app/billing" className="-my-2 py-2 underline underline-offset-2">
           Pick a plan
         </Link>
       </div>
@@ -307,7 +311,7 @@ function SupportBanner() {
           end();
           window.close();
         }}
-        className="underline underline-offset-2"
+        className="-my-2 py-2 underline underline-offset-2"
       >
         End support view
       </button>
@@ -378,7 +382,7 @@ function MoreSheet({ open, onClose, onSignOut }: { open: boolean; onClose: () =>
           </NavLink>
         ))}
       </div>
-      <Button variant="ghost" className="mt-5 w-full text-danger-ink" icon={<LogOut className="size-4" />} onClick={onSignOut}>
+      <Button variant="dangerGhost" className="mt-5 w-full" icon={<LogOut className="size-4" />} onClick={onSignOut}>
         Sign out
       </Button>
     </Sheet>
@@ -476,6 +480,7 @@ export function AppShell() {
           transition={{ type: 'spring', stiffness: 300, damping: 32 }}
           className="w-full min-w-0 flex-1 px-4 pb-[calc(6.75rem+env(safe-area-inset-bottom))] pt-3 sm:px-6 sm:pt-4 lg:pb-8"
         >
+          <NotLoaded />
           {deleted ? <RestoreGate when={business?.deletionScheduledAt} onSignOut={signOut} /> : <Outlet />}
         </motion.main>
       </div>

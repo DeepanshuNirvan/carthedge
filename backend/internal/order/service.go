@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"carthedge/internal/alert"
+	"carthedge/internal/cache"
 	"carthedge/internal/courier"
 	"carthedge/internal/customer"
 	"carthedge/internal/events"
@@ -32,6 +33,9 @@ var ErrNotFound = errors.New("order not found")
 // maxLineQty caps one order line: social-commerce orders are a few pieces, and
 // an absurd quantity on an untracked product would overflow the money columns.
 const maxLineQty = 999
+
+// maxLines caps how many different items one order has.
+const maxLines = 100
 
 type Event struct {
 	Status    string `json:"status"`
@@ -76,6 +80,18 @@ type Order struct {
 	// NextStatuses are the moves the board allows from here, so the UI offers
 	// only those instead of keeping its own copy of the rules
 	NextStatuses []string `json:"nextStatuses,omitempty"`
+}
+
+// CodDue is the cash to collect at the door: the bill less a token already
+// paid online, and nothing on a prepaid or settled order.
+func (o *Order) CodDue() int {
+	switch {
+	case o.PaymentMethod != "cod" || o.PaymentStatus == "paid":
+		return 0
+	case o.PaymentStatus == "token_paid":
+		return o.Total - o.TokenAmount
+	}
+	return o.Total
 }
 
 // Ref points at a catalog product; CustomLine is pre-priced (custom links,
@@ -182,6 +198,10 @@ func NewService(pool *pgxpool.Pool, rdb *redis.Client, customers *customer.Servi
 // segment; shared by Create (inside its transaction) and Quote (on the pool)
 // so both see the same lines.
 func (s *Service) resolve(ctx context.Context, q product.DB, bizID string, refs []Ref, custom []product.Line, segment string) ([]product.Line, int, error) {
+	// each line costs a query or two, and anyone can ask for a quote
+	if len(refs)+len(custom) > maxLines {
+		return nil, 0, fmt.Errorf("an order can have up to %d different items", maxLines)
+	}
 	lines := make([]product.Line, 0, len(refs)+len(custom))
 	for _, ref := range refs {
 		line, err := s.products.ResolveLine(ctx, q, bizID, ref.ProductID, ref.VariantID, ref.Qty, segment)
@@ -214,7 +234,7 @@ func (s *Service) resolve(ctx context.Context, q product.DB, bizID string, refs 
 
 // codLimitError is the policy's COD ceiling in the buyer's words.
 func codLimitError(limit int) error {
-	return fmt.Errorf("cash on delivery is available on orders up to %s — please pay online for this one", notify.Rupees(limit))
+	return fmt.Errorf("cash on delivery is available on orders up to %s. Please pay online for this one", notify.Rupees(limit))
 }
 
 // QuoteParams is a cart the buyer is about to pay for.
@@ -251,6 +271,9 @@ func (s *Service) Quote(ctx context.Context, p QuoteParams) (*Quote, error) {
 	}
 	lines, subtotal, err := s.resolve(ctx, s.pool, p.BusinessID, p.Refs, p.Custom, segment)
 	if err != nil {
+		return nil, err
+	}
+	if err := product.Short(ctx, s.pool, lines); err != nil {
 		return nil, err
 	}
 	q := &Quote{Lines: lines}
@@ -326,7 +349,7 @@ func (p *CreateParams) check() error {
 	}
 	p.BuyerGstin = strings.ToUpper(strings.TrimSpace(p.BuyerGstin))
 	if p.BuyerGstin != "" && !gst.ValidGSTIN(p.BuyerGstin) {
-		return errors.New("that GSTIN does not look right — check it or leave it empty")
+		return errors.New("that GSTIN does not look right. Check it or leave it empty")
 	}
 	if p.BuyerCompany = strings.TrimSpace(p.BuyerCompany); len([]rune(p.BuyerCompany)) > 200 {
 		return errors.New("company name is too long")
@@ -360,7 +383,7 @@ func (s *Service) place(ctx context.Context, tx pgx.Tx, p *CreateParams) (*Place
 	// a seller with neither a gateway nor a UPI ID cannot be paid online; taking
 	// the order anyway strands the buyer on a checkout that can never complete
 	if p.PaymentMethod == "prepaid" && razorpayKeyID == "" && upiID == "" && p.Source != "manual" && !replacement {
-		return nil, errors.New("this seller is not set up for online payments yet — choose cash on delivery")
+		return nil, errors.New("this seller is not set up for online payments yet. Choose cash on delivery")
 	}
 
 	// claim the draft first: a second tap on Confirm waits here and then finds
@@ -435,7 +458,7 @@ func (s *Service) place(ctx context.Context, tx pgx.Tx, p *CreateParams) (*Place
 	if replacement {
 		replacementOf, note = p.ReplacementOf, "exchange order"
 		if t.Total == 0 {
-			status, paymentStatus, note = "confirmed", "paid", "exchange order — nothing to pay"
+			status, paymentStatus, note = "confirmed", "paid", "exchange order, nothing to pay"
 		}
 	}
 	// a buyer who said yes to the exact summary in their chat has confirmed the
@@ -494,6 +517,9 @@ func (s *Service) place(ctx context.Context, tx pgx.Tx, p *CreateParams) (*Place
 
 // Announce tells the buyer and the seller about a committed order and returns it.
 func (s *Service) Announce(ctx context.Context, p CreateParams, pl *Placed) (*Order, error) {
+	// the order exists now: a caller who hung up must not turn it into an error,
+	// or the buyer is told to place it again
+	ctx = context.WithoutCancel(ctx)
 	replacement := p.ReplacementOf != ""
 	t, code, lines, orderID := pl.Totals, pl.Code, pl.Lines, pl.OrderID
 	bizName, tokenAmount, chatCodConfirmed := pl.BizName, pl.TokenAmount, pl.ChatCodConfirmed
@@ -571,9 +597,11 @@ func sourceLabel(source string) string {
 // startCodFlow sends the RTO-cutting confirmation sequence: summary + address
 // confirm link (+ token payment ask when the seller has one configured).
 func (s *Service) startCodFlow(bizID, code, phone, bizName string, total, tokenAmount int, convID string) {
-	confirmToken := secure.Hex(16)
-	s.rdb.Set(context.Background(), "codconfirm:"+code, confirmToken, 72*time.Hour)
-	msg := fmt.Sprintf("Order %s at %s — total %s (Cash on Delivery).\nPlease confirm your order and address here: %s/o/%s/confirm?token=%s",
+	// one link per order: a reminder must not kill the link already in the chat
+	ctx, key := context.Background(), "codconfirm:"+code
+	s.rdb.SetNX(ctx, key, secure.Hex(16), 72*time.Hour)
+	confirmToken := s.rdb.GetEx(ctx, key, 72*time.Hour).Val()
+	msg := fmt.Sprintf("Order %s at %s, total %s (Cash on Delivery).\nPlease confirm your order and address here: %s/o/%s/confirm?token=%s",
 		code, bizName, notify.Rupees(total), s.baseURL, code, confirmToken)
 	if tokenAmount > 0 {
 		msg += fmt.Sprintf("\nPay a %s token now to guarantee your order (adjusted in the COD amount).", notify.Rupees(tokenAmount))
@@ -581,22 +609,49 @@ func (s *Service) startCodFlow(bizID, code, phone, bizName string, total, tokenA
 	s.TellBuyer("codConfirm", bizID, convID, phone, msg)
 }
 
-// ConfirmCod is hit from the buyer's WhatsApp confirmation link.
-func (s *Service) ConfirmCod(ctx context.Context, code, token string) error {
-	stored, err := s.rdb.Get(ctx, "codconfirm:"+code).Result()
-	if err != nil || stored != token {
+// codLink checks the token in the buyer's WhatsApp confirmation link.
+func (s *Service) codLink(ctx context.Context, code, token string) error {
+	if stored, err := s.rdb.Get(ctx, "codconfirm:"+code).Result(); err != nil || stored != token {
 		return errors.New("invalid or expired confirmation link")
 	}
+	return nil
+}
+
+// CodSummary is the order behind a confirmation link, so the buyer sees the
+// items, the bill and the address they are saying yes to.
+func (s *Service) CodSummary(ctx context.Context, code, token string) (o *Order, store string, err error) {
+	if err = s.codLink(ctx, code, token); err != nil {
+		return nil, "", err
+	}
+	var bizID string
+	if err = s.pool.QueryRow(ctx, `select b.id, b.name from orders o join businesses b on b.id = o.business_id
+		where o.order_code=$1`, code).Scan(&bizID, &store); err != nil {
+		return nil, "", ErrNotFound
+	}
+	o, err = s.GetByCode(ctx, bizID, code)
+	return o, store, err
+}
+
+// ConfirmCod is hit from the buyer's WhatsApp confirmation link.
+func (s *Service) ConfirmCod(ctx context.Context, code, token string) error {
+	if err := s.codLink(ctx, code, token); err != nil {
+		return err
+	}
 	var orderID, bizID string
-	err = s.pool.QueryRow(ctx, `update orders set cod_confirmed_at = now(),
+	err := s.pool.QueryRow(ctx, `update orders set cod_confirmed_at = now(),
 		status = case when status='new' then 'confirmed' else status end, updated_at = now()
-		where order_code=$1 and payment_method='cod' and status in ('new','confirmed','packed')
+		where order_code=$1 and payment_method='cod' and cod_confirmed_at is null and status in ('new','confirmed','packed')
 		returning id, business_id`, code).Scan(&orderID, &bizID)
 	if err != nil {
+		// the link tapped twice: their yes is already on record
+		var confirmed bool
+		s.pool.QueryRow(ctx, `select cod_confirmed_at is not null and status <> 'cancelled' from orders where order_code=$1`, code).Scan(&confirmed)
+		if confirmed {
+			return nil
+		}
 		// a cancelled (or already shipped) order has nothing left to confirm
 		return errors.New("this order can no longer be confirmed here")
 	}
-	s.rdb.Del(ctx, "codconfirm:"+code)
 	s.pool.Exec(ctx, `insert into order_events (order_id, status, note) values ($1,'confirmed','buyer confirmed COD order')`, orderID)
 	s.publishOrder(ctx, bizID, orderID, "codConfirmed")
 	return nil
@@ -618,6 +673,10 @@ func (s *Service) ResendCodConfirmation(ctx context.Context, bizID, orderID stri
 	if err != nil {
 		return err
 	}
+	// each one is a paid WhatsApp in the shop's name, and a nuisance by the fourth
+	if n, err := cache.Count(ctx, s.rdb, "codresend:"+orderID, time.Hour); err == nil && n > 3 {
+		return errors.New("you sent this buyer the link 3 times in the last hour. Call them instead")
+	}
 	s.startCodFlow(bizID, code, phone, bizName, total, tokenAmount, convID)
 	s.pool.Exec(ctx, `update orders set cod_reminder_at=now() where id=$1`, orderID)
 	return nil
@@ -626,6 +685,10 @@ func (s *Service) ResendCodConfirmation(ctx context.Context, bizID, orderID stri
 // NudgePendingCod re-asks buyers who never confirmed their COD order. Runs on a
 // schedule, once per order — the cheapest RTO prevention there is.
 func (s *Service) NudgePendingCod(ctx context.Context, after time.Duration) (int, error) {
+	// an order placed at 9 pm is asked about in the morning, not at 3 am
+	if h := time.Now().In(shop.IST).Hour(); h < 10 || h >= 20 {
+		return 0, nil
+	}
 	rows, err := s.pool.Query(ctx, `update orders o set cod_reminder_at = now()
 		from customers c, businesses b
 		where c.id = o.customer_id and b.id = o.business_id
@@ -720,7 +783,11 @@ func (s *Service) MarkPaid(ctx context.Context, orderID, kind string) error {
 		return nil
 	}
 	s.pool.Exec(ctx, `insert into order_events (order_id, status, note) values ($1,'confirmed',$2)`, orderID, note)
-	s.TellBuyer("paid", bizID, convID, phone, fmt.Sprintf("Payment received for order %s. We are packing it! Track: %s", code, s.trackURL(code)))
+	packing := ""
+	if status == "confirmed" { // a UPI payment may be checked after the parcel left
+		packing = " We are packing it!"
+	}
+	s.TellBuyer("paid", bizID, convID, phone, fmt.Sprintf("Payment received for order %s.%s Track: %s", code, packing, s.trackURL(code)))
 	s.publishOrder(ctx, bizID, orderID, "orderPaid")
 	return nil
 }
@@ -776,6 +843,9 @@ func (s *Service) SetStatus(ctx context.Context, bizID, orderID, newStatus, note
 	if err != nil {
 		return nil, err
 	}
+	if status == newStatus {
+		return s.GetByID(ctx, bizID, orderID) // the buyer's link or another tab got there first
+	}
 	if !CanTransition(status, newStatus) {
 		return nil, fmt.Errorf("cannot move order from %s to %s", status, newStatus)
 	}
@@ -787,7 +857,7 @@ func (s *Service) SetStatus(ctx context.Context, bizID, orderID, newStatus, note
 		return nil, err
 	}
 	if ct.RowsAffected() == 0 {
-		return nil, errors.New("this order was just updated — refresh and try again")
+		return nil, errors.New("this order was just updated. Refresh and try again")
 	}
 	s.pool.Exec(ctx, `insert into order_events (order_id, status, note) values ($1,$2,$3)`, orderID, newStatus, note)
 
@@ -882,10 +952,14 @@ func (s *Service) Ship(ctx context.Context, bizID, orderID, courierName, trackin
 		for i, l := range o.Items {
 			items[i] = courier.ShipmentItem{Name: l.Name, Qty: l.Qty, Price: l.Price}
 		}
+		due, cod := o.Total, o.CodDue() > 0
+		if cod {
+			due = o.CodDue()
+		}
 		res, err := s.courier.CreateShipment(ctx, courier.ShipmentInput{
 			OrderCode: o.Code, CustomerName: o.CustomerName, Phone: o.CustomerPhone,
 			AddressLine: o.Address.Line, City: o.Address.City, State: o.Address.State, Pincode: o.Address.Pincode,
-			Cod: o.PaymentMethod == "cod", Total: o.Total, Items: items,
+			Cod: cod, Total: due, Items: items,
 		})
 		if err != nil {
 			return nil, err
@@ -968,6 +1042,12 @@ func (s *Service) List(ctx context.Context, bizID string, f ListFilter) ([]Order
 	return s.query(ctx, where+fmt.Sprintf(" order by o.created_at desc, o.id limit $%d offset $%d", len(args)-1, len(args)), args...)
 }
 
+// AtRiskSQL picks the open COD parcels that may bounce (o = orders): a flagged
+// buyer, or one who neither confirmed nor paid a token. The dashboard counts by
+// it and the list shows the same orders.
+const AtRiskSQL = `(o.payment_method='cod' and o.status in ('new','confirmed','packed','shipped')
+	and (o.risk_flagged or (o.cod_confirmed_at is null and o.payment_status <> 'token_paid')))`
+
 func (f ListFilter) sql(bizID string) (string, []any) {
 	where := "o.business_id = $1"
 	args := []any{bizID}
@@ -985,7 +1065,7 @@ func (f ListFilter) sql(bizID string) (string, []any) {
 		add("o.source = $%d", f.Source)
 	}
 	if f.RiskOnly {
-		where += " and (o.risk_flagged or (o.payment_method='cod' and o.cod_confirmed_at is null and o.payment_status <> 'token_paid'))"
+		where += " and " + AtRiskSQL
 	}
 	// the seller picks dates on an Indian calendar; the column is UTC
 	if f.From != "" {
@@ -1158,7 +1238,7 @@ func (s *Service) RemindAbandoned(ctx context.Context, can func(ctx context.Cont
 		if names := s.cartNames(ctx, d.bizID, d.items); names != "" {
 			what = names
 		}
-		msg := fmt.Sprintf("Hi! You were checking out %s at %s. It is still waiting for you — finish your order here: %s", what, d.name, link)
+		msg := fmt.Sprintf("Hi! You were checking out %s at %s. It is still waiting for you. Finish your order here: %s", what, d.name, link)
 		if err := s.notify.Offer(ctx, notify.Offer{BusinessID: d.bizID, Phone: d.phone, Text: msg}); err != nil {
 			s.log.Warn("abandoned checkout reminder failed", "businessId", d.bizID, "err", err)
 			// not reminded after all: the seller sees them as still to follow up

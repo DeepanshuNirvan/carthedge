@@ -1,15 +1,15 @@
 import { useQuery } from '@tanstack/react-query';
 import { get, post } from './http';
 import type { SiteSettings } from './types';
-import { problem, testimonials, guides } from '@/strings/marketing';
+import { guides } from '@/strings/marketing';
 
 // Shipped defaults; also the fallback that keeps the site whole when the API is unreachable.
 export const siteFallback: SiteSettings = {
-  contact: { email: 'hello@carthedge.in', phone: '', address: '', supportHours: 'Mon–Sat 10am–7pm IST' },
+  contact: { email: 'carthedgeofficial@gmail.com', phone: '', address: '', supportHours: 'Mon–Sat 10am–7pm IST' },
   social: { instagram: '', twitter: '', linkedin: '', youtube: '' },
   site: { tagline: 'The AI order desk for Instagram & WhatsApp sellers', announcement: '' },
-  stats: problem.stats,
-  testimonials: testimonials.items,
+  stats: [],
+  testimonials: [],
   faqs: guides.faqs,
 };
 

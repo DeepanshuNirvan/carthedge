@@ -22,10 +22,10 @@ import (
 
 // script is a fake model: it reads the buyer as told and keeps the prompts.
 type script struct {
-	read             Understanding
-	understood, task string
-	wrote            bool
-	says             []string // drafts to write in turn; the last one repeats
+	read                    Understanding
+	understood, facts, task string
+	wrote                   bool
+	says                    []string // drafts to write in turn; the last one repeats
 }
 
 func (s *script) service(t *testing.T) *Service {
@@ -40,7 +40,7 @@ func (s *script) service(t *testing.T) *Service {
 			b, _ := json.Marshal(s.read)
 			out, s.understood = string(b), in.Messages[0].Content
 		} else {
-			_, s.task, _ = strings.Cut(in.Messages[0].Content, "What this message must do:")
+			s.facts, s.task, _ = strings.Cut(in.Messages[0].Content, "What this message must do:")
 			s.wrote = true
 			if len(s.says) > 0 {
 				out = s.says[0]
@@ -179,6 +179,37 @@ func TestNewArrivalsDoNotHideTheItemInTheChat(t *testing.T) {
 	}
 	if st.Products[0].ID != "n0" {
 		t.Error("ranking reordered the caller's catalog")
+	}
+}
+
+// Seen live: asked "कुर्ती का दाम क्या है" in a shop of 93 products, the model saw
+// 60 bottles-and-dupattas and answered that the shop has no kurti.
+func TestABigShopKnowsWhatItSells(t *testing.T) {
+	st := testStore()
+	old := st.Products
+	st.Products = nil
+	for i := range 300 {
+		st.Products = append(st.Products, product.Product{ID: fmt.Sprint("n", i), Name: fmt.Sprint("Steel Bottle ", i), Price: 10000 + i*100, InStock: true, StockQty: product.Untracked})
+	}
+	st.Products = append(st.Products, old...)
+	ask := func(said string, questions ...string) *script {
+		m := &script{read: Understanding{Intent: "browse", Questions: questions}}
+		if _, err := m.service(t).Turn(context.Background(), TurnInput{Store: st, Transcript: []ChatLine{{Who: "buyer", Text: said}}}); err != nil {
+			t.Fatal(err)
+		}
+		return m
+	}
+	if m := ask("कुर्ती का दाम क्या है?", "price of the kurti"); !strings.Contains(m.facts, st.productLink("kurti")) {
+		t.Error("asked in Hindi, the kurti did not reach the writer")
+	}
+	if m := ask("jhumke dikhao"); !strings.Contains(m.understood, "Oxidised Jhumkas |") || !strings.Contains(m.facts, `"Oxidised Jhumkas"`) {
+		t.Error(`"jhumke" did not bring up the jhumkas`)
+	}
+	m := ask("kuch accha dikhao")
+	for _, prompt := range []string{m.understood, m.facts} {
+		if !strings.Contains(prompt, "Rose Chikankari Kurti ₹") || !strings.Contains(prompt, "Steel Bottle 250 ₹350") {
+			t.Error("a product past the listed ones is not even named")
+		}
 	}
 }
 

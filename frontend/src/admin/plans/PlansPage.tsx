@@ -78,19 +78,24 @@ export default function PlansPage() {
     }));
 
   const submit = () => {
+    // a blank or mistyped number would go live as 0: a free plan, no AI cap
+    if (![form.code, form.name, form.priceMonthly, form.orderQuota, form.perOrderFee, form.aiReplies].every((v) => v.trim())) {
+      toast('error', 'Fill in the code, name, price, quota, fee and AI replies', 'Use 0 where it does not apply.');
+      return;
+    }
     const price = rupeesToPaise(form.priceMonthly);
-    const fee = rupeesToPaise(form.perOrderFee) ?? 0;
-    if (!form.code || !form.name || price === null) {
-      toast('error', 'Code, name and price are required');
+    const fee = rupeesToPaise(form.perOrderFee);
+    if (price === null || fee === null) {
+      toast('error', 'Check the price and the extra order fee', 'Use numbers only, like 1399.');
       return;
     }
     const input = {
       code: form.code,
       name: form.name,
       priceMonthly: price,
-      orderQuota: Number(form.orderQuota) || 0,
+      orderQuota: Number(form.orderQuota),
       perOrderFee: fee,
-      aiReplies: Number(form.aiReplies) || 0,
+      aiReplies: Number(form.aiReplies),
       features: form.features.split('\n').map((f) => f.trim()).filter(Boolean),
       capabilities: form.capabilities,
       isCustom: form.isCustom,
@@ -127,7 +132,7 @@ export default function PlansPage() {
               <Th className="text-right">Price / mo</Th>
               <Th className="hidden text-right sm:table-cell">Quota</Th>
               <Th className="hidden text-right md:table-cell">Per-order fee</Th>
-              <Th className="hidden lg:table-cell">Unlocks</Th>
+              <Th className="hidden xl:table-cell">Unlocks</Th>
               <Th className="hidden sm:table-cell">Flags</Th>
               <Th className="hidden text-right md:table-cell">Active subs</Th>
               <Th />
@@ -143,11 +148,11 @@ export default function PlansPage() {
                 <Td className="text-right">
                   <MoneyText paise={p.priceMonthly} />
                 </Td>
-                <Td className="hidden text-right tnum sm:table-cell">{p.orderQuota}</Td>
+                <Td className="hidden text-right tnum sm:table-cell">{p.orderQuota.toLocaleString('en-IN')}</Td>
                 <Td className="hidden text-right md:table-cell">
                   <MoneyText paise={p.perOrderFee} />
                 </Td>
-                <Td className="hidden lg:table-cell">
+                <Td className="hidden xl:table-cell">
                   <span className="flex flex-wrap gap-1">
                     {p.capabilities?.length ? (
                       p.capabilities.map((c) => (
@@ -162,8 +167,8 @@ export default function PlansPage() {
                 </Td>
                 <Td className="hidden sm:table-cell">
                   <span className="flex gap-1.5">
-                    {p.isCustom && <Badge tone="gold">custom</Badge>}
-                    {p.active === false && <Badge tone="danger">inactive</Badge>}
+                    {p.isCustom && <Badge tone="gold">Custom</Badge>}
+                    {p.active === false && <Badge tone="danger">Inactive</Badge>}
                   </span>
                 </Td>
                 <Td className="hidden text-right tnum md:table-cell">{p.activeSubscriptions ?? '-'}</Td>
@@ -186,19 +191,22 @@ export default function PlansPage() {
           <Field label="Name">
             <Input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
           </Field>
-          <Field label="Price ₹/month, before GST">
+          <Field
+            label="Price ₹/month, before GST"
+            hint={editing ? 'Sellers already on autopay keep paying the old price until they set it up again' : undefined}
+          >
             <Input inputMode="decimal" value={form.priceMonthly} onChange={(e) => setForm({ ...form, priceMonthly: e.target.value })} />
           </Field>
           <div className="grid grid-cols-2 gap-3">
             <Field label="Order quota">
-              <Input inputMode="numeric" value={form.orderQuota} onChange={(e) => setForm({ ...form, orderQuota: e.target.value })} />
+              <Input inputMode="numeric" value={form.orderQuota} onChange={(e) => setForm({ ...form, orderQuota: e.target.value.replace(/\D/g, '') })} />
             </Field>
             <Field label="Fee ₹/extra order, before GST">
               <Input inputMode="decimal" value={form.perOrderFee} onChange={(e) => setForm({ ...form, perOrderFee: e.target.value })} />
             </Field>
           </div>
           <Field label="AI replies a period" hint="0 means no cap. An answer counts 1, a draft ½. Past it the assistant drafts only (20% grace), then stops until renewal or a top-up">
-            <Input inputMode="numeric" value={form.aiReplies} onChange={(e) => setForm({ ...form, aiReplies: e.target.value })} />
+            <Input inputMode="numeric" value={form.aiReplies} onChange={(e) => setForm({ ...form, aiReplies: e.target.value.replace(/\D/g, '') })} />
           </Field>
           <div className="sm:col-span-2">
             <fieldset>

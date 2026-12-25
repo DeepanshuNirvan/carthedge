@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { Inbox } from 'lucide-react';
 import type { ContactMessage, PlanRequest } from '@/api/types';
 import {
@@ -19,6 +19,7 @@ import { Field, Select, Textarea } from '@/ui/Input';
 import { Modal } from '@/ui/Modal';
 import { SkeletonRows } from '@/ui/Skeleton';
 import { EmptyState } from '@/ui/EmptyState';
+import { LoadMore } from '@/ui/LoadMore';
 
 type Working = { id: string; title: string; status: string; adminNote: string; businessId?: string };
 
@@ -30,14 +31,16 @@ const statusTabs = [
 ];
 
 export default function RequestsPage() {
-  const [kind, setKind] = useState<'plans' | 'enquiries'>('plans');
+  // in the address, so the overview can link to either list
+  const [params, setParams] = useSearchParams();
+  const kind = params.get('kind') === 'enquiries' ? 'enquiries' : 'plans';
   const [status, setStatus] = useState('open');
   const [working, setWorking] = useState<Working | null>(null);
   const [note, setNote] = useState('');
   const [newStatus, setNewStatus] = useState('contacted');
 
-  const plans = useAdminPlanRequests(kind === 'plans' ? status || undefined : undefined);
-  const enquiries = useAdminEnquiries(kind === 'enquiries' ? status || undefined : undefined);
+  const plans = useAdminPlanRequests(status, kind === 'plans');
+  const enquiries = useAdminEnquiries(status, kind === 'enquiries');
   const updatePlan = useUpdatePlanRequest();
   const updateEnquiry = useUpdateEnquiry();
 
@@ -76,7 +79,7 @@ export default function RequestsPage() {
               { value: 'enquiries', label: 'Website enquiries' },
             ]}
             value={kind}
-            onChange={(v) => setKind(v as 'plans' | 'enquiries')}
+            onChange={(v) => setParams(v === 'plans' ? {} : { kind: v }, { replace: true })}
           />
         }
       />
@@ -92,6 +95,7 @@ export default function RequestsPage() {
       ) : (
         <EnquiryList messages={enquiries.data ?? []} onWork={openWork} />
       )}
+      <LoadMore list={list} noun={kind === 'plans' ? 'requests' : 'enquiries'} />
 
       <Modal open={!!working} onClose={() => setWorking(null)} title={working?.title ?? ''}>
         <div className="flex flex-col gap-4">
@@ -140,11 +144,12 @@ function PlanRequestList({ requests, onWork }: { requests: PlanRequest[]; onWork
               <StatusChip status={r.status} />
             </p>
             <p className="mt-0.5 break-words text-xs text-low">
-              {r.email} · {r.phone} · ~{r.expectedOrders} orders/mo · {timeAgo(r.createdAt)}
+              {r.email} · {r.phone}
+              {r.expectedOrders > 0 && ` · ~${r.expectedOrders.toLocaleString('en-IN')} orders/mo`} · {timeAgo(r.createdAt)}
             </p>
-            <p className="mt-2.5 text-sm leading-relaxed text-mid">{r.message}</p>
+            <p className="mt-2.5 whitespace-pre-line break-words text-sm leading-relaxed text-mid">{r.message}</p>
             {r.adminNote && (
-              <p className="mt-2 rounded-md bg-gold-400/8 px-3 py-2 text-xs text-gold-ink">Note: {r.adminNote}</p>
+              <p className="mt-2 rounded-md bg-gold-400/8 break-words px-3 py-2 text-xs text-gold-ink">Note: {r.adminNote}</p>
             )}
           </div>
           <Button
@@ -154,7 +159,7 @@ function PlanRequestList({ requests, onWork }: { requests: PlanRequest[]; onWork
               onWork({ id: r.id, title: r.businessName, status: r.status, adminNote: r.adminNote, businessId: r.businessId })
             }
           >
-            Work request
+            Update
           </Button>
         </Card>
       ))}
@@ -182,9 +187,9 @@ function EnquiryList({ messages, onWork }: { messages: ContactMessage[]; onWork:
               </a>
               {m.phone && ` · ${m.phone}`} · {timeAgo(m.createdAt)}
             </p>
-            <p className="mt-2.5 text-sm leading-relaxed text-mid">{m.message}</p>
+            <p className="mt-2.5 whitespace-pre-line break-words text-sm leading-relaxed text-mid">{m.message}</p>
             {m.adminNote && (
-              <p className="mt-2 rounded-md bg-gold-400/8 px-3 py-2 text-xs text-gold-ink">Note: {m.adminNote}</p>
+              <p className="mt-2 rounded-md bg-gold-400/8 break-words px-3 py-2 text-xs text-gold-ink">Note: {m.adminNote}</p>
             )}
           </div>
           <Button
@@ -192,7 +197,7 @@ function EnquiryList({ messages, onWork }: { messages: ContactMessage[]; onWork:
             size="sm"
             onClick={() => onWork({ id: m.id, title: m.name, status: m.status, adminNote: m.adminNote })}
           >
-            Work enquiry
+            Update
           </Button>
         </Card>
       ))}

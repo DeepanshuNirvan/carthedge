@@ -115,3 +115,18 @@ func TestIndexTitleIsReplacedNotDuplicated(t *testing.T) {
 		t.Fatalf("static title survived: %s", stripped)
 	}
 }
+
+func TestWWWGoesToTheOneAddress(t *testing.T) {
+	h := &Handler{baseURL: "https://carthedge.in", index: "<head></head>"}
+	for host, want := range map[string]string{
+		"www.carthedge.in": "https://carthedge.in/track?code=AB12", "carthedge.in": "", "www.evil.test": "",
+	} {
+		r := httptest.NewRequest(http.MethodGet, "/track?code=AB12", nil)
+		r.Host = host
+		w := httptest.NewRecorder()
+		h.serve(w, r)
+		if got := w.Header().Get("Location"); got != want {
+			t.Errorf("%s went to %q, want %q (status %d)", host, got, want, w.Code)
+		}
+	}
+}

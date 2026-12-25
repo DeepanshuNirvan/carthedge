@@ -131,8 +131,10 @@ function CatalogPreview() {
 /* ---------- links: a custom link with its real QR ---------- */
 
 const linkUrl = 'carthedge.in/l/ritikas-closet/7Q2KD9';
+// the sample link does not exist: a visitor who scans it lands on the site, not on a dead page
+const scanUrl = 'carthedge.in';
 
-/** A real QR for the sample link, drawn in the current text colour; the encoder loads only when this desk opens. */
+/** A real QR, drawn in the current text colour; the encoder loads only when this desk opens. */
 function Qr({ text, className }: { text: string; className?: string }) {
   const [path, setPath] = useState<{ size: number; d: string } | null>(null);
   const [failed, setFailed] = useState(false);
@@ -175,7 +177,7 @@ function LinksPreview() {
         <MoneyText paise={240000} className="shrink-0 text-ui font-semibold text-hi" />
       </div>
       <div className="mt-3 flex gap-3.5">
-        <Qr text={linkUrl} className="size-20 shrink-0" />
+        <Qr text={scanUrl} className="size-20 shrink-0" />
         <div className="flex min-w-0 flex-col justify-between">
           <p className="break-all font-mono text-caption leading-snug text-mid">{linkUrl}</p>
           <div className="flex gap-4">

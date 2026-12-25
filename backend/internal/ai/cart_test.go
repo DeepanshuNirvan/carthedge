@@ -168,11 +168,41 @@ func TestGroundedRefusesInventedAmountsAndLinks(t *testing.T) {
 	}
 }
 
+// A price or a discount is invented however it is written, not only behind a ₹.
+func TestRefusesInventedNumbersInAnyForm(t *testing.T) {
+	facts := `{"price":"₹1,499","mrp":"₹1,999","notesFromSeller":"gift box 150/- extra","about":"90% cotton","activeOffers":["FEST: 10% off on orders above ₹1,000"]}`
+	chat := "buyer: 700 me de do, flat 402 Shanti Nagar"
+	for reply, want := range map[string]bool{
+		"Kurti 1499 rupees ki hai, MRP 1,999/-":      true,
+		"Gift box ₹150 extra lagega":                 true,
+		"FEST lagaiye, 10% off mil jayega":           true,
+		"90% cotton hai, 100% original":              true,
+		"Flat 402 pe hi bhejna hai na?":              true, // the buyer's own number
+		"700 me nahi ho payega ji, price ₹1,499 hai": true,
+		"Aapke liye 999 rupees me de denge":          false,
+		"Sirf 999/- only":                            false,
+		"999 rs final":                               false,
+		"Sirf 999 me le lijiye":                      false,
+		"Theek hai, 700 rupees me de denge":          false, // agreeing to the buyer's price
+		"Aaj 20% off hai":                            false,
+		"Flat 15 percent discount de denge":          false,
+	} {
+		ok, why := grounded(reply, facts)
+		if ok {
+			why = unsaid(reply, facts, chat)
+			ok = why == ""
+		}
+		if ok != want {
+			t.Errorf("%q sent=%v (%s), want %v", reply, ok, why, want)
+		}
+	}
+}
+
 func TestSummaryCarriesExactMoney(t *testing.T) {
 	st := testStore()
 	c, q, _, _ := st.check(fullCart())
 	s := st.summary(c, q)
-	for _, want := range []string{"1 × Rose Chikankari Kurti (M) — ₹1,499", "Delivery — ₹50", "Total — ₹1,549", "Cash on delivery", "110054", "9876543210"} {
+	for _, want := range []string{"1 × Rose Chikankari Kurti (M): ₹1,499", "Delivery: ₹50", "Total: ₹1,549", "Cash on delivery", "110054", "9876543210"} {
 		if !strings.Contains(s, want) {
 			t.Errorf("summary missing %q:\n%s", want, s)
 		}
@@ -281,7 +311,7 @@ func TestSummaryCarriesSellerCharges(t *testing.T) {
 	st.Pricing.CodFee = shop.Fee{Kind: "flat", Value: 4900}
 	c, q, _, _ := st.check(fullCart())
 	s := st.summary(c, q)
-	for _, want := range []string{"COD charge — ₹49", "Total — ₹1,598"} {
+	for _, want := range []string{"COD charge: ₹49", "Total: ₹1,598"} {
 		if !strings.Contains(s, want) {
 			t.Errorf("summary missing %q:\n%s", want, s)
 		}
@@ -350,7 +380,7 @@ func TestGroundedRefusesInventedDeliveryTimes(t *testing.T) {
 }
 
 func TestUnsaidRefusesInventedContacts(t *testing.T) {
-	known := `{"shop":{"name":"Rangrez","supportPhone":"+91 98100 12345"}}` + "\nbuyer: mera number 9876543210 hai"
+	known := `{"shop":{"name":"Rangrez","supportPhone":"+91 98100 12345"},"price":"₹1,499"}` + "\nbuyer: mera number 9876543210 hai"
 	for reply, bad := range map[string]bool{
 		"Rangrez@upi pe pay kar dijiye":          true,
 		"Mail kar dijiye rangrez.shop@gmail.com": true,

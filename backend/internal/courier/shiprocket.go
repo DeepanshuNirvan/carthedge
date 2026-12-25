@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/redis/go-redis/v9"
+
+	"carthedge/internal/shop"
 )
 
 const apiBase = "https://apiv2.shiprocket.in/v1/external"
@@ -78,7 +80,7 @@ func (s *Shiprocket) CreateShipment(ctx context.Context, in ShipmentInput) (*Shi
 	}
 	body, _ := json.Marshal(map[string]any{
 		"order_id":              in.OrderCode,
-		"order_date":            time.Now().Format("2006-01-02 15:04"),
+		"order_date":            time.Now().In(shop.IST).Format("2006-01-02 15:04"),
 		"billing_customer_name": in.CustomerName,
 		"billing_last_name":     "",
 		"billing_address":       in.AddressLine,

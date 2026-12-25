@@ -1,5 +1,5 @@
 {
-  "_note": "One file, two readers: the React solution pages import it, and the Go server (internal/web) reads the built copy from dist to write each page's title, description, FAQ schema and no-JavaScript fallback. Change the words here only.",
+  "_note": "One file, two readers: the React solution pages import it, and the Go server (internal/web) reads the built copy from dist to write each page’s title, description, FAQ schema and no-JavaScript fallback. Change the words here only.",
   "faqTitle": "Questions sellers ask",
   "relatedTitle": "More of what CartHedge does",
   "footerTitle": "Use cases",
@@ -51,8 +51,8 @@
         }
       ],
       "faqs": [
-        { "q": "Is Instagram DM automation allowed by Instagram?", "a": "Yes, through the official Instagram API, which is what CartHedge uses. You connect with Instagram's own login, you never share a password, and you can disconnect at any time." },
-        { "q": "Do I need a business or creator account?", "a": "Yes. Instagram's messaging API works with professional accounts, so switch to a Business or Creator account in Instagram settings first. It is free and takes a minute." },
+        { "q": "Is Instagram DM automation allowed by Instagram?", "a": "Yes, through the official Instagram API, which is what CartHedge uses. You connect with Instagram’s own login, you never share a password, and you can disconnect at any time." },
+        { "q": "Do I need a business or creator account?", "a": "Yes. Instagram’s messaging API works with professional accounts, so switch to a Business or Creator account in Instagram settings first. It is free and takes a minute." },
         { "q": "Will buyers know the reply is automated?", "a": "The assistant writes like a helpful shop assistant and never claims to be a person. Reply to a chat yourself and it pauses on that chat, so you can step in at any time." },
         { "q": "What if a buyer asks something that is not in my catalog?", "a": "It tells the buyer the business will check and get back, and alerts you. It answers only from your catalog and the notes you write." },
         { "q": "Does it place orders on its own?", "a": "Only if you turn on auto-confirm. Otherwise every order the buyer agrees to waits on your board for your one-tap approval." },
@@ -79,7 +79,7 @@
           "sub": "The same assistant that runs your Instagram DMs, on your WhatsApp number.",
           "items": [
             { "title": "Price, size and stock", "copy": "“Rate?”, “L size hai?” and “COD milega?” are answered from your catalog. When something is sold out, it says so and offers what you have." },
-            { "title": "The whole order", "copy": "It collects the product, size, name, phone and address, sends one order summary, and waits for the buyer's yes." },
+            { "title": "The whole order", "copy": "It collects the product, size, name, phone and address, sends one order summary, and waits for the buyer’s yes." },
             { "title": "Payment", "copy": "UPI, card or cash on delivery. Online payments open a checkout link in your name and settle in your own Razorpay account." },
             { "title": "Updates after the sale", "copy": "Confirmed, packed, shipped with the tracking id: every step goes back to the buyer on WhatsApp, without you typing it." }
           ]
@@ -95,17 +95,17 @@
           "items": [
             { "title": "Create your business", "copy": "Your 30-day trial starts at once, no card needed." },
             { "title": "Add your products", "copy": "One by one or from a sheet, with sizes, colours, prices and photos." },
-            { "title": "Connect WhatsApp", "copy": "Sign in with Meta's own screen and pick your number. You never share a password." },
+            { "title": "Connect WhatsApp", "copy": "Sign in with Meta’s own screen and pick your number. You never share a password." },
             { "title": "Let it reply", "copy": "Orders the buyer agrees to wait on your board for a tap, together with the ones from Instagram." }
           ]
         },
         {
           "kind": "ledger",
-          "title": "Why not WhatsApp's own away message?",
-          "sub": "The Business app's greeting and away messages send the same text to everyone.",
+          "title": "Why not WhatsApp’s own away message?",
+          "sub": "The Business app’s greeting and away messages send the same text to everyone.",
           "items": [
-            { "title": "It answers the question", "copy": "An away message says “we'll get back to you”. CartHedge tells the buyer the price and whether their size is in stock." },
-            { "title": "It speaks their language", "copy": "Hinglish, Hindi in Devanagari or English, following the buyer's own message." },
+            { "title": "It answers the question", "copy": "An away message says “we’ll get back to you”. CartHedge tells the buyer the price and whether their size is in stock." },
+            { "title": "It speaks their language", "copy": "Hinglish, Hindi in Devanagari or English, following the buyer’s own message." },
             { "title": "It never makes things up", "copy": "Every price and link is checked against your catalog before a reply goes out." },
             { "title": "It knows when to hand over", "copy": "Complaints, refunds, bargaining and bulk deals come to you with an alert." }
           ]
@@ -113,11 +113,11 @@
       ],
       "faqs": [
         { "q": "Can I keep using the WhatsApp Business app?", "a": "Yes. Your number stays on the Business app, you see every chat there, and replying yourself pauses the assistant on that chat." },
-        { "q": "Do I need the WhatsApp Business API or a Meta bill?", "a": "No. You connect your number with Meta's own sign-in from CartHedge, and on paid plans CartHedge pays Meta's WhatsApp charges, so you add no card to Meta." },
-        { "q": "Is a WhatsApp auto reply allowed by WhatsApp?", "a": "Yes. CartHedge uses WhatsApp's official Cloud API through Meta, not an unofficial tool that puts your number at risk." },
-        { "q": "Which languages does it reply in?", "a": "Hinglish, Hindi in Devanagari, English and other Indian scripts. It follows the language of the buyer's message." },
+        { "q": "Do I need the WhatsApp Business API or a Meta bill?", "a": "No. You connect your number with Meta’s own sign-in from CartHedge, and on paid plans CartHedge pays Meta’s WhatsApp charges, so you add no card to Meta." },
+        { "q": "Is a WhatsApp auto reply allowed by WhatsApp?", "a": "Yes. CartHedge uses WhatsApp’s official Cloud API through Meta, not an unofficial tool that puts your number at risk." },
+        { "q": "Which languages does it reply in?", "a": "Hinglish, Hindi in Devanagari, English and other Indian scripts. It follows the language of the buyer’s message." },
         { "q": "Does it work with Instagram too?", "a": "Yes. One assistant answers on Instagram and WhatsApp, and orders from both land on the same board." },
-        { "q": "What does it cost?", "a": "Every plan starts with 30 days free and no card. After that it is a monthly plan, and CartHedge never takes a cut of your sales." }
+        { "q": "What does it cost?", "a": "Every plan starts with 30 days free and no card. After that it is a monthly plan. Your own WhatsApp number is included in Pro and ₹599 a month more on Starter and Growth. CartHedge never takes a cut of your sales." }
       ]
     },
     {
@@ -125,18 +125,18 @@
       "label": "Hindi & Hinglish replies",
       "seo": {
         "title": "Instagram Auto Reply in Hindi & Hinglish | CartHedge",
-        "description": "An Instagram auto reply that answers in Hindi, Hinglish, English or the buyer's own script, with real prices and stock from your catalog and the order taken in the chat. Built for Indian sellers. 30 days free."
+        "description": "An Instagram auto reply that answers in Hindi, Hinglish, English or the buyer’s own script, with real prices and stock from your catalog and the order taken in the chat. Built for Indian sellers. 30 days free."
       },
       "hero": {
         "title": "Instagram auto reply",
-        "titleAccent": "in Hindi, Hinglish and your buyer's own words",
-        "sub": "Your buyers don't type like a chatbot script. They write “bhaiya ye kitne ka hai”, “M size available?” or ask in Devanagari. CartHedge answers each one in the same language, from your catalog, in seconds."
+        "titleAccent": "in Hindi, Hinglish and your buyer’s own words",
+        "sub": "Your buyers don’t type like a chatbot script. They write “bhaiya ye kitne ka hai”, “M size available?” or ask in Devanagari. CartHedge answers each one in the same language, from your catalog, in seconds."
       },
       "sections": [
         {
           "kind": "ledger",
           "title": "It answers the way your buyer asked",
-          "sub": "The reply follows the buyer's message, not a setting.",
+          "sub": "The reply follows the buyer’s message, not a setting.",
           "items": [
             { "title": "Hinglish", "copy": "“Price kya hai?” gets an answer in the same easy mix of Hindi and English, with the price and sizes from your catalog." },
             { "title": "Hindi in Devanagari", "copy": "A buyer who writes “क्या यह कॉटन है?” gets the answer in Devanagari, taken from your product details." },
@@ -155,18 +155,18 @@
           "items": [
             { "title": "The buyer asks", "copy": "In Hinglish, Hindi, English or their own script, with typos and short forms." },
             { "title": "It answers from your catalog", "copy": "Price, sizes, colours and stock, checked against your products before the reply goes out." },
-            { "title": "The buyer says haan", "copy": "It shows one order summary. The buyer's yes turns it into an order." },
+            { "title": "The buyer says haan", "copy": "It shows one order summary. The buyer’s yes turns it into an order." },
             { "title": "You approve and ship", "copy": "One tap on your board, and updates go back to the buyer on their own." }
           ]
         }
       ],
       "faqs": [
-        { "q": "Which languages does the auto reply support?", "a": "Hinglish, Hindi in Devanagari, English and other Indian scripts. It follows the language of the buyer's message." },
+        { "q": "Which languages does the auto reply support?", "a": "Hinglish, Hindi in Devanagari, English and other Indian scripts. It follows the language of the buyer’s message." },
         { "q": "Will it understand spelling mistakes and short forms?", "a": "Yes. “pls”, “avl”, “kitne ka” and misspelt product names are normal in DMs, and it matches them to the closest product in your catalog." },
-        { "q": "Do I have to write my catalog in Hindi?", "a": "No. Write your products once, in English or Hindi. The assistant answers in the buyer's language from the same details." },
+        { "q": "Do I have to write my catalog in Hindi?", "a": "No. Write your products once, in English or Hindi. The assistant answers in the buyer’s language from the same details." },
         { "q": "Can a price go wrong in translation?", "a": "No. Every price and link in a reply is checked against your catalog before it is sent, and a reply with a number that is not in your catalog never goes out." },
         { "q": "What does it do with a question it cannot answer?", "a": "It tells the buyer the business will check, and alerts you. Complaints, refunds and bargaining come straight to you." },
-        { "q": "Does it reply on WhatsApp too?", "a": "Yes. Connect your own WhatsApp number and the same assistant answers there in the buyer's language, while you keep the WhatsApp Business app." }
+        { "q": "Does it reply on WhatsApp too?", "a": "Yes. Connect your own WhatsApp number and the same assistant answers there in the buyer’s language, while you keep the WhatsApp Business app." }
       ]
     },
     {
@@ -215,9 +215,9 @@
       "faqs": [
         { "q": "Do I need the WhatsApp Business API to send order updates?", "a": "No. Updates go out with your store name in each message, so there is nothing to set up or pay Meta for." },
         { "q": "Does the buyer need to save my number?", "a": "No. WhatsApp delivers order updates whether or not the buyer has saved the number." },
-        { "q": "Will my buyers get spam?", "a": "No. Order updates are about the buyer's own order. Offers and new stock go only to buyers who said yes to them, and every yes is kept on record." },
+        { "q": "Will my buyers get spam?", "a": "No. Order updates are about the buyer’s own order. Offers and new stock go only to buyers who said yes to them, and every yes is kept on record." },
         { "q": "Do orders from my store link get updates too?", "a": "Yes. Orders from Instagram and WhatsApp chats, your store link and checkout links sit on the same board and get the same updates." },
-        { "q": "What does it cost?", "a": "Every plan starts with 30 days free, no card needed. After that it is a monthly plan, and CartHedge never takes a cut of your sales." }
+        { "q": "What does it cost?", "a": "Every plan starts with 30 days free, no card needed. After that it is a monthly plan, and order updates are part of all of them. Answering on your own WhatsApp number is included in Pro and ₹599 a month more on Starter and Growth. CartHedge never takes a cut of your sales." }
       ]
     },
     {

@@ -1,36 +1,40 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ImagePlus, X } from 'lucide-react';
 import { cn } from '@/lib/cn';
-import { uploadFile } from '@/api/uploads';
-import { toast } from '@/store/ui';
+import { uploadFiles } from '@/api/uploads';
 import { Spinner } from './Spinner';
 
 type FileDropzoneProps = {
   images: string[];
   onChange: (images: string[]) => void;
   max?: number;
+  /** so the form around it can wait: a photo still on its way is not in the form yet */
+  onBusy?: (busy: boolean) => void;
 };
 
-export function FileDropzone({ images, onChange, max = 6 }: FileDropzoneProps) {
+export function FileDropzone({ images, onChange, max = 6, onBusy }: FileDropzoneProps) {
   const inputRef = useRef<HTMLInputElement>(null);
+  // what is in the form when the upload ends: a photo taken off meanwhile must not
+  // come back, and nothing may land in the next product once this form is closed
+  const latest = useRef<string[] | null>(images);
+  latest.current = images;
+  useEffect(
+    () => () => {
+      latest.current = null;
+    },
+    [],
+  );
   const [uploading, setUploading] = useState(false);
   const [dragging, setDragging] = useState(false);
 
   const upload = async (files: FileList | null) => {
     if (!files?.length) return;
     setUploading(true);
-    try {
-      const urls = await Promise.all(
-        Array.from(files)
-          .slice(0, max - images.length)
-          .map(uploadFile),
-      );
-      onChange([...images, ...urls]);
-    } catch (e) {
-      toast('error', 'Upload failed', e instanceof Error ? e.message : undefined);
-    } finally {
-      setUploading(false);
-    }
+    onBusy?.(true);
+    const urls = await uploadFiles(Array.from(files).slice(0, max - images.length));
+    if (urls.length && latest.current) onChange([...latest.current, ...urls]);
+    setUploading(false);
+    onBusy?.(false);
   };
 
   return (
@@ -51,6 +55,7 @@ export function FileDropzone({ images, onChange, max = 6 }: FileDropzoneProps) {
       {images.length < max && (
         <button
           type="button"
+          disabled={uploading}
           onClick={() => inputRef.current?.click()}
           onDragOver={(e) => {
             e.preventDefault();
@@ -60,7 +65,7 @@ export function FileDropzone({ images, onChange, max = 6 }: FileDropzoneProps) {
           onDrop={(e) => {
             e.preventDefault();
             setDragging(false);
-            upload(e.dataTransfer.files);
+            if (!uploading) upload(e.dataTransfer.files);
           }}
           className={cn(
             'flex size-24 flex-col items-center justify-center gap-1 rounded-md border border-dashed text-xs text-mid transition-colors duration-micro hover:border-jade-500 hover:text-jade-ink',

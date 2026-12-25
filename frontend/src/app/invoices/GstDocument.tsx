@@ -1,5 +1,6 @@
 import type { GstDoc } from '@/api/types';
 import { formatDate } from '@/lib/date';
+import { initials } from '@/lib/initials';
 import { LogoMark } from '@/marketing/Wordmark';
 import { MoneyText } from '@/ui/MoneyText';
 import { rupeesInWords } from './InvoiceDocument';
@@ -46,7 +47,7 @@ export function GstDocument({ doc, number, date, logoUrl }: { doc: GstDoc; numbe
             <img src={logoUrl} alt="" className="size-12 rounded-md object-cover" />
           ) : (
             <span className="flex size-12 items-center justify-center rounded-md bg-jade-500/12 text-lg font-semibold text-jade-ink">
-              {doc.seller.name?.[0] ?? '?'}
+              {initials(doc.seller.name ?? '') || '?'}
             </span>
           )}
           <Party label="From" p={doc.seller} />

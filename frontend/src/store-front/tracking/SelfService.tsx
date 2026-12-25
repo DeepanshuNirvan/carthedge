@@ -37,6 +37,7 @@ function Verify({ order, phone, onToken }: { order: TrackedOrder; phone: string;
     setBusy(true);
     try {
       await sendOtp(order.businessCode, phone);
+      setCode('');
       setSent(true);
     } catch (e) {
       toast('error', 'Could not send the code', e instanceof Error ? e.message : undefined);
@@ -72,7 +73,7 @@ function Verify({ order, phone, onToken }: { order: TrackedOrder; phone: string;
               className="h-14 text-center text-2xl font-semibold tracking-[0.55em] tnum"
             />
           </Field>
-          <Button loading={busy} disabled={code.length < 4} onClick={verify}>
+          <Button loading={busy} disabled={code.length < 6} onClick={verify}>
             Verify
           </Button>
           <button onClick={send} disabled={busy} className="text-center text-xs text-mid hover:text-hi disabled:opacity-50">
@@ -271,10 +272,14 @@ function ReturnForm({
             </span>
           ))}
           {photos.length < 5 && (
-            <label className="flex size-16 cursor-pointer flex-col items-center justify-center gap-1 rounded-md text-[11px] text-low neu">
+            <label className="relative flex size-16 cursor-pointer flex-col items-center justify-center gap-1 rounded-md text-[11px] text-low neu">
               <Camera className="size-4" />
               {uploading ? '…' : 'Add'}
-              <input type="file" accept="image/*" hidden disabled={uploading} onChange={(e) => e.target.files?.[0] && upload(e.target.files[0])} />
+              <input type="file" accept="image/*" className="sr-only" disabled={uploading} onChange={(e) => {
+                const file = e.target.files?.[0];
+                e.target.value = ''; // the same photo can be picked again after it is taken off
+                if (file) upload(file);
+              }} />
             </label>
           )}
         </div>
@@ -350,7 +355,7 @@ export function SelfService({ order, phone, onChanged }: { order: TrackedOrder; 
             </Button>
           )}
           {as.canCancel && (
-            <Button size="sm" variant="ghost" className="text-danger-ink" icon={<Ban className="size-4" />} onClick={() => setAction('cancel')}>
+            <Button size="sm" variant="dangerGhost" icon={<Ban className="size-4" />} onClick={() => setAction('cancel')}>
               Cancel order
             </Button>
           )}

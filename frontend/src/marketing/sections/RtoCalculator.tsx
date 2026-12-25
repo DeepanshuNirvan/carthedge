@@ -52,7 +52,8 @@ function Slider({
 function AnimatedRupees({ paise }: { paise: number }) {
   const spring = useSpring(paise, { stiffness: 90, damping: 22 });
   useEffect(() => spring.set(paise), [paise, spring]);
-  const text = useTransform(spring, (v) => formatPaise(Math.round(v)));
+  // whole rupees on the way too, so the count never flickers through paise
+  const text = useTransform(spring, (v) => formatPaise(Math.round(v / 100) * 100));
   return <motion.span className="tnum">{text}</motion.span>;
 }
 
@@ -64,7 +65,7 @@ export function RtoCalculator() {
 
   const { data: prices } = usePriceList();
   const base = prices?.plans.find((p) => p.code === 'growth')?.priceMonthly;
-  // what Growth really costs the seller, GST in, so "covers it N times" is never flattering
+  // what Growth really costs the seller, GST in, so "N times the price" is never flattering
   const growth = base ? Math.round(base * (1 + (prices?.gstRate ?? 0) / 100)) : GROWTH_FALLBACK_PAISE;
   const { lossNow, lossWith, saved, paysFor } = useMemo(() => {
     const aov = aovRupees * 100;
@@ -72,7 +73,7 @@ export function RtoCalculator() {
     const effective = Math.min(rtoPct, CARTHEDGE_RTO);
     const lossWith = Math.round(orders * (effective / 100) * aov);
     const saved = Math.max(0, lossNow - lossWith);
-    return { lossNow, lossWith, saved, paysFor: Math.max(1, Math.floor(saved / growth)) };
+    return { lossNow, lossWith, saved, paysFor: Math.floor(saved / growth) };
   }, [orders, aovRupees, rtoPct, growth]);
 
   const maxBar = Math.max(lossNow, 1);

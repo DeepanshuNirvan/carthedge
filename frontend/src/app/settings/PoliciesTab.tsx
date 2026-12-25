@@ -65,7 +65,11 @@ export function PoliciesTab() {
               <div className="grid gap-4 sm:grid-cols-2">
                 <NumberField
                   label="Days after delivery"
-                  hint="0 keeps returns off. Buyers message you instead"
+                  hint={
+                    returns.windowDays > 0 && !returnsOn
+                      ? 'Turn on exchanges or returns below, or buyers cannot ask for either'
+                      : '0 keeps returns off. Buyers message you instead'
+                  }
                   value={returns.windowDays}
                   max={90}
                   onChange={(windowDays) => setReturns({ windowDays })}

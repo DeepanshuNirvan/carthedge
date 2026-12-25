@@ -7,9 +7,11 @@ import { MoneyText } from '@/ui/MoneyText';
 import { StatusChip } from '@/ui/Badge';
 import { Skeleton, SkeletonRows } from '@/ui/Skeleton';
 import { timeAgo } from '@/lib/date';
+import { initials } from '@/lib/initials';
 import { cn } from '@/lib/cn';
 
 const tokenCount = new Intl.NumberFormat('en-IN', { notation: 'compact', maximumFractionDigits: 1 });
+const n = (v: number) => v.toLocaleString('en-IN');
 
 export default function OverviewPage() {
   const { data: o, isLoading } = useAdminOverview();
@@ -18,18 +20,18 @@ export default function OverviewPage() {
 
   const money = [
     { label: 'Revenue this month', paise: o?.revenueThisMonth ?? 0, hint: o ? <>total <MoneyText paise={o.revenueTotal ?? 0} /></> : null },
-    { label: 'GMV, last 30 days', paise: o?.gmvLast30Days ?? 0, hint: o ? `${o.ordersLast30Days} ${o.ordersLast30Days === 1 ? 'order' : 'orders'}` : null },
-    { label: 'AI cost, last 30 days', paise: ai?.totals.cost ?? 0, hint: ai ? `${ai.totals.calls} model calls` : null },
+    { label: 'GMV, last 30 days', paise: o?.gmvLast30Days ?? 0, hint: o ? `${n(o.ordersLast30Days)} ${o.ordersLast30Days === 1 ? 'order' : 'orders'}` : null },
+    { label: 'AI cost, last 30 days', paise: ai?.totals.cost ?? 0, hint: ai ? `${n(ai.totals.calls)} model calls` : null },
   ];
   const attention = [
     { to: '/admin/requests', icon: Inbox, label: 'Open plan requests', value: o?.openPlanRequests ?? 0 },
-    { to: '/admin/site', icon: Mail, label: 'Website enquiries', value: o?.openEnquiries ?? 0 },
+    { to: '/admin/requests?kind=enquiries', icon: Mail, label: 'Website enquiries', value: o?.openEnquiries ?? 0 },
   ];
   const fleet = [
-    { label: 'Businesses', value: o?.totalBusinesses ?? 0, hint: o ? `${o.newLast30Days} new in 30 days` : '' },
-    { label: 'Paying', value: o?.paying ?? 0, tone: 'text-jade-ink' },
-    { label: 'Trials', value: o?.trials ?? 0, tone: 'text-gold-ink' },
-    { label: 'Expired / suspended', value: `${o?.expired ?? 0} / ${o?.suspended ?? 0}`, tone: o && o.suspended > 0 ? 'text-danger-ink' : '' },
+    { label: 'Businesses', value: n(o?.totalBusinesses ?? 0), hint: o ? `${o.newLast30Days} new in 30 days` : '' },
+    { label: 'Paying', value: n(o?.paying ?? 0), tone: 'text-jade-ink' },
+    { label: 'Trials', value: n(o?.trials ?? 0), tone: 'text-gold-ink' },
+    { label: 'Expired / suspended', value: `${n(o?.expired ?? 0)} / ${n(o?.suspended ?? 0)}`, tone: o && o.suspended > 0 ? 'text-danger-ink' : '' },
   ];
 
   return (
@@ -46,7 +48,7 @@ export default function OverviewPage() {
               <MoneyText paise={o?.mrr ?? 0} />
             </p>
           )}
-          <div className="mt-6 grid gap-5 border-t pt-5 sm:grid-cols-3">
+          <div className="mt-6 grid gap-5 border-t pt-5 sm:grid-cols-3 lg:grid-cols-2 xl:grid-cols-3">
             {money.map((m) => (
               <div key={m.label}>
                 <p className="text-xs text-low">{m.label}</p>
@@ -77,7 +79,7 @@ export default function OverviewPage() {
                     <a.icon className="size-4" aria-hidden />
                   </span>
                   <span className="flex-1 text-sm font-medium text-hi">{a.label}</span>
-                  <span className="text-xl font-semibold tnum text-hi">{a.value}</span>
+                  <span className="text-xl font-semibold tnum text-hi">{n(a.value)}</span>
                   <ArrowUpRight className="size-4 text-low opacity-0 transition-opacity group-hover:opacity-100" aria-hidden />
                 </Link>
               </li>
@@ -86,11 +88,11 @@ export default function OverviewPage() {
         </Card>
       </div>
 
-      <Card className="mt-4 grid grid-cols-2 divide-x divide-y sm:grid-cols-4 sm:divide-y-0">
+      <Card className="mt-4 grid grid-cols-2 overflow-hidden sm:grid-cols-4">
         {fleet.map((f) => (
-          <div key={f.label} className="p-5">
+          <div key={f.label} className="p-5 rule-br">
             <p className="text-xs text-low">{f.label}</p>
-            <p className={cn('mt-1 text-2xl font-semibold tracking-tight tnum text-hi', f.tone)}>{isLoading ? '-' : f.value}</p>
+            <p className={cn('mt-1 text-2xl font-semibold tracking-tight tnum', f.tone || 'text-hi')}>{isLoading ? '-' : f.value}</p>
             {f.hint && <p className="mt-0.5 text-xs text-low">{f.hint}</p>}
           </div>
         ))}
@@ -118,7 +120,7 @@ export default function OverviewPage() {
                       </Link>{' '}
                       <span className="font-mono text-xs text-low">/{b.code}</span>
                     </td>
-                    <td className="px-3 py-2.5 text-right tnum text-mid">{b.calls}</td>
+                    <td className="px-3 py-2.5 text-right tnum text-mid">{n(b.calls)}</td>
                     <td className="hidden px-3 py-2.5 text-right tnum text-mid sm:table-cell">
                       {tokenCount.format(b.inputTokens)} / {tokenCount.format(b.outputTokens)}
                     </td>
@@ -154,7 +156,7 @@ export default function OverviewPage() {
                     className="flex items-center gap-3 rounded-md px-3 py-3 transition-colors hover:bg-[rgb(var(--field)/0.04)]"
                   >
                     <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-[rgb(var(--field)/0.07)] text-[12px] font-semibold text-mid">
-                      {b.name?.[0]?.toUpperCase() ?? '?'}
+                      {initials(b.name) || '?'}
                     </span>
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-sm font-medium text-hi">
@@ -166,7 +168,7 @@ export default function OverviewPage() {
                     </div>
                     <StatusChip status={b.subscriptionStatus || b.status} className="hidden sm:inline-flex" />
                     <span className="w-20 shrink-0 text-right text-xs text-mid tnum">
-                      {b.ordersCount} {b.ordersCount === 1 ? 'order' : 'orders'}
+                      {n(b.ordersCount)} {b.ordersCount === 1 ? 'order' : 'orders'}
                     </span>
                   </Link>
                 </li>

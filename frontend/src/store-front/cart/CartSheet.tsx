@@ -1,8 +1,11 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Minus, Plus, ShoppingBag, Trash2 } from 'lucide-react';
 import type { StoreBusiness } from '@/api/types';
-import { cartTotal, useCart } from '@/store/cart';
+import { ApiError } from '@/api/http';
+import { useCartPrices } from '@/api/storefront';
+import { cartTotal, useCart, useCartItems } from '@/store/cart';
+import { shippingFor } from '@/lib/catalog';
 import { Sheet } from '@/ui/Modal';
 import { Button, IconButton } from '@/ui/Button';
 import { MoneyText } from '@/ui/MoneyText';
@@ -21,29 +24,39 @@ export function CartSheet({
   businessCode: string;
   business: StoreBusiness;
 }) {
-  const { items, setQty, remove, clear } = useCart();
+  const { setQty, remove, clear } = useCart();
+  const stored = useCartItems(businessCode);
   const [checkingOut, setCheckingOut] = useState(false);
+  const refs = stored.map((i) => ({ productId: i.productId, variantId: i.variantId, qty: i.qty }));
+  const { data: today, error } = useCartPrices(businessCode, refs, open && !checkingOut);
+  const items = stored.map((i) => ({
+    ...i,
+    price: today?.lines.find((l) => l.productId === i.productId && l.variantId === i.variantId)?.price ?? i.price,
+  }));
+  const gone = error instanceof ApiError && error.status === 400 ? error.message : '';
   const subtotal = cartTotal(items);
+  const shipping = shippingFor(business, subtotal);
 
-  const close = () => {
-    setCheckingOut(false);
-    onClose();
-  };
+  // however it was closed, it opens again on the items
+  useEffect(() => {
+    if (!open) setCheckingOut(false);
+  }, [open]);
 
   return (
-    <Sheet open={open} onClose={close} title={checkingOut ? 'Checkout' : 'Your cart'} side="bottom">
+    <Sheet open={open} onClose={onClose} title={checkingOut ? 'Checkout' : 'Your cart'} side="bottom">
       {checkingOut ? (
         <CheckoutFlow
           ctx={{
             businessCode,
             businessName: business.name,
-            items: items.map((i) => ({ productId: i.productId, variantId: i.variantId, qty: i.qty })),
+            items: refs,
             subtotal,
             shippingFee: business.shippingFee,
             codEnabled: business.codEnabled,
             onlinePayment: business.onlinePayment,
           }}
           onDone={clear}
+          onBack={() => setCheckingOut(false)}
         />
       ) : items.length === 0 ? (
         <EmptyState
@@ -51,7 +64,7 @@ export function CartSheet({
           title="Your cart is empty"
           message="Add something you love. Checkout takes under a minute."
           action={
-            <Link to={`/s/${businessCode}`} onClick={close} className="text-sm font-medium text-jade-ink hover:underline">
+            <Link to={`/s/${businessCode}`} className="text-sm font-medium text-jade-ink hover:underline">
               Browse products
             </Link>
           }
@@ -106,15 +119,20 @@ export function CartSheet({
             </div>
             <div className="flex justify-between text-mid">
               <dt>Shipping</dt>
-              <dd>{business.shippingFee > 0 ? <MoneyText paise={business.shippingFee} /> : 'Free'}</dd>
+              <dd>{shipping > 0 ? <MoneyText paise={shipping} /> : 'Free'}</dd>
             </div>
             <div className="flex justify-between border-t pt-2 font-semibold text-hi">
               <dt>Total</dt>
-              <dd><MoneyText paise={subtotal + business.shippingFee} /></dd>
+              <dd><MoneyText paise={subtotal + shipping} /></dd>
             </div>
           </dl>
 
-          <Button size="lg" onClick={() => setCheckingOut(true)}>
+          {gone && (
+            <p role="alert" className="text-sm text-danger-ink">
+              {gone}. Remove it to check out.
+            </p>
+          )}
+          <Button size="lg" disabled={!!gone} onClick={() => setCheckingOut(true)}>
             Checkout
           </Button>
         </div>

@@ -1,7 +1,12 @@
 import type { ReactNode } from 'react';
+import { MessageCircle, Store, WifiOff } from 'lucide-react';
+import { unanswered } from '@/api/http';
 import { Seo } from '@/lib/seo';
+import { whatsappHref } from '@/lib/validators';
 import { Wordmark } from '@/marketing/Wordmark';
 import { Avatar } from '@/ui/Avatar';
+import { Button } from '@/ui/Button';
+import { buttonLink } from '@/ui/buttonLink';
 import { EmptyState } from '@/ui/EmptyState';
 import { LaneGround } from '@/ui/LaneGround';
 import { ThemeToggle } from '@/ui/ThemeToggle';
@@ -9,7 +14,8 @@ import { ThemeToggle } from '@/ui/ThemeToggle';
 /**
  * A buyer page that cannot go on (an expired link, a paused store, a broken
  * confirm link). It still says whose shop this is and offers the one step that
- * helps, so the buyer is never left on a blank screen.
+ * helps, so the buyer is never left on a blank screen. Given the failed
+ * request, it tells a dropped connection apart from a page that is really gone.
  */
 export function BuyerNotice({
   business,
@@ -17,13 +23,21 @@ export function BuyerNotice({
   title,
   message,
   actions,
+  failed,
 }: {
   business?: { name: string; logoUrl?: string } | null;
   icon: ReactNode;
   title: string;
   message: string;
   actions?: ReactNode;
+  failed?: { error: unknown; refetch: () => void };
 }) {
+  if (failed && unanswered(failed.error)) {
+    icon = <WifiOff className="size-5" />;
+    title = 'This page did not load';
+    message = 'Check your internet connection and try again.';
+    actions = <Button onClick={() => failed.refetch()}>Try again</Button>;
+  }
   return (
     <div className="flex min-h-dvh flex-col">
       <Seo
@@ -59,5 +73,24 @@ export function BuyerNotice({
         />
       </main>
     </div>
+  );
+}
+
+/** Every page of a shop whose plan has lapsed: nothing can be ordered there until the seller renews. */
+export function StorePaused({ business }: { business: { name: string; logoUrl?: string; whatsapp: string } }) {
+  return (
+    <BuyerNotice
+      business={business}
+      icon={<Store className="size-5" />}
+      title="This store is taking a short break"
+      message={`${business.name} is temporarily not accepting orders. Check back soon.`}
+      actions={
+        business.whatsapp && (
+          <a href={whatsappHref(business.whatsapp)} target="_blank" rel="noreferrer" className={buttonLink('secondary')}>
+            <MessageCircle className="size-4" aria-hidden /> Chat on WhatsApp
+          </a>
+        )
+      }
+    />
   );
 }

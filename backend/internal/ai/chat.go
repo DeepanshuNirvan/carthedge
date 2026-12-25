@@ -39,10 +39,7 @@ func (s *Service) LoadStore(ctx context.Context, bizID string) (Store, error) {
 // would say them, for an assistant allowed to mention them.
 func (s *Service) offerLines(ctx context.Context, bizID string) []string {
 	rows, err := s.pool.Query(ctx, `select code, kind, value, min_amount, max_discount, first_order_only from offers
-		where business_id=$1 and active and (expires_at is null or expires_at > now())
-		and (max_uses = 0 or max_uses > (select count(*) from orders o where o.business_id = offers.business_id
-			and o.offer_code = offers.code and o.status <> 'cancelled'))
-		order by created_at desc limit 5`, bizID)
+		where business_id=$1 and `+product.LiveOfferSQL+` order by created_at desc limit 5`, bizID)
 	if err != nil {
 		return nil
 	}

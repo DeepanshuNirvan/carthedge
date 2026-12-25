@@ -62,7 +62,7 @@ function LinkRow({ link }: { link: ShareLink }) {
       <div className="min-w-0 flex-1 basis-52">
         <div className="flex items-center gap-2">
           <p className="truncate text-[14.5px] font-medium text-hi">{link.title || 'Untitled link'}</p>
-          <Badge tone={link.kind === 'custom' ? 'gold' : link.kind === 'cart' ? 'jade' : 'info'} className="capitalize">
+          <Badge tone={link.kind === 'custom' ? 'gold' : link.kind === 'cart' ? 'jade' : 'neutral'} className="capitalize">
             {link.kind}
           </Badge>
         </div>
@@ -83,7 +83,9 @@ function LinkRow({ link }: { link: ShareLink }) {
         <Switch
           checked={link.active}
           label={`Toggle ${link.title}`}
-          onChange={(active) => setActive.mutate({ id: link.id, active })}
+          onChange={(active) =>
+            setActive.mutate({ id: link.id, active }, { onError: (e) => toast('error', 'Not switched', e.message) })
+          }
         />
       </div>
     </li>

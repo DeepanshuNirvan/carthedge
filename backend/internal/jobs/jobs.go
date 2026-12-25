@@ -9,6 +9,7 @@ import (
 	"carthedge/internal/notify"
 	"carthedge/internal/order"
 	"carthedge/internal/plan"
+	"carthedge/internal/shop"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/redis/go-redis/v9"
@@ -42,6 +43,8 @@ type Extra struct {
 	// ExpireUnpaid then cancels online orders nobody paid for
 	SettlePayments func(ctx context.Context) (int, error)
 	ExpireUnpaid   func(ctx context.Context) (int, error)
+	// RollPeriods starts a new quota month for sellers paid up past this one
+	RollPeriods func(ctx context.Context) (int, error)
 	// UsageAlerts warns sellers at 80% and 100% of their order quota
 	UsageAlerts func(ctx context.Context) (int, error)
 }
@@ -89,6 +92,7 @@ func (r *Runner) runOnce(ctx context.Context) {
 		{"settlePayments", r.extra.SettlePayments},
 		{"expireUnpaid", r.extra.ExpireUnpaid},
 		{"remindAbandoned", func(ctx context.Context) (int, error) { return r.orders.RemindAbandoned(ctx, r.extra.HasFeature) }},
+		{"rollPeriods", r.extra.RollPeriods},
 		{"billOverage", r.extra.BillOverage},
 		{"usageAlerts", r.extra.UsageAlerts},
 		{"purgeDeleted", r.extra.PurgeDeleted},
@@ -131,7 +135,7 @@ func (r *Runner) expireSubscriptions(ctx context.Context) (int, error) {
 	}
 	for _, l := range all {
 		r.rdb.Del(ctx, "sub:"+l.id)
-		body := fmt.Sprintf("Hi %s,\n\nYour CartHedge plan has ended, so your store link and dashboard are paused.\nRenew here to switch it back on: %s/app/billing\n\n— CartHedge", l.owner, r.baseURL)
+		body := fmt.Sprintf("Hi %s,\n\nYour CartHedge plan has ended, so your store link and dashboard are paused.\nChoose a plan here to switch them back on: %s/app/billing\n\nCartHedge", l.owner, r.baseURL)
 		r.notify.Async("subscriptionExpired", func() error {
 			return r.notify.Email(l.email, "Your CartHedge plan has ended", body)
 		})
@@ -167,12 +171,12 @@ func (r *Runner) remindExpiring(ctx context.Context) (int, error) {
 		return 0, err
 	}
 	for _, d := range all {
-		what := "subscription"
+		what, do := "plan", "Renew it"
 		if d.status == "trial" {
-			what = "free trial"
+			what, do = "free trial", "Choose a plan"
 		}
-		body := fmt.Sprintf("Hi %s,\n\nYour CartHedge %s ends on %s. Renew to keep your store link and order desk running: %s/app/billing\n\n— CartHedge",
-			d.owner, what, d.endsAt.Format("2 Jan 2006"), r.baseURL)
+		body := fmt.Sprintf("Hi %s,\n\nYour CartHedge %s ends on %s. %s to keep your store link and order desk running: %s/app/billing\n\nCartHedge",
+			d.owner, what, d.endsAt.In(shop.IST).Format("2 Jan 2006"), do, r.baseURL)
 		r.notify.Async("subscriptionReminder", func() error {
 			return r.notify.Email(d.email, "Your CartHedge "+what+" ends soon", body)
 		})

@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 
+	"carthedge/internal/gst"
 	"carthedge/internal/httpx"
 	"carthedge/internal/middleware"
 	"carthedge/internal/otp"
@@ -25,6 +26,14 @@ func (h *Handler) Register(w http.ResponseWriter, r *http.Request) {
 	}
 	if in.BusinessName == "" || in.OwnerName == "" {
 		httpx.Err(w, http.StatusBadRequest, "businessName and ownerName are required")
+		return
+	}
+	if err := shop.CheckProfile(in.BusinessName, in.OwnerName, in.Address, in.City, in.State); err != nil {
+		httpx.Err(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if in.Gstin = strings.ToUpper(strings.TrimSpace(in.Gstin)); in.Gstin != "" && !gst.ValidGSTIN(in.Gstin) {
+		httpx.Err(w, http.StatusBadRequest, "that GSTIN does not look right. It has 15 characters, as on your GST certificate")
 		return
 	}
 	in.Email = strings.TrimSpace(in.Email)
@@ -122,11 +131,14 @@ func (h *Handler) SignupOtp(w http.ResponseWriter, r *http.Request) {
 			httpx.Err(w, http.StatusConflict, err.Error())
 			return
 		}
-		if errors.Is(err, otp.ErrUnavailable) {
+		switch {
+		case errors.Is(err, otp.ErrUnavailable):
 			httpx.Err(w, http.StatusServiceUnavailable, err.Error())
-			return
+		case errors.Is(err, otp.ErrTooMany):
+			httpx.Err(w, http.StatusTooManyRequests, err.Error())
+		default:
+			httpx.Err(w, http.StatusInternalServerError, "could not send the code, please try again")
 		}
-		httpx.Err(w, http.StatusTooManyRequests, err.Error())
 		return
 	}
 	httpx.OK(w, httpx.M{"ok": true})
@@ -191,8 +203,12 @@ func (h *Handler) Refresh(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	tokens, err := h.svc.Refresh(r.Context(), in.RefreshToken)
-	if err != nil {
+	if errors.Is(err, ErrBadRefresh) {
 		httpx.Err(w, http.StatusUnauthorized, err.Error())
+		return
+	}
+	if err != nil { // the app keeps its login on a 500 and tries again
+		httpx.Err(w, http.StatusInternalServerError, "could not renew your session, please try again")
 		return
 	}
 	httpx.OK(w, tokens)
@@ -282,6 +298,11 @@ func (h *Handler) EndOtherSessions(w http.ResponseWriter, r *http.Request) {
 // Export sends the seller everything they keep in CartHedge as a JSON file.
 func (h *Handler) Export(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
+	if middleware.Impersonator(ctx) != "" {
+		// support looks at screens; a full copy of the buyers is the owner's alone
+		httpx.Err(w, http.StatusForbidden, "only the owner can download this store's data")
+		return
+	}
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Content-Disposition", `attachment; filename="carthedge-`+middleware.BusinessCode(ctx)+`-export.json"`)
 	if err := h.svc.Export(ctx, middleware.BusinessID(ctx), w); err != nil {

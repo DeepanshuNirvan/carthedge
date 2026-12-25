@@ -68,11 +68,11 @@ func (h *Handler) Quote(w http.ResponseWriter, r *http.Request) {
 // sellers for exactly these pages when they activate an account.
 func (h *Handler) Policies(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	var id, code, name, logo, address, city, state, pincode, whatsapp, instagram, gstin, razorpayKeyID, upiID string
+	var id, code, name, logo, address, city, state, pincode, whatsapp, instagram, gstin, razorpayKeyID, upiID, sells string
 	var codEnabled bool
 	err := h.pool.QueryRow(ctx, `select id, code, name, logo_url, address, city, state, pincode, whatsapp, instagram,
-		gstin, cod_enabled, razorpay_key_id, upi_id from businesses where code=$1 and status='active'`, r.PathValue("businessCode")).Scan(
-		&id, &code, &name, &logo, &address, &city, &state, &pincode, &whatsapp, &instagram, &gstin, &codEnabled, &razorpayKeyID, &upiID)
+		gstin, cod_enabled, razorpay_key_id, upi_id, sells from businesses where code=$1 and status='active'`, r.PathValue("businessCode")).Scan(
+		&id, &code, &name, &logo, &address, &city, &state, &pincode, &whatsapp, &instagram, &gstin, &codEnabled, &razorpayKeyID, &upiID, &sells)
 	if err != nil {
 		httpx.Err(w, http.StatusNotFound, "store not found")
 		return
@@ -90,7 +90,7 @@ func (h *Handler) Policies(w http.ResponseWriter, r *http.Request) {
 	}
 	httpx.OK(w, httpx.M{
 		"business": httpx.M{"code": code, "name": name, "logoUrl": logo, "address": address, "city": city, "state": state,
-			"pincode": pincode, "whatsapp": whatsapp, "instagram": instagram, "gstin": gstin, "legalName": legalName},
+			"pincode": pincode, "whatsapp": whatsapp, "instagram": instagram, "gstin": gstin, "legalName": legalName, "sells": sells},
 		"policies":          settings.Policies,
 		"hours":             settings.AI.Hours.Summary(),
 		"shippingFee":       settings.Checkout.ShippingFee,

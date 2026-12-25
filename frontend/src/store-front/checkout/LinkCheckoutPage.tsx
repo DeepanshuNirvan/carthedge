@@ -15,13 +15,15 @@ import {
 } from 'lucide-react';
 import type { OrderRef, Product, ResolvedLink } from '@/api/types';
 import { useResolvedLink, useStore } from '@/api/storefront';
+import { cn } from '@/lib/cn';
 import { Seo } from '@/lib/seo';
 import { formatPaise } from '@/lib/money';
+import { shippingFor } from '@/lib/catalog';
 import { whatsappHref } from '@/lib/validators';
 import { galleryFor, settledPicks, variantFor, type Picks } from '@/lib/options';
 import { OptionPicker } from '../product/OptionPicker';
 import { CheckoutFlow } from './CheckoutFlow';
-import { BuyerNotice } from '../BuyerNotice';
+import { BuyerNotice, StorePaused } from '../BuyerNotice';
 import { LogoMark } from '@/marketing/Wordmark';
 import { Avatar } from '@/ui/Avatar';
 import { ThemeToggle } from '@/ui/ThemeToggle';
@@ -43,7 +45,7 @@ const paymentLine = (b: ResolvedLink['business']) =>
       : null;
 
 /** Desktop only: what the buyer is ordering, large, with the facts that make paying a stranger feel safe. */
-function LinkShowcase({ link, products }: { link: ResolvedLink; products: Product[] }) {
+function LinkShowcase({ link, products, shipping }: { link: ResolvedLink; products: Product[]; shipping: number }) {
   const b = link.business;
   const shown = products.slice(0, 4);
   const pay = paymentLine(b);
@@ -51,7 +53,7 @@ function LinkShowcase({ link, products }: { link: ResolvedLink; products: Produc
     ...(b.verified ? [{ icon: ShieldCheck, text: 'Seller’s mobile verified by CartHedge' }] : []),
     ...(pay ? [{ icon: Wallet, text: pay }] : []),
     ...(b.codEnabled ? [{ icon: Banknote, text: 'Cash on delivery available' }] : []),
-    { icon: Truck, text: b.shippingFee > 0 ? `Shipping ${formatPaise(b.shippingFee)}` : 'Free shipping' },
+    { icon: Truck, text: shipping > 0 ? `Shipping ${formatPaise(shipping)}` : 'Free shipping' },
     { icon: Phone, text: 'No account needed, just your phone number' },
   ];
 
@@ -82,7 +84,7 @@ function LinkShowcase({ link, products }: { link: ResolvedLink; products: Produc
         </ul>
       ) : (
         <div className="panel flex items-center gap-4 rounded-xl p-6">
-          <Avatar name={b.name} src={b.logoUrl || undefined} className="size-16" />
+          <Avatar name={b.name} src={b.logoUrl || undefined} className="size-16 text-xl" />
           <div className="min-w-0">
             <p className="truncate text-d4 font-semibold text-hi">{b.name}</p>
             <p className="mt-1 text-sm text-mid">A custom order, priced by the seller for you</p>
@@ -109,13 +111,17 @@ function LinkShowcase({ link, products }: { link: ResolvedLink; products: Produc
 /** A shared link resolves into a single focused checkout — the highest-intent screen we have. */
 export default function LinkCheckoutPage() {
   const { businessCode = '', token = '' } = useParams();
-  const { data: link, isLoading, isError } = useResolvedLink(businessCode, token);
+  const resolved = useResolvedLink(businessCode, token);
+  const { data: link, isLoading } = resolved;
   // a dead link still knows the shop from its URL: find the seller so the buyer has somewhere to go
-  const { data: store } = useStore(businessCode, isError);
+  const { data: store } = useStore(businessCode, !link && resolved.isError);
   const [selections, setSelections] = useState<Record<string, Selection>>({});
   const [checkingOut, setCheckingOut] = useState(false);
 
   const products: Product[] = useMemo(() => link?.items ?? [], [link]);
+  // one sold-out item must not hold up the rest of the order
+  const live = products.filter((p) => p.inStock);
+  const soldOut = products.length > 0 && live.length === 0;
 
   // opens on what the seller put in the link, else the first combination in stock
   const selectionFor = (p: Product): Selection => {
@@ -133,17 +139,19 @@ export default function LinkCheckoutPage() {
   const subtotal =
     link?.kind === 'custom'
       ? (link.amount ?? 0)
-      : products.reduce((sum, p) => {
+      : live.reduce((sum, p) => {
           const sel = selectionFor(p);
           return sum + priceOf(p, sel) * sel.qty;
         }, 0);
 
-  const orderRefs: OrderRef[] = products.map((p) => {
+  const shipping = link ? shippingFor(link.business, subtotal) : 0;
+
+  const orderRefs: OrderRef[] = live.map((p) => {
     const sel = selectionFor(p);
     return { productId: p.id, variantId: variantOf(p, sel)?.id, qty: sel.qty };
   });
   // every item with options needs a complete, in-stock choice before checkout
-  const unchosen = products.find((p) => p.variants.length > 0 && !variantOf(p, selectionFor(p))?.inStock);
+  const unchosen = live.find((p) => p.variants.length > 0 && !variantOf(p, selectionFor(p))?.inStock);
 
   if (isLoading) {
     return (
@@ -154,10 +162,11 @@ export default function LinkCheckoutPage() {
     );
   }
 
-  if (isError || !link) {
+  if (!link) {
     const seller = store?.business;
     return (
       <BuyerNotice
+        failed={resolved}
         business={seller}
         icon={<Link2Off className="size-5" />}
         title="This link is no longer available"
@@ -186,26 +195,7 @@ export default function LinkCheckoutPage() {
   }
 
   if (link.paused) {
-    return (
-      <BuyerNotice
-        business={link.business}
-        icon={<Store className="size-5" />}
-        title="This store is taking a short break"
-        message={`${link.business.name} is temporarily not accepting orders. Check back soon.`}
-        actions={
-          link.business.whatsapp && (
-            <a
-              href={whatsappHref(link.business.whatsapp)}
-              target="_blank"
-              rel="noreferrer"
-              className={buttonLink('secondary')}
-            >
-              <MessageCircle className="size-4" aria-hidden /> Chat on WhatsApp
-            </a>
-          )
-        }
-      />
-    );
+    return <StorePaused business={link.business} />;
   }
 
   return (
@@ -234,7 +224,7 @@ export default function LinkCheckoutPage() {
       </header>
 
       <main className="mx-auto w-full max-w-lg px-4 py-5 lg:grid lg:max-w-5xl lg:grid-cols-[minmax(0,1fr)_26rem] lg:items-start lg:gap-12 lg:py-10">
-        <LinkShowcase link={link} products={products} />
+        <LinkShowcase link={link} products={products} shipping={shipping} />
         <div className="lg:sticky lg:top-24">
           <motion.div
             initial={{ opacity: 0, y: 14 }}
@@ -244,7 +234,9 @@ export default function LinkCheckoutPage() {
           >
             {!checkingOut ? (
               <>
-                <Badge tone="jade">{link.kind === 'custom' ? 'Custom order' : 'Reserved for you'}</Badge>
+                <Badge tone={soldOut ? 'neutral' : 'jade'}>
+                  {link.kind === 'custom' ? 'Custom order' : soldOut ? 'Sold out' : 'Ready to order'}
+                </Badge>
                 <h1 className="mt-3 text-[1.5rem] font-semibold leading-tight tracking-[-0.025em] text-hi">
                   {link.title || 'Your order'}
                 </h1>
@@ -276,7 +268,7 @@ export default function LinkCheckoutPage() {
                             <p className="text-sm font-medium leading-snug text-hi">{p.name}</p>
                             <MoneyText paise={priceOf(p, sel)} className="text-sm text-mid" />
 
-                            {p.variants.length > 0 && (
+                            {p.inStock && p.variants.length > 0 && (
                               <div className="mt-2">
                                 <OptionPicker
                                   compact
@@ -288,30 +280,34 @@ export default function LinkCheckoutPage() {
                               </div>
                             )}
 
-                            <div className="mt-2 flex w-fit items-center rounded-full neu">
-                              <button
-                                aria-label={`Decrease quantity of ${p.name}`}
-                                onClick={() =>
-                                  setSelections({
-                                    ...selections,
-                                    [p.id]: { ...sel, qty: Math.max(1, sel.qty - 1) },
-                                  })
-                                }
-                                className="flex size-10 items-center justify-center rounded-full text-mid hover:text-hi active:scale-90"
-                              >
-                                <Minus className="size-3.5" />
-                              </button>
-                              <span className="w-7 text-center text-sm font-semibold tnum">{sel.qty}</span>
-                              <button
-                                aria-label={`Increase quantity of ${p.name}`}
-                                onClick={() =>
-                                  setSelections({ ...selections, [p.id]: { ...sel, qty: sel.qty + 1 } })
-                                }
-                                className="flex size-10 items-center justify-center rounded-full text-mid hover:text-hi active:scale-90"
-                              >
-                                <Plus className="size-3.5" />
-                              </button>
-                            </div>
+                            {!p.inStock ? (
+                              <p className="mt-1 text-sm font-medium text-danger-ink">Sold out</p>
+                            ) : (
+                              <div className="mt-2 flex w-fit items-center rounded-full neu">
+                                <button
+                                  aria-label={`Decrease quantity of ${p.name}`}
+                                  onClick={() =>
+                                    setSelections({
+                                      ...selections,
+                                      [p.id]: { ...sel, qty: Math.max(1, sel.qty - 1) },
+                                    })
+                                  }
+                                  className="flex size-10 items-center justify-center rounded-full text-mid hover:text-hi active:scale-90"
+                                >
+                                  <Minus className="size-3.5" />
+                                </button>
+                                <span className="w-7 text-center text-sm font-semibold tnum">{sel.qty}</span>
+                                <button
+                                  aria-label={`Increase quantity of ${p.name}`}
+                                  onClick={() =>
+                                    setSelections({ ...selections, [p.id]: { ...sel, qty: sel.qty + 1 } })
+                                  }
+                                  className="flex size-10 items-center justify-center rounded-full text-mid hover:text-hi active:scale-90"
+                                >
+                                  <Plus className="size-3.5" />
+                                </button>
+                              </div>
+                            )}
                           </div>
                         </li>
                       );
@@ -319,38 +315,40 @@ export default function LinkCheckoutPage() {
                   </ul>
                 )}
 
-                <dl className="mt-4 flex flex-col gap-1.5 border-t pt-4 text-sm">
-                  <div className="flex justify-between text-mid">
-                    <dt>Subtotal</dt>
-                    <dd>
-                      <MoneyText paise={subtotal} />
-                    </dd>
-                  </div>
-                  <div className="flex justify-between text-mid">
-                    <dt>Shipping</dt>
-                    <dd>
-                      {link.business.shippingFee > 0 ? (
-                        <MoneyText paise={link.business.shippingFee} />
-                      ) : (
-                        'Free'
-                      )}
-                    </dd>
-                  </div>
-                  <div className="flex justify-between text-base font-semibold text-hi">
-                    <dt>Total</dt>
-                    <dd>
-                      <MoneyText paise={subtotal + link.business.shippingFee} />
-                    </dd>
-                  </div>
-                </dl>
+                {soldOut ? (
+                  <a href={`/s/${businessCode}`} className={cn(buttonLink('primary'), 'mt-4 w-full')}>
+                    <Store className="size-4" aria-hidden /> See what else is in stock
+                  </a>
+                ) : (
+                  <>
+                    <dl className="mt-4 flex flex-col gap-1.5 border-t pt-4 text-sm">
+                      <div className="flex justify-between text-mid">
+                        <dt>Subtotal</dt>
+                        <dd>
+                          <MoneyText paise={subtotal} />
+                        </dd>
+                      </div>
+                      <div className="flex justify-between text-mid">
+                        <dt>Shipping</dt>
+                        <dd>{shipping > 0 ? <MoneyText paise={shipping} /> : 'Free'}</dd>
+                      </div>
+                      <div className="flex justify-between text-base font-semibold text-hi">
+                        <dt>Total</dt>
+                        <dd>
+                          <MoneyText paise={subtotal + shipping} />
+                        </dd>
+                      </div>
+                    </dl>
 
-                <Button size="lg" className="mt-5 w-full" disabled={!!unchosen} onClick={() => setCheckingOut(true)}>
-                  Continue to checkout
-                </Button>
-                {unchosen && (
-                  <p role="status" className="mt-2 text-center text-xs text-low">
-                    Choose the options for {unchosen.name} to continue.
-                  </p>
+                    <Button size="lg" className="mt-5 w-full" disabled={!!unchosen} onClick={() => setCheckingOut(true)}>
+                      Continue to checkout
+                    </Button>
+                    {unchosen && (
+                      <p role="status" className="mt-2 text-center text-xs text-low">
+                        Choose the options for {unchosen.name} to continue.
+                      </p>
+                    )}
+                  </>
                 )}
               </>
             ) : (
@@ -361,11 +359,12 @@ export default function LinkCheckoutPage() {
                   linkToken: token,
                   items: link.kind === 'custom' ? undefined : orderRefs,
                   subtotal,
-                  shippingFee: link.business.shippingFee,
+                  shippingFee: shipping,
                   codEnabled: link.business.codEnabled,
                   onlinePayment: link.business.onlinePayment,
                 }}
                 onDone={() => {}}
+                onBack={() => setCheckingOut(false)}
               />
             )}
           </motion.div>

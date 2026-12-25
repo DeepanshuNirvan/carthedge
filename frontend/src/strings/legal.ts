@@ -13,13 +13,14 @@ export type LegalDoc = {
   sections: LegalSection[];
 };
 
-const CONTACT = 'privacy@carthedge.in';
-const UPDATED = '22 December 2026';
+/** Stands for the contact email set in the admin's site content; LegalPage fills it in. */
+export const CONTACT = '{contact}';
+const UPDATED = '25 December 2026';
 
 export const legalDocs = {
   privacy: {
     title: 'Privacy Policy',
-    seoTitle: 'Privacy Policy — CartHedge',
+    seoTitle: 'Privacy Policy | CartHedge',
     description:
       'What CartHedge collects from sellers and buyers, how connected Instagram and WhatsApp accounts are used, and how to have your data deleted.',
     path: '/privacy',
@@ -38,7 +39,7 @@ export const legalDocs = {
         heading: 'What we collect from sellers',
         body: [
           'Account and business details you enter: name, email address, phone number, WhatsApp and Instagram handles, business address, and GSTIN where provided.',
-          'Payment gateway credentials for your own Razorpay account, stored encrypted at rest. Buyer payments settle directly to you — CartHedge never holds your money.',
+          'Payment gateway credentials for your own Razorpay account, stored encrypted at rest. Buyer payments settle directly to you. CartHedge never holds your money.',
           'Access tokens for any Instagram or WhatsApp account you connect, stored encrypted at rest and used only to read and send messages for your business.',
           'Usage records needed to run your subscription: order counts, plan and billing status, and how many AI requests your account made (counts only, not message content).',
           'Your plan payments are processed by Razorpay. If you turn on autopay, the card or UPI AutoPay mandate is held by Razorpay; we keep only its reference, the amounts charged and the invoices we issue you.',
@@ -108,7 +109,7 @@ export const legalDocs = {
         body: [
           'You can access and correct your business details at any time from Settings, and download all your store data from Settings → Account.',
           'You can disconnect Instagram or WhatsApp without closing your CartHedge account.',
-          'You can delete your account yourself from Settings → Account — see the data deletion page.',
+          'You can delete your account yourself from Settings → Account. See the data deletion page.',
           'Buyers who want their details removed should contact the seller they ordered from; the seller can erase a buyer’s personal details while keeping the order for their accounts. You can also write to us and we will pass the request on.',
         ],
       },
@@ -130,7 +131,7 @@ export const legalDocs = {
 
   terms: {
     title: 'Terms of Service',
-    seoTitle: 'Terms of Service — CartHedge',
+    seoTitle: 'Terms of Service | CartHedge',
     description:
       'The terms that apply when you use CartHedge to run your Instagram or WhatsApp storefront, order board and checkout links.',
     path: '/terms',
@@ -187,7 +188,7 @@ export const legalDocs = {
         body: [
           'The free trial needs no card and nothing is charged during it. A plan you buy during the trial starts when you pay, and the trial days left are added to it.',
           'You can cancel your plan or turn off autopay at any time in Billing. Nothing is charged after that, and you keep access until the end of the period already paid for.',
-          'Plan fees cover a month of service and are not refunded in part for unused days, when you cancel early or when you move to another plan. When you change plans, the days left on your current plan carry over to the new one.',
+          'Plan fees cover a month of service and are not refunded in part for unused days, when you cancel early or when you move to another plan. When you change plans, the days left carry over to the new one: free days in full, and paid days at the new plan’s price when that is higher.',
           'Fees for orders above your plan quota are charged with the next renewal for orders already taken, and are not refunded. Top-ups (AI replies, WhatsApp offer messages) are one-time purchases and are not refunded once bought.',
           'If you were charged twice for the same period, or charged an amount you did not agree to, tell us within 30 days from the Contact page or at ' + CONTACT + '. Once we confirm the error we refund it in full within 7 working days to the card or UPI account you paid from. Razorpay and your bank usually take a further 5 to 7 working days to show it.',
           'Money your buyers pay you settles in your own Razorpay account or UPI ID. Refunds to your buyers are between you and them, and CartHedge cannot make or reverse them.',
@@ -198,7 +199,7 @@ export const legalDocs = {
         heading: 'Availability',
         body: [
           'We work to keep CartHedge available, but we do not guarantee uninterrupted service. Features may change as the product develops.',
-          'Third-party outages — Meta, Razorpay, couriers — can interrupt parts of the product and are outside our control.',
+          'Outages at Meta, Razorpay or a courier can interrupt parts of the product and are outside our control.',
         ],
       },
       {
@@ -216,7 +217,7 @@ export const legalDocs = {
 
   dataDeletion: {
     title: 'Delete Your Data',
-    seoTitle: 'Delete Your Data — CartHedge',
+    seoTitle: 'Delete Your Data | CartHedge',
     description:
       'How to disconnect a linked Instagram or WhatsApp account and how to request full deletion of your CartHedge data.',
     path: '/data-deletion',

@@ -89,13 +89,13 @@ export function StatusChip({ status, className }: { status: string; className?: 
   }, [status]);
 
   return (
-    <Badge tone={statusTones[status] ?? 'neutral'} className={cn('capitalize', className)}>
+    <Badge tone={statusTones[status] ?? 'neutral'} className={className}>
       {leaving && (
         <span className="strike-out opacity-60" aria-hidden>
-          {labelOf(leaving)}
+          {statusName(leaving)}
         </span>
       )}
-      <span className={leaving ? 'animate-rise' : undefined}>{labelOf(status)}</span>
+      <span className={leaving ? 'animate-rise' : undefined}>{statusName(status)}</span>
     </Badge>
   );
 }

@@ -1,8 +1,7 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Check, ImagePlus, Images, Plus, RotateCcw, Trash2, X } from 'lucide-react';
 import type { Product, ProductOption, Variant } from '@/api/types';
-import { uploadFile } from '@/api/uploads';
-import { toast } from '@/store/ui';
+import { uploadFiles } from '@/api/uploads';
 import { cn } from '@/lib/cn';
 import { paiseToRupees, rupeesToPaise } from '@/lib/money';
 import { Input } from '@/ui/Input';
@@ -155,6 +154,8 @@ export function checkOptions(state: OptionsState, mrp: number | null): string | 
     }
   }
   if (state.groups.length > 0 && state.rows.length === 0) return 'Bring back at least one version, or remove the options.';
+  const made = combos(state.groups).filter((c) => !state.removed.includes(comboKey(state.groups, c))).length;
+  if (made > MAX_COMBOS) return `That makes ${made} versions and one product can have ${MAX_COMBOS}. Remove some choices, or list it as two products.`;
   for (const r of state.rows) {
     const label = comboLabel(state.groups, r.combo);
     const price = r.price === '' ? 0 : rupeesToPaise(r.price);
@@ -197,16 +198,18 @@ export function optionsInput(state: OptionsState, gallery: string[], loaded: Pro
 function PhotoPicker({
   value,
   gallery,
-  onGallery,
   onImages,
+  onUploaded,
   onDone,
+  onBusy,
   maxGallery,
 }: {
   value: EditorValue;
   gallery: string[];
-  onGallery: (images: string[]) => void;
   onImages: (images: string[]) => void;
+  onUploaded: (urls: string[]) => void;
   onDone: () => void;
+  onBusy: (busy: boolean) => void;
   maxGallery: number;
 }) {
   const [uploading, setUploading] = useState(false);
@@ -215,15 +218,11 @@ function PhotoPicker({
   const upload = async (files: FileList | null) => {
     if (!files?.length) return;
     setUploading(true);
-    try {
-      const urls = await Promise.all(Array.from(files).slice(0, maxGallery - gallery.length).map(uploadFile));
-      onGallery([...gallery, ...urls]);
-      onImages([...value.images, ...urls].slice(0, MAX_VALUE_PHOTOS));
-    } catch (e) {
-      toast('error', 'Upload failed', e instanceof Error ? e.message : undefined);
-    } finally {
-      setUploading(false);
-    }
+    onBusy(true);
+    const urls = await uploadFiles(Array.from(files).slice(0, maxGallery - gallery.length));
+    if (urls.length) onUploaded(urls);
+    setUploading(false);
+    onBusy(false);
   };
   return (
     <div className="mt-3 rounded-md bg-surface p-3 hairline">
@@ -255,10 +254,20 @@ function PhotoPicker({
           );
         })}
         {gallery.length < maxGallery && (
-          <label className="flex size-16 cursor-pointer flex-col items-center justify-center gap-0.5 rounded-md border border-dashed text-xs text-mid transition-colors hover:border-jade-500 hover:text-jade-ink">
+          <label className="relative flex size-16 cursor-pointer flex-col items-center justify-center gap-0.5 rounded-md border border-dashed text-xs text-mid transition-colors hover:border-jade-500 hover:text-jade-ink">
             {uploading ? <Spinner className="size-4" /> : <ImagePlus className="size-4" />}
             {uploading ? 'Adding' : 'Upload'}
-            <input type="file" accept="image/*" multiple hidden disabled={uploading} onChange={(e) => upload(e.target.files)} />
+            <input
+              type="file"
+              accept="image/*"
+              multiple
+              className="sr-only"
+              disabled={uploading}
+              onChange={(e) => {
+                upload(e.target.files);
+                e.target.value = '';
+              }}
+            />
           </label>
         )}
       </div>
@@ -274,6 +283,7 @@ export function OptionsEditor({
   onChange,
   gallery,
   onGallery,
+  onBusy,
   maxGallery,
   basePrice,
   error,
@@ -282,6 +292,7 @@ export function OptionsEditor({
   onChange: (state: OptionsState) => void;
   gallery: string[];
   onGallery: (images: string[]) => void;
+  onBusy: (busy: boolean) => void;
   maxGallery: number;
   /** the product price in rupees, shown in an empty combination price */
   basePrice: string;
@@ -290,6 +301,24 @@ export function OptionsEditor({
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [photosFor, setPhotosFor] = useState<string | null>(null);
   const { groups, rows, removed } = state;
+
+  // what is in the form when an upload ends: prices and choices typed meanwhile
+  // must stay, and nothing may land in the next product once this form is closed
+  const latest = useRef<{ state: OptionsState; gallery: string[] } | null>(null);
+  latest.current = { state, gallery };
+  useEffect(
+    () => () => {
+      latest.current = null;
+    },
+    [],
+  );
+  const addPhotos = (key: string, urls: string[]) => {
+    if (!latest.current) return;
+    const now = latest.current;
+    onGallery([...now.gallery, ...urls]);
+    const add = (v: EditorValue) => (v.key === key ? { ...v, images: [...v.images, ...urls].slice(0, MAX_VALUE_PHOTOS) } : v);
+    onChange(withGroups(now.state, now.state.groups.map((g) => ({ ...g, values: g.values.map(add) }))));
+  };
 
   const setGroups = (next: EditorGroup[]) => onChange(withGroups(state, next));
   const updateGroup = (key: string, patch: Partial<EditorGroup>) =>
@@ -467,9 +496,10 @@ export function OptionsEditor({
                   value={picking}
                   gallery={gallery}
                   maxGallery={maxGallery}
-                  onGallery={onGallery}
                   onImages={(images) => setValue(g, picking.key, { images })}
+                  onUploaded={(urls) => addPhotos(picking.key, urls)}
                   onDone={() => setPhotosFor(null)}
+                  onBusy={onBusy}
                 />
               )}
               {g.photos && !picking && g.values.length > 0 && (

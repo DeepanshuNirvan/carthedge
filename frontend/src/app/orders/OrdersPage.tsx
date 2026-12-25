@@ -34,7 +34,17 @@ const columnTitles: Record<OrderStatus, string> = {
   cancelled: 'Cancelled',
 };
 
-const riskyTargets = new Set<OrderStatus>(['cancelled', 'rto']);
+/** Moves that cannot be taken back, and what each one does. */
+const finalMoves: Partial<Record<OrderStatus, string>> = {
+  cancelled: 'The buyer is told and the stock comes back.',
+  rto: 'The stock comes back, and a refused COD parcel counts against this buyer.',
+};
+
+/** An open COD parcel that may bounce: the same rule the dashboard counts by. */
+const atRisk = (o: Order) =>
+  o.paymentMethod === 'cod' &&
+  ['new', 'confirmed', 'packed', 'shipped'].includes(o.status) &&
+  (o.riskFlagged || (!o.codConfirmedAt && o.paymentStatus !== 'token_paid'));
 
 function OrderCard({ order, onOpen }: { order: Order; onOpen: () => void }) {
   return (
@@ -117,12 +127,14 @@ function LaneFallback({
 }
 
 export default function OrdersPage() {
-  const [view, setView] = useState<'board' | 'table' | 'returns' | 'dropped'>('board');
-  const [search, setSearch] = useState('');
-  const [payment, setPayment] = useState('');
-  const [statusFilter, setStatusFilter] = useState('');
-  // ?order= opens a card directly: alerts and notifications link here
+  // ?order= opens a card directly: alerts and notifications link here.
+  // ?show=risk lists the parcels behind the dashboard's "COD at risk"
   const [params, setParams] = useSearchParams();
+  const showRisk = params.get('show') === 'risk';
+  const [view, setView] = useState<'board' | 'table' | 'returns' | 'dropped'>(showRisk ? 'table' : 'board');
+  const [search, setSearch] = useState('');
+  const [payment, setPayment] = useState(showRisk ? 'risk' : '');
+  const [statusFilter, setStatusFilter] = useState('');
   const openOrderId = params.get('order');
   const setOpenOrderId = (id: string | null) => {
     if (id) params.set('order', id);
@@ -135,7 +147,10 @@ export default function OrdersPage() {
   const [dropTarget, setDropTarget] = useState<OrderStatus | null>(null);
 
   const { data: board, isLoading } = useOrderBoard();
-  const list = useOrderList({ search, payment, status: statusFilter }, view === 'table');
+  const list = useOrderList(
+    { search, status: statusFilter, ...(payment === 'risk' ? { risk: true } : { payment }) },
+    view === 'table',
+  );
   const { data: tableOrders, isLoading: tableLoading } = list;
   const { setStatus } = useOrderMutations();
   const qc = useQueryClient();
@@ -164,7 +179,7 @@ export default function OrdersPage() {
       .find((o) => o.id === id);
 
   const filterCard = (o: Order) => {
-    if (payment && o.paymentMethod !== payment) return false;
+    if (payment === 'risk' ? !atRisk(o) : payment && o.paymentMethod !== payment) return false;
     if (!search) return true;
     const q = search.toLowerCase();
     return (
@@ -200,7 +215,7 @@ export default function OrdersPage() {
     if (!id) return;
     const order = findOrder(id);
     if (!order || order.status === status) return;
-    if (riskyTargets.has(status)) {
+    if (finalMoves[status]) {
       setPendingMove({ id, status, name: order.customerName });
     } else {
       move(id, status);
@@ -227,21 +242,26 @@ export default function OrdersPage() {
         }
         actions={
           <>
-            <div className="relative basis-full sm:basis-auto">
-              <Search className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-low" />
-              <Input
-                placeholder="Search buyer, code, phone…"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                className="h-11 rounded-full pl-10 sm:h-10 sm:w-64"
-                aria-label="Search orders"
-              />
-            </div>
-            <Select value={payment} onChange={(e) => setPayment(e.target.value)} className="h-11 rounded-full sm:h-10 sm:w-40" aria-label="Payment filter">
-              <option value="">All payments</option>
-              <option value="cod">COD</option>
-              <option value="prepaid">Prepaid</option>
-            </Select>
+            {(view === 'board' || view === 'table') && (
+              <>
+                <div className="relative basis-full sm:basis-auto">
+                  <Search className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-low" />
+                  <Input
+                    placeholder="Search buyer, code, phone…"
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                    className="h-11 rounded-full pl-10 sm:h-10 sm:w-64"
+                    aria-label="Search orders"
+                  />
+                </div>
+                <Select value={payment} onChange={(e) => setPayment(e.target.value)} className="h-11 rounded-full sm:h-10 sm:w-40" aria-label="Payment filter">
+                  <option value="">All payments</option>
+                  <option value="cod">COD</option>
+                  <option value="prepaid">Prepaid</option>
+                  <option value="risk">COD at risk</option>
+                </Select>
+              </>
+            )}
             <Tabs
               tabs={[
                 { value: 'board', label: 'Board' },
@@ -266,6 +286,12 @@ export default function OrdersPage() {
         <DroppedView />
       ) : view === 'board' ? (
         <>
+        {/* the board holds the last 60 days; an older order is only in the list */}
+        {search && (
+          <button type="button" onClick={() => setView('table')} className="mb-2 min-h-9 text-sm font-medium text-jade-ink hover:underline">
+            Search every order in the list
+          </button>
+        )}
         {/* the board is wider than the screen: say so where the eye already is, not in a scrollbar below the fold */}
         <div className="mb-2 hidden items-center justify-end gap-1 sm:flex">
           <span className="mr-2 text-xs text-low">{orderStatuses.length} lanes</span>
@@ -280,7 +306,7 @@ export default function OrdersPage() {
           ref={boardRef}
           onScroll={measureEdges}
           className={cn(
-            'rail -mx-4 flex snap-x snap-mandatory gap-3 px-4 pb-4 sm:mx-0 sm:snap-none sm:px-0 sm:[scrollbar-width:thin]',
+            'rail -mx-4 flex snap-x snap-mandatory scroll-px-4 gap-3 px-4 pb-4 sm:mx-0 sm:snap-none sm:px-0 sm:[scrollbar-width:thin]',
             edges.right && 'sm:[mask-image:linear-gradient(90deg,black_calc(100%-4rem),transparent)]',
           )}
         >
@@ -435,8 +461,8 @@ export default function OrdersPage() {
       <Modal open={!!pendingMove} onClose={() => setPendingMove(null)} title="Confirm move">
         <p className="text-sm text-mid">
           Move <span className="font-medium text-hi">{pendingMove?.name}</span>&apos;s order to{' '}
-          <span className="font-medium text-danger-ink">{pendingMove && columnTitles[pendingMove.status]}</span>?
-          This affects your RTO stats.
+          <span className="font-medium text-danger-ink">{pendingMove && columnTitles[pendingMove.status]}</span>?{' '}
+          {pendingMove && finalMoves[pendingMove.status]} It cannot be moved back.
         </p>
         <div className="mt-5 flex gap-3">
           <Button

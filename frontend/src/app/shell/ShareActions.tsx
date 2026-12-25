@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import QRCode from 'qrcode';
-import { Check, Copy, MessageCircle, QrCode, Share2 } from 'lucide-react';
+import { Check, Copy, Download, MessageCircle, QrCode, Share2 } from 'lucide-react';
 import { useCopy } from '@/hooks/useCopy';
 import { IconButton } from '@/ui/Button';
+import { buttonLink } from '@/ui/buttonLink';
 import { Modal } from '@/ui/Modal';
 
 /** Absolute buyer-facing URL for a page this app serves. */
@@ -11,17 +12,19 @@ export const storeUrl = (businessCode: string) => appUrl(`/s/${businessCode}`);
 export const productUrl = (businessCode: string, productId: string) => appUrl(`/s/${businessCode}/p/${productId}`);
 
 function QrModal({ url, title, onClose }: { url: string; title: string; onClose: () => void }) {
-  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const [png, setPng] = useState('');
   useEffect(() => {
-    if (canvasRef.current) QRCode.toCanvas(canvasRef.current, url, { width: 240, margin: 1 });
+    // sharp enough to print, with the blank edge a scanner needs on a coloured card
+    QRCode.toDataURL(url, { width: 1024, margin: 4 }).then(setPng, () => {});
   }, [url]);
   return (
     <Modal open onClose={onClose} title={title}>
       <div className="flex flex-col items-center gap-4">
-        <div className="rounded-xl bg-white p-4 shadow-raised">
-          <canvas ref={canvasRef} aria-label="QR code" />
-        </div>
+        {png ? <img src={png} alt="QR code" className="size-64 rounded-xl shadow-raised" /> : <div className="size-64" />}
         <p className="break-all text-center font-mono text-xs text-mid">{url.replace(/^https?:\/\//, '')}</p>
+        <a href={png || undefined} download={`${url.split('/').pop()}-qr.png`} className={buttonLink('secondary')}>
+          <Download className="size-4" aria-hidden /> Download QR
+        </a>
         <p className="text-center text-xs text-low">Print it on packaging, a counter card or your story.</p>
       </div>
     </Modal>

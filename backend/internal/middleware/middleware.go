@@ -137,7 +137,7 @@ func Auth(secret string, rdb *redis.Client) Middleware {
 			// revocation is let through, so the fresh one issued with it works
 			if iat, ok := claims["iat"].(float64); ok && rdb != nil {
 				if revoked, err := rdb.Get(r.Context(), RevokedKey(bizID)).Int64(); err == nil && int64(iat)*1000+999 < revoked {
-					httpx.Err(w, http.StatusUnauthorized, "this session was signed out — log in again")
+					httpx.Err(w, http.StatusUnauthorized, "this session was signed out. Log in again")
 					return
 				}
 			}
@@ -174,7 +174,7 @@ func AdminAuth(secret string, rdb *redis.Client) Middleware {
 			}
 			if iat, ok := claims["iat"].(float64); ok && rdb != nil {
 				if revoked, err := rdb.Get(r.Context(), RevokedKey("admin:"+adminID)).Int64(); err == nil && int64(iat)*1000+999 < revoked {
-					httpx.Err(w, http.StatusUnauthorized, "this session was signed out — log in again")
+					httpx.Err(w, http.StatusUnauthorized, "this session was signed out. Log in again")
 					return
 				}
 			}

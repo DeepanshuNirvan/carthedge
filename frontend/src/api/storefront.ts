@@ -1,8 +1,11 @@
 import { useQuery } from '@tanstack/react-query';
 import { get, post, request } from './http';
+import { usePaged } from './paged';
+import { lightPhoto } from './uploads';
 import type {
   Address,
   CheckoutInfo,
+  CodSummary,
   OrderRef,
   OtpVerifyResult,
   PlacedOrder,
@@ -25,12 +28,22 @@ export const useStore = (code: string, enabled = true) =>
     enabled: enabled && !!code,
   });
 
-export const useStoreProducts = (code: string, filters: { search?: string; category?: string } = {}) =>
-  useQuery({
-    queryKey: ['store', code, 'products', filters],
-    queryFn: () => get<{ products: PublicProduct[] }>(`/p/${code}/store/products`, { ...filters }, 'none'),
-    select: (d) => d.products,
-  });
+const SHELF = 24; // full rows at 2, 3 and 4 columns
+
+/** The shelf, a page at a time. The server searches, sorts and filters: the page only ever holds part of a catalog. */
+export const useStoreProducts = (
+  code: string,
+  /** maxPrice in rupees */
+  filters: { search?: string; category?: string; sort?: string; inStock?: boolean; maxPrice?: number },
+) =>
+  usePaged(
+    ['store', code, 'products', filters],
+    (page) =>
+      get<{ products: PublicProduct[] }>(`/p/${code}/store/products`, { ...filters, page, limit: SHELF }, 'none').then((d) => d.products),
+    !!code,
+    undefined,
+    SHELF,
+  );
 
 export const useStoreProduct = (code: string, id: string | undefined) =>
   useQuery({
@@ -62,7 +75,9 @@ export const useServiceability = (code: string, pincode: string, cod: boolean) =
 export const useResolvedLink = (code: string, token: string) =>
   useQuery({
     queryKey: ['link', code, token],
-    queryFn: () => get<ResolvedLink>(`/p/${code}/${token}`, undefined, 'none'),
+    // coming back to the tab refreshes the prices; only the first load is a click
+    queryFn: ({ client, queryKey }) =>
+      get<ResolvedLink>(`/p/${code}/${token}`, { again: client.getQueryData(queryKey) ? 1 : undefined }, 'none'),
   });
 
 export const sendOtp = (code: string, phone: string, email?: string) =>
@@ -77,6 +92,14 @@ export const fetchQuote = (
   code: string,
   input: { items?: OrderRef[]; linkToken?: string; offerCode?: string; phone?: string; orderToken?: string },
 ) => post<Quote>(`/p/${code}/quote`, input, 'none');
+
+/** Today's prices for a cart that may have been filled days ago; a 400 names an item no longer on sale. */
+export const useCartPrices = (code: string, items: OrderRef[], enabled: boolean) =>
+  useQuery({
+    queryKey: ['cartPrices', code, items.map((i) => [i.productId, i.variantId])],
+    queryFn: () => fetchQuote(code, { items: items.map((i) => ({ ...i, qty: 1 })) }),
+    enabled: enabled && items.length > 0,
+  });
 
 export const useStorePolicies = (code: string) =>
   useQuery({
@@ -128,6 +151,13 @@ export const buyerVerifyPayment = (payload: {
 }) => post<{ ok: boolean }>('/p/payments/verify', payload, 'none');
 
 // token arrives in the buyer's WhatsApp confirmation link
+export const useCodSummary = (orderCode: string, token: string) =>
+  useQuery({
+    queryKey: ['codSummary', orderCode, token],
+    queryFn: () => get<CodSummary>(`/p/orders/${orderCode}/confirm`, { token }, 'none'),
+    enabled: !!token,
+  });
+
 export const confirmCod = (orderCode: string, token: string) =>
   post<{ ok: boolean }>(`/p/orders/${orderCode}/confirm`, { token }, 'none');
 
@@ -165,7 +195,7 @@ export async function buyerUploadPhoto(orderCode: string, auth: BuyerAuth, file:
   const formData = new FormData();
   formData.append('phone', auth.phone);
   formData.append('orderToken', auth.orderToken);
-  formData.append('file', file);
+  formData.append('file', await lightPhoto(file));
   const { url } = await request<{ url: string }>(`/p/orders/${orderCode}/uploads`, { method: 'POST', formData, auth: 'none' });
   return url;
 }

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { BellRing, FileText, IndianRupee, Lock, MapPin, MessageCircle, Pencil, Phone, Printer, Truck } from 'lucide-react';
+import { AlertTriangle, BellRing, FileText, IndianRupee, Lock, MapPin, MessageCircle, Pencil, Phone, Printer, Truck } from 'lucide-react';
 import type { Address, Order, OrderStatus } from '@/api/types';
 import { orderStatuses } from '@/api/types';
 import { useOrder, useOrderMutations } from '@/api/orders';
@@ -15,7 +15,7 @@ import { Sheet } from '@/ui/Modal';
 import { Button } from '@/ui/Button';
 import { Field, Input, Select } from '@/ui/Input';
 import { MoneyText } from '@/ui/MoneyText';
-import { StatusChip, statusName } from '@/ui/Badge';
+import { Badge, StatusChip, statusName } from '@/ui/Badge';
 import { SkeletonRows } from '@/ui/Skeleton';
 import { whatsappHref } from '@/lib/validators';
 import { formatPaise } from '@/lib/money';
@@ -99,10 +99,11 @@ export function OrderDrawer({ orderId, onClose }: { orderId: string | null; onCl
   const [nextStatus, setNextStatus] = useState<OrderStatus | ''>('');
   const [editingAddress, setEditingAddress] = useState(false);
   const [invoicing, setInvoicing] = useState(false);
-  // a half-done edit belongs to the order it was started on
+  // a half-done edit belongs to the order it was started on, and so does a tracking id
   useEffect(() => {
     setEditingAddress(false);
     setInvoicing(false);
+    setTrackingId('');
   }, [orderId]);
 
   const doShip = () => {
@@ -115,6 +116,14 @@ export function OrderDrawer({ orderId, onClose }: { orderId: string | null; onCl
       },
     );
   };
+
+  const tokenPaid = order?.paymentStatus === 'token_paid' || order?.paymentStatus === 'refunded';
+  // money owed before delivery that no gateway or buyer has reported yet
+  const canMarkPaid =
+    !!order &&
+    ['pending', 'failed'].includes(order.paymentStatus) &&
+    ['new', 'confirmed', 'packed', 'shipped'].includes(order.status) &&
+    (order.paymentMethod === 'prepaid' || order.tokenAmount > 0);
 
   // a pick left over from another order is ignored, not applied here
   const pendingStatus = order && nextStatus && order.nextStatuses?.includes(nextStatus) ? nextStatus : '';
@@ -149,7 +158,11 @@ export function OrderDrawer({ orderId, onClose }: { orderId: string | null; onCl
                   : order.paymentStatus || (order.paymentMethod === 'cod' ? 'pending' : 'paid')
               }
             />
-            {order.riskFlagged && <StatusChip status="rto" />}
+            {order.riskFlagged && (
+              <Badge tone="danger">
+                <AlertTriangle className="size-3" aria-hidden /> COD risk
+              </Badge>
+            )}
             {order.replacementOf && (
               <span className="rounded-full bg-jade-500/12 px-2.5 py-0.5 text-[11.5px] font-semibold text-jade-ink">
                 Exchange for #{order.replacementOf}
@@ -208,6 +221,11 @@ export function OrderDrawer({ orderId, onClose }: { orderId: string | null; onCl
                 {order.buyerGstin && <span className="font-mono"> GSTIN {order.buyerGstin}</span>}
               </p>
             )}
+            {order.notes && (
+              <p className="mt-2.5 border-t pt-2.5 text-xs leading-relaxed text-mid">
+                <span className="font-medium text-hi">Note:</span> {order.notes}
+              </p>
+            )}
             {editingAddress && <AddressEditor orderId={order.id} address={order.address} onDone={() => setEditingAddress(false)} />}
           </section>
 
@@ -258,12 +276,32 @@ export function OrderDrawer({ orderId, onClose }: { orderId: string | null; onCl
               {order.tokenAmount > 0 && (
                 // never claim the token is in hand until the payment says so —
                 // a seller reads this before dispatching
-                <div className={cn('flex justify-between', order.paymentStatus === 'paid' ? 'text-gold-ink' : 'text-mid')}>
-                  <dt>{order.paymentStatus === 'paid' ? 'COD token collected' : 'COD token pending'}</dt>
+                <div className={cn('flex justify-between', tokenPaid ? 'text-gold-ink' : 'text-mid')}>
+                  <dt>{tokenPaid ? 'COD token collected' : 'COD token pending'}</dt>
                   <dd><MoneyText paise={order.tokenAmount} /></dd>
                 </div>
               )}
             </dl>
+            {canMarkPaid && (
+              <Button
+                size="sm"
+                variant="secondary"
+                className="mt-3"
+                icon={<IndianRupee className="size-4" />}
+                loading={confirmPayment.isPending}
+                onClick={() =>
+                  confirmPayment.mutate(
+                    { id: order.id, approved: true },
+                    {
+                      onSuccess: () => toast('success', 'Marked as paid', 'The buyer has been notified.'),
+                      onError: (e) => toast('error', 'Could not mark it paid', e.message),
+                    },
+                  )
+                }
+              >
+                {order.paymentMethod === 'cod' ? 'I received the token' : 'I received this payment'}
+              </Button>
+            )}
           </section>
 
           {/* A buyer who paid the seller's UPI ID directly reports the UTR here.
@@ -354,8 +392,8 @@ export function OrderDrawer({ orderId, onClose }: { orderId: string | null; onCl
               </div>
             )}
 
-            {/* the RTO defence: nudge the buyer again before anyone dispatches */}
-            {order.paymentMethod === 'cod' && !['delivered', 'cancelled', 'rto'].includes(order.status) && (
+            {/* the RTO defence: nudge a buyer who has not confirmed yet, before anyone dispatches */}
+            {order.paymentMethod === 'cod' && !order.codConfirmedAt && ['new', 'confirmed'].includes(order.status) && (
               <Button
                 variant="secondary"
                 icon={<BellRing className="size-4" />}
@@ -367,7 +405,7 @@ export function OrderDrawer({ orderId, onClose }: { orderId: string | null; onCl
                   })
                 }
               >
-                {order.codConfirmedAt ? 'Resend COD confirmation' : 'Send COD confirmation'}
+                Resend COD confirmation
               </Button>
             )}
 
@@ -415,8 +453,8 @@ export function OrderDrawer({ orderId, onClose }: { orderId: string | null; onCl
                       aria-hidden
                       className="absolute -left-[26px] top-1 size-2.5 rounded-full bg-jade-500 ring-4 ring-surface"
                     />
-                    <p className="text-sm font-medium first-letter:uppercase text-hi">{ev.status.replace(/_/g, ' ')}</p>
-                    {ev.note && <p className="text-xs text-mid">{ev.note}</p>}
+                    <p className="text-sm font-medium text-hi">{statusName(ev.status)}</p>
+                    {ev.note && <p className="text-xs text-mid first-letter:uppercase">{ev.note}</p>}
                     <p className="mt-0.5 text-xs text-low">{formatDateTime(ev.createdAt)}</p>
                   </li>
                 ))}

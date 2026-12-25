@@ -23,6 +23,10 @@ export function catalogWords(sells: Sells | undefined) {
   return { title: 'Products', one: 'product', many: 'products' };
 }
 
+/** Delivery on a cart before any coupon, by the server's own rule (shop.Checkout.Totals). */
+export const shippingFor = (b: { shippingFee: number; freeShippingAbove: number }, subtotal: number) =>
+  b.freeShippingAbove > 0 && subtotal >= b.freeShippingAbove ? 0 : b.shippingFee;
+
 /** Whether enquiries are part of this seller's day. */
 export const takesEnquiries = (sells: Sells | undefined) => sells === 'services' || sells === 'both';
 

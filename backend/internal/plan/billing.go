@@ -11,6 +11,7 @@ import (
 	"carthedge/internal/gst"
 	"carthedge/internal/invoice"
 	"carthedge/internal/notify"
+	"carthedge/internal/payment"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -18,10 +19,7 @@ import (
 // Prices are quoted before GST (paise); checkout adds GST at the billing
 // profile's rate once CartHedge is GST-registered.
 const (
-	// WhatsAppAddon is the seller's own WhatsApp number on Starter and
-	// Growth, a month: CartHedge pays Meta (through YCloud) for its replies
-	// and updates. Pro includes it (capability waManaged).
-	WhatsAppAddon = 59900
+	WhatsAppAddon = payment.WhatsAppAddon
 	// draftGrace is how far past the plan's AI allowance (and any top-up)
 	// the assistant still reads chats into drafts, in percent of the plan:
 	// sellers keep getting orders written down while they decide, and the
@@ -74,6 +72,10 @@ type Quote struct {
 	WhatsAppBlocked string `json:"whatsappBlocked,omitempty"`
 	// PeriodFrom is where the overage count stopped: the next period starts here
 	PeriodFrom time.Time `json:"periodFrom"`
+	// RunsUntil is how long the plan runs once this is paid; CarryDays is what
+	// the days left now count for on this plan (payment.CarrySQL)
+	RunsUntil time.Time `json:"runsUntil"`
+	CarryDays int       `json:"carryDays"`
 	// addon is whether the payment turns the WhatsApp add-on on (else off)
 	addon bool
 }
@@ -115,6 +117,11 @@ func (s *Service) quote(ctx context.Context, bizID, planCode string, whatsapp, w
 			q.WhatsAppBlocked = err.Error()
 		}
 	}
+	if err := s.pool.QueryRow(ctx, `select now() + c.d + interval '30 days', round(extract(epoch from c.d) / 86400)::int
+		from subscriptions s join plans o on o.id = s.plan_id join plans n on n.code = $2,
+		lateral (select `+payment.CarrySQL+` as d) c where s.business_id = $1`, bizID, planCode, q.addon).Scan(&q.RunsUntil, &q.CarryDays); err != nil {
+		return nil, s.tryAgain("quote", err)
+	}
 	q.add("CartHedge "+name+" plan, 30 days", q.Plan, rate)
 	q.add("Own WhatsApp number, 30 days", q.WhatsApp, rate)
 	q.PeriodFrom = time.Now()
@@ -133,30 +140,42 @@ func (s *Service) quote(ctx context.Context, bizID, planCode string, whatsapp, w
 	return q, nil
 }
 
-// OverageInfo is the orders taken above the plan quota this period.
+// OverageInfo is the orders taken above the plan quota since the last renewal.
 type OverageInfo struct {
 	Fee    int `json:"fee"` // paise, before GST
 	Orders int `json:"orders"`
-	// Cap is the most the period's overage can cost (0 = no cap): the gap to
+	// Cap is the most one month's overage can cost (0 = no cap): the gap to
 	// the next plan up, so extra orders never cost more than upgrading
 	Cap    int       `json:"cap"`
 	Capped bool      `json:"capped"`
 	Until  time.Time `json:"-"` // the count runs to here
 }
 
-// Overage prices the orders taken above the plan quota in the current period.
-// Billed at renewal, so seller cost scales with seller success.
+// longPeriodSQL is a subscription paid up at least a week past its quota
+// month: RollPeriods closes the month and starts another. Under a week, the
+// running quota lasts to the end.
+const longPeriodSQL = `s.ends_at >= s.starts_at + interval '37 days'`
+
+// Overage prices the orders taken above the plan quota in the current month
+// and in any month RollPeriods closed since the last renewal. Billed at
+// renewal, so seller cost scales with seller success.
 func (s *Service) Overage(ctx context.Context, bizID string) (OverageInfo, error) {
+	return s.overage(ctx, s.pool, bizID)
+}
+
+func (s *Service) overage(ctx context.Context, db invoice.Querier, bizID string) (OverageInfo, error) {
 	var o OverageInfo
-	var quota, perOrderFee, used, price int
+	var quota, perOrderFee, used, price, pastOrders, pastFee int
 	var next *int
-	err := s.pool.QueryRow(ctx, `select p.order_quota, p.per_order_fee, coalesce(s.custom_price, p.price_monthly),
+	err := db.QueryRow(ctx, `select p.order_quota, p.per_order_fee, coalesce(s.custom_price, p.price_monthly),
 		(select min(n.price_monthly) from plans n where n.active and not n.is_custom and n.price_monthly > p.price_monthly),
-		now(),
+		u.until, s.past_over_orders, s.past_over_fee,
 		(select count(*) from orders o where o.business_id = s.business_id
-			and o.created_at >= s.starts_at and o.created_at < now() and o.status <> 'cancelled' and o.replacement_of is null)
-		from subscriptions s join plans p on p.id = s.plan_id where s.business_id = $1`,
-		bizID).Scan(&quota, &perOrderFee, &price, &next, &o.Until, &used)
+			and o.created_at >= s.starts_at and o.created_at < u.until and o.status <> 'cancelled' and o.replacement_of is null)
+		from subscriptions s join plans p on p.id = s.plan_id,
+		lateral (select case when `+longPeriodSQL+` then least(now(), s.starts_at + interval '30 days') else now() end as until) u
+		where s.business_id = $1`,
+		bizID).Scan(&quota, &perOrderFee, &price, &next, &o.Until, &pastOrders, &pastFee, &used)
 	if err != nil {
 		return o, err
 	}
@@ -168,7 +187,51 @@ func (s *Service) Overage(ctx context.Context, bizID string) (OverageInfo, error
 			o.Fee, o.Capped = o.Cap, true
 		}
 	}
+	o.Orders += pastOrders
+	o.Fee += pastFee
 	return o, nil
+}
+
+// RollPeriods gives sellers paid up past their quota month (longPeriodSQL) a
+// new one: orders and AI replies count from zero, and the closed month's
+// overage is kept for the next renewal. Run by the jobs ticker.
+func (s *Service) RollPeriods(ctx context.Context) (int, error) {
+	const due = `s.status in ('trial','active','cancelled') and s.starts_at + interval '30 days' <= now() and ` + longPeriodSQL
+	rows, err := s.pool.Query(ctx, `select s.business_id from subscriptions s where `+due)
+	if err != nil {
+		return 0, err
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return 0, err
+	}
+	rolled := 0
+	for _, bizID := range ids {
+		err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+			// the row lock keeps a payment or an AI charge out until the month is closed
+			var one int
+			err := tx.QueryRow(ctx, `select 1 from subscriptions s where s.business_id = $1 and `+due+` for update`, bizID).Scan(&one)
+			if errors.Is(err, pgx.ErrNoRows) {
+				return nil // renewed meanwhile
+			}
+			if err != nil {
+				return err
+			}
+			o, err := s.overage(ctx, tx, bizID)
+			if err != nil {
+				return err
+			}
+			if _, err = tx.Exec(ctx, `update subscriptions set starts_at = $2, ai_used = 0, ai_over = 0,
+				past_over_orders = $3, past_over_fee = $4, updated_at = now() where business_id = $1`, bizID, o.Until, o.Orders, o.Fee); err == nil {
+				rolled++
+			}
+			return err
+		})
+		if err != nil {
+			s.log.Error("quota month not rolled over", "businessId", bizID, "err", err)
+		}
+	}
+	return rolled, nil
 }
 
 // aiAllowance is the AI replies a period includes for this plan and status
@@ -314,6 +377,7 @@ func (s *Service) usageAlert(ctx context.Context, bizID, kind string, period tim
 // are tens of thousands of sellers.
 func (s *Service) UsageAlerts(ctx context.Context) (int, error) {
 	rows, err := s.pool.Query(ctx, `select s.business_id, s.starts_at, p.order_quota, p.per_order_fee,
+		exists(select 1 from plans n where n.active and not n.is_custom and n.price_monthly > p.price_monthly),
 		(select count(*) from orders o where o.business_id = s.business_id
 			and o.created_at >= s.starts_at and o.status <> 'cancelled' and o.replacement_of is null)
 		from subscriptions s join plans p on p.id = s.plan_id join businesses b on b.id = s.business_id
@@ -325,11 +389,12 @@ func (s *Service) UsageAlerts(ctx context.Context) (int, error) {
 		bizID           string
 		startsAt        time.Time
 		quota, fee, use int
+		capped          bool
 	}
 	var list []due
 	for rows.Next() {
 		var d due
-		if rows.Scan(&d.bizID, &d.startsAt, &d.quota, &d.fee, &d.use) == nil && d.use*5 >= d.quota*4 {
+		if rows.Scan(&d.bizID, &d.startsAt, &d.quota, &d.fee, &d.capped, &d.use) == nil && d.use*5 >= d.quota*4 {
 			list = append(list, d)
 		}
 	}
@@ -337,17 +402,27 @@ func (s *Service) UsageAlerts(ctx context.Context) (int, error) {
 	if err := rows.Err(); err != nil {
 		return 0, err
 	}
+	each := " each"
+	if invoice.PlatformGSTRate(ctx, s.pool) > 0 {
+		each = " + GST each"
+	}
 	sent := 0
 	for _, d := range list {
+		extra := ""
+		if d.fee > 0 {
+			extra = " Orders above the quota cost " + notify.Rupees(d.fee) + each + ", added to your next renewal"
+			if d.capped {
+				extra += ", and never more than moving up a plan"
+			}
+			extra += "."
+		}
 		kind, a := "orders80", alert.Alert{Kind: "orderQuota",
 			Title: "80% of your plan's orders are used",
-			Body: fmt.Sprintf("%d of %d orders this period. Orders above the quota cost %s + GST each, added to your next renewal.",
-				d.use, d.quota, notify.Rupees(d.fee)),
-			Path: "/app/billing"}
+			Body:  fmt.Sprintf("%d of %d orders this period.%s", d.use, d.quota, extra),
+			Path:  "/app/billing"}
 		if d.use >= d.quota {
 			kind, a.Title = "orders100", "Your plan's order quota is used up"
-			a.Body = fmt.Sprintf("%d of %d orders this period. Your store keeps taking orders; each one above the quota costs %s + GST, never more in total than moving up a plan.",
-				d.use, d.quota, notify.Rupees(d.fee))
+			a.Body = fmt.Sprintf("%d of %d orders this period. Your store keeps taking orders.%s", d.use, d.quota, extra)
 		}
 		s.usageAlert(ctx, d.bizID, kind, d.startsAt, a)
 		sent++

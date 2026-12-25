@@ -1,4 +1,5 @@
-import { legalDocs, type LegalDocId } from '@/strings/legal';
+import { siteFallback, useSite } from '@/api/site';
+import { CONTACT, legalDocs, type LegalDocId } from '@/strings/legal';
 import { Seo } from '@/lib/seo';
 import { MarketingBackground } from '../MarketingBackground';
 import { MarketingNav } from '../MarketingNav';
@@ -11,13 +12,15 @@ const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(
 // read: one measure, a contents rail on wide screens, no cards.
 export default function LegalPage({ doc }: { doc: LegalDocId }) {
   const { title, seoTitle, description, path, updated, intro, sections } = legalDocs[doc];
+  const { data: site } = useSite();
+  const email = site?.contact.email || siteFallback.contact.email;
 
   return (
     <div>
       <Seo title={seoTitle} description={description} path={path} />
       <MarketingBackground />
       <MarketingNav />
-      <main className="mx-auto w-full max-w-5xl px-5 pb-12 pt-[calc(7.5rem+env(safe-area-inset-top))] sm:px-8 sm:pb-24">
+      <main className="mx-auto w-full max-w-5xl px-5 pb-12 pt-[calc(8.5rem+env(safe-area-inset-top))] sm:px-8 sm:pb-24">
         <header className="max-w-[68ch]">
           <h1 className="text-d2 font-semibold text-hi">{title}</h1>
           <p className="mt-4 text-lg leading-relaxed text-mid">{intro}</p>
@@ -51,7 +54,7 @@ export default function LegalPage({ doc }: { doc: LegalDocId }) {
                 <div className="mt-4 grid gap-4">
                   {section.body.map((para) => (
                     <p key={para} className="text-title leading-relaxed text-mid">
-                      {para}
+                      {para.replace(CONTACT, email)}
                     </p>
                   ))}
                 </div>

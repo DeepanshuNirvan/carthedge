@@ -108,6 +108,8 @@ func main() {
 	authSvc := auth.NewService(pool, rdb, cfg, notifier, otpSvc, log)
 	afterSvc := aftersale.New(pool, orderSvc, alerts, notifier, cipher, bus, log, cfg.PublicBaseURL)
 	afterSvc.SetCreditNoteIssuer(invoice.IssueCreditNote)
+	afterSvc.SetFileURL(store.URL)
+	authSvc.SetFilePurger(store.DeleteFolder)
 	// money already paid on a cancelled or RTO order becomes a refund due
 	orderSvc.SetCloseHook(afterSvc.OnOrderClosed)
 	broadcastSvc := broadcast.NewService(pool, notifier, customerSvc, alerts, log, cfg.PublicBaseURL)
@@ -141,7 +143,7 @@ func main() {
 	orderSvc.SetDirectMessenger(messagingSvc.SendToConversation)
 	jobs.New(pool, rdb, orderSvc, notifier, log, cfg.PublicBaseURL, jobs.Extra{
 		PurgeDeleted: authSvc.PurgeDeleted, BillOverage: planSvc.BillOverage, HasFeature: planSvc.HasFeature,
-		UsageAlerts: planSvc.UsageAlerts,
+		RollPeriods: planSvc.RollPeriods, UsageAlerts: planSvc.UsageAlerts,
 		// lookups that failed are logged one by one and retried next tick
 		SettlePayments: func(ctx context.Context) (int, error) { n, _ := paySvc.SettlePending(ctx, ""); return n, nil },
 		ExpireUnpaid:   paySvc.ExpireUnpaid,
@@ -176,7 +178,7 @@ func main() {
 	handler := server.New(server.Deps{
 		Cfg: cfg, Log: log, Rdb: rdb,
 		Auth:       auth.NewHandler(authSvc),
-		Business:   business.NewHandler(pool, cipher, cfg.Env == "production"),
+		Business:   business.NewHandler(pool, cipher, cfg.Env == "production", notifier),
 		Plans:      plan.NewHandler(planSvc),
 		PlanSvc:    planSvc,
 		Products:   product.NewHandler(productSvc),
@@ -207,6 +209,7 @@ func main() {
 		WriteTimeout: 60 * time.Second,
 		IdleTimeout:  90 * time.Second,
 	}
+	srv.RegisterOnShutdown(bus.Close)
 
 	go func() {
 		log.Info("carthedge api listening", "port", cfg.Port, "env", cfg.Env, "storage", cfg.StorageDriver, "aiProvider", aiClient.Provider())
@@ -221,6 +224,10 @@ func main() {
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	srv.Shutdown(shutdownCtx)
+	// chat answers, alerts and codes already on their way get to finish
+	for shutdownCtx.Err() == nil && !(messagingSvc.Idle() && notifier.Idle()) {
+		time.Sleep(50 * time.Millisecond)
+	}
 }
 
 // pushSubject is the contact push services may use about our notifications

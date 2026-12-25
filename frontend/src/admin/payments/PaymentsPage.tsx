@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import { Receipt } from 'lucide-react';
 import { useAdminPayments } from '@/api/admin';
 import { PageHeader } from '@/app/shell/PageHeader';
@@ -7,16 +6,16 @@ import { MoneyText } from '@/ui/MoneyText';
 import { StatusChip } from '@/ui/Badge';
 import { Skeleton } from '@/ui/Skeleton';
 import { EmptyState } from '@/ui/EmptyState';
-import { Button } from '@/ui/Button';
+import { LoadMore } from '@/ui/LoadMore';
 import { formatDateTime } from '@/lib/date';
 
 export default function PaymentsPage() {
-  const [page, setPage] = useState(1);
-  const { data: payments, isLoading } = useAdminPayments(page);
+  const list = useAdminPayments();
+  const { data: payments, isLoading } = list;
 
   return (
     <>
-      <PageHeader title="Subscription payments" subtitle="Platform revenue ledger" />
+      <PageHeader title="Payments" subtitle="Plans and top-ups sellers paid CartHedge for" />
       {isLoading ? (
         <Skeleton className="h-72" />
       ) : payments && payments.length > 0 ? (
@@ -25,7 +24,7 @@ export default function PaymentsPage() {
             <thead>
               <tr>
                 <Th>Business</Th>
-                <Th className="hidden sm:table-cell">Plan</Th>
+                <Th className="hidden sm:table-cell">Paid for</Th>
                 <Th className="text-right">Amount</Th>
                 <Th>Status</Th>
                 <Th className="hidden md:table-cell">Invoice</Th>
@@ -38,8 +37,12 @@ export default function PaymentsPage() {
                   <Td>
                     <p className="font-medium text-hi">{p.businessName}</p>
                     <p className="font-mono text-xs text-low">/{p.businessCode}</p>
+                    {/* the columns a phone has no room for */}
+                    <p className="mt-0.5 text-xs text-mid sm:hidden">
+                      {p.paidFor || '-'}, {formatDateTime(p.createdAt)}
+                    </p>
                   </Td>
-                  <Td className="hidden text-xs font-medium capitalize text-mid sm:table-cell">{p.planCode || '-'}</Td>
+                  <Td className="hidden text-xs font-medium text-mid sm:table-cell">{p.paidFor || '-'}</Td>
                   <Td className="text-right">
                     <MoneyText paise={p.amount} />
                   </Td>
@@ -50,20 +53,12 @@ export default function PaymentsPage() {
                     <p className="font-mono text-mid">{p.invoiceNumber || '-'}</p>
                     <p className="font-mono text-low">{p.autopay ? 'Autopay' : p.razorpayOrderId}</p>
                   </Td>
-                  <Td className="hidden text-xs text-low sm:table-cell">{formatDateTime(p.createdAt)}</Td>
+                  <Td className="hidden whitespace-nowrap text-xs text-low sm:table-cell">{formatDateTime(p.createdAt)}</Td>
                 </Tr>
               ))}
             </tbody>
           </Table>
-          <div className="mt-4 flex items-center justify-center gap-3">
-            <Button variant="secondary" size="sm" disabled={page === 1} onClick={() => setPage(page - 1)}>
-              Previous
-            </Button>
-            <span className="font-mono text-xs text-mid tnum">page {page}</span>
-            <Button variant="secondary" size="sm" disabled={payments.length < 20} onClick={() => setPage(page + 1)}>
-              Next
-            </Button>
-          </div>
+          <LoadMore list={list} noun="payments" />
         </>
       ) : (
         <EmptyState icon={<Receipt className="size-5" />} title="No payments yet" />

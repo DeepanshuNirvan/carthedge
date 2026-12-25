@@ -64,7 +64,7 @@ export function UpiPayPanel({ info, onClaimed }: { info: CheckoutInfo; onClaimed
         <p className="text-sm font-medium text-hi">
           Pay <MoneyText paise={info.amount} className="font-semibold" /> to {info.businessName}
         </p>
-        <p className="mt-0.5 text-xs text-low">Straight to their UPI ID | CartHedge never holds your money.</p>
+        <p className="mt-0.5 text-xs text-low">Straight to their UPI ID. CartHedge never holds your money.</p>
       </div>
 
       <a

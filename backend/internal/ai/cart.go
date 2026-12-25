@@ -408,7 +408,7 @@ func cardChanges(lines []ChatLine, card string) string {
 		}
 		var diff []string
 		for _, l := range strings.Split(card, "\n") {
-			if strings.Contains(l, " — ") && !strings.Contains(lines[i].Text, l) {
+			if (amountRe.MatchString(l) || l == "Delivery: free") && !strings.Contains(lines[i].Text, l) {
 				diff = append(diff, l)
 			}
 		}
@@ -438,20 +438,20 @@ func (st Store) summary(c Cart, q Quote) string {
 		if l.Variant != "" {
 			name += " (" + l.Variant + ")"
 		}
-		fmt.Fprintf(&b, "%d × %s — %s\n", l.Qty, name, inr(l.Price*l.Qty))
+		fmt.Fprintf(&b, "%d × %s: %s\n", l.Qty, name, inr(l.Price*l.Qty))
 	}
 	if q.Shipping > 0 {
-		fmt.Fprintf(&b, "Delivery — %s\n", inr(q.Shipping))
+		fmt.Fprintf(&b, "Delivery: %s\n", inr(q.Shipping))
 	} else {
-		b.WriteString("Delivery — free\n")
+		b.WriteString("Delivery: free\n")
 	}
 	if q.CodFee > 0 {
-		fmt.Fprintf(&b, "COD charge — %s\n", inr(q.CodFee))
+		fmt.Fprintf(&b, "COD charge: %s\n", inr(q.CodFee))
 	}
 	if q.PrepaidDiscount > 0 {
-		fmt.Fprintf(&b, "Online payment discount — -%s\n", inr(q.PrepaidDiscount))
+		fmt.Fprintf(&b, "Online payment discount: -%s\n", inr(q.PrepaidDiscount))
 	}
-	fmt.Fprintf(&b, "Total — %s\n", inr(q.Total))
+	fmt.Fprintf(&b, "Total: %s\n", inr(q.Total))
 	pay := "Cash on delivery"
 	if c.Payment == "prepaid" {
 		pay = "Online (payment link after confirming)"
@@ -475,13 +475,15 @@ func nonEmpty(parts ...string) []string {
 // inr is the one money format buyers see.
 var inr = notify.Rupees
 
-var amountRe = regexp.MustCompile(`(?i)(?:₹|rs\.?|inr)\s?([0-9][0-9,]*(?:\.[0-9]{1,2})?)`)
+// amountRe reads a price the ways sellers and models write one: "₹999",
+// "Rs. 999", "999 rupees", "999/-".
+var amountRe = regexp.MustCompile(`(?i)(?:₹|rs\.?|inr)\s?([0-9][0-9,]*(?:\.[0-9]{1,2})?)|([0-9][0-9,]*(?:\.[0-9]{1,2})?)\s?(?:/-|rs\b|rup[a-z]+|रुप)`)
 
 // amounts finds every rupee amount written in a text, as paise.
 func amounts(text string) []int {
 	var out []int
 	for _, m := range amountRe.FindAllStringSubmatch(text, -1) {
-		f, err := strconv.ParseFloat(strings.ReplaceAll(m[1], ",", ""), 64)
+		f, err := strconv.ParseFloat(strings.ReplaceAll(m[1]+m[2], ",", ""), 64)
 		if err == nil {
 			out = append(out, int(f*100+0.5))
 		}
@@ -491,7 +493,11 @@ func amounts(text string) []int {
 
 var urlRe = regexp.MustCompile(`https?://[^\s)\]>"']+`)
 
-// grounded reports whether every amount and link in reply appears in facts.
+// percentRe is a discount or a share: "10% off", "15 percent".
+var percentRe = regexp.MustCompile(`(?i)(\d{1,3})\s?(?:%|percent|प्रतिशत)`)
+
+// grounded reports whether every amount, percentage, time and link in reply
+// appears in facts.
 // It is the backstop behind the prompt: a model that invents a price or a
 // link does not get to send it.
 func grounded(reply, facts string) (bool, string) {
@@ -502,6 +508,15 @@ func grounded(reply, facts string) (bool, string) {
 	for _, a := range amounts(reply) {
 		if !allowed[a] {
 			return false, "the amount " + inr(a) + " is not in the facts"
+		}
+	}
+	shares := map[string]bool{"100": true} // "100% original" is only a way of speaking
+	for _, m := range percentRe.FindAllStringSubmatch(facts, -1) {
+		shares[m[1]] = true
+	}
+	for _, m := range percentRe.FindAllStringSubmatch(reply, -1) {
+		if !shares[m[1]] {
+			return false, "\"" + m[0] + "\" is not in the facts"
 		}
 	}
 	for _, u := range urlRe.FindAllString(reply, -1) {
@@ -523,7 +538,7 @@ func grounded(reply, facts string) (bool, string) {
 	return true, ""
 }
 
-// unsaid names a phone number, UPI id, email or AI vendor in reply that is in
+// unsaid names a number, UPI id, email or AI vendor in reply that is in
 // neither the facts nor the chat, or "". A made-up UPI id is how a buyer pays
 // a stranger; a model naming itself breaks the shop's voice.
 func unsaid(reply, facts, chat string) string {
@@ -544,6 +559,15 @@ func unsaid(reply, facts, chat string) string {
 			return "the number " + m + " is not in the facts"
 		}
 	}
+	// "sirf 999 me" is a price without its ₹
+	for _, n := range digitsRe.FindAllString(strings.ReplaceAll(known, ",", ""), -1) {
+		seen[n] = true
+	}
+	for _, m := range plainRe.FindAllString(strings.ReplaceAll(reply, ",", ""), -1) {
+		if m != "100" && !seen[m] {
+			return "the number " + m + " is not in the facts"
+		}
+	}
 	// a buyer asking "are you chatgpt?" does not make the answer "not ChatGPT"
 	for _, m := range vendorRe.FindAllString(reply, -1) {
 		if !strings.Contains(strings.ToLower(facts), strings.ToLower(m)) {
@@ -556,6 +580,8 @@ func unsaid(reply, facts, chat string) string {
 var (
 	handleRe = regexp.MustCompile(`[\w.\-]{2,}@[A-Za-z][\w.\-]+`)
 	numberRe = regexp.MustCompile(`\+?\d[\d \-]{8,}\d`)
+	digitsRe = regexp.MustCompile(`\d+`)
+	plainRe  = regexp.MustCompile(`\b\d{3,5}\b`)
 	vendorRe = regexp.MustCompile(`(?i)\b(chat\s?gpt|gpt[\w.\-]*|openai|gemini|anthropic|claude|llama|mistral|large language model|llm)\b`)
 )
 

@@ -89,6 +89,18 @@ func (s *Service) CreateOffer(ctx context.Context, bizID string, in Offer) (*Off
 	return &in, nil
 }
 
+// LiveOfferSQL picks the coupons a buyer could still use: switched on, not
+// expired, not used up. For a query on "offers" without an alias.
+const LiveOfferSQL = `active and (expires_at is null or expires_at > now()) and ` + onPlanSQL + `
+	and (max_uses = 0 or max_uses > (select count(*) from orders o where o.business_id = offers.business_id
+		and o.offer_code = offers.code and o.status <> 'cancelled'))`
+
+// onPlanSQL: coupons come with the plan. A code made on a bigger plan, or in the
+// trial, stops once the seller moves to one without them, where they could no
+// longer see it or switch it off; moving up brings it back.
+const onPlanSQL = `exists (select 1 from subscriptions s join plans p on p.id = s.plan_id
+	where s.business_id = offers.business_id and p.capabilities ? 'offers')`
+
 // UpdateOffer edits an offer in place. The code can change too; orders keep
 // the code they were placed with.
 func (s *Service) UpdateOffer(ctx context.Context, bizID, id string, in Offer) error {
@@ -174,7 +186,7 @@ func (s *Service) ApplyOffer(ctx context.Context, q DB, bizID, code string, line
 	var productIDsRaw []byte
 	err := q.QueryRow(ctx, `select id, kind, value, min_amount, product_ids, max_discount, max_uses, max_per_customer,
 		first_order_only from offers
-		where business_id=$1 and code=$2 and active and (expires_at is null or expires_at > now())`,
+		where business_id=$1 and code=$2 and active and (expires_at is null or expires_at > now()) and `+onPlanSQL,
 		bizID, code).Scan(&offerID, &kind, &value, &minAmount, &productIDsRaw, &maxDiscount, &maxUses, &maxPerCustomer, &firstOrderOnly)
 	if err != nil {
 		return 0, errors.New("invalid or expired offer code")

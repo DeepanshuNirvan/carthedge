@@ -2,23 +2,28 @@ import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Bot, Check, Inbox as InboxIcon, Lock, MessageSquareText, Pause, Play, ScanText, Send, Target, Trash2, Wand2 } from 'lucide-react';
-import type { AiDraft, ChatCart, ConversationMessage, ConversationSummary, DraftData } from '@/api/types';
+import type { AiDraft, ChatCart, ConversationMessage, ConversationSummary, DraftData, DraftItem } from '@/api/types';
 import { useAiMutations, useDrafts } from '@/api/ai';
-import { useConversation, useConversations, useChannelMutations } from '@/api/messaging';
+import { useChannels, useConversation, useConversations, useChannelMutations } from '@/api/messaging';
 import { useCan } from '@/api/plans';
+import { useProduct } from '@/api/products';
 import { toast } from '@/store/ui';
 import { useCopy } from '@/hooks/useCopy';
 import { timeAgo } from '@/lib/date';
+import { initials } from '@/lib/initials';
 import { cn } from '@/lib/cn';
+import { paiseToRupees, rupeesToPaise } from '@/lib/money';
 import { PageHeader } from '../shell/PageHeader';
 import { Card, CardHeader } from '@/ui/Card';
 import { Button } from '@/ui/Button';
-import { Field, Input, Textarea } from '@/ui/Input';
+import { buttonLink } from '@/ui/buttonLink';
+import { Field, Input, Select, Textarea } from '@/ui/Input';
 import { Badge } from '@/ui/Badge';
 import { MoneyText } from '@/ui/MoneyText';
 import { SkeletonRows } from '@/ui/Skeleton';
 import { EmptyState } from '@/ui/EmptyState';
 import { Modal } from '@/ui/Modal';
+import { LoadMore } from '@/ui/LoadMore';
 
 const sourceBadge = (source?: string) =>
   source === 'whatsapp'
@@ -56,7 +61,10 @@ const replyingNow = (c: ConversationSummary) =>
   !c.aiPaused && c.stage !== 'handoff' && c.unread > 0 && Date.now() - new Date(c.lastMessageAt).getTime() < 90_000;
 
 function Inbox({ onOpen }: { onOpen: (id: string) => void }) {
-  const { data: convos, isLoading } = useConversations();
+  const chats = useConversations();
+  const { data: convos, isLoading } = chats;
+  const { data: channels } = useChannels();
+  const connected = channels.some((c) => c.status === 'connected');
   return (
     <Card>
       <CardHeader title="Inbox" subtitle="Chats from your Instagram and WhatsApp, saved here automatically" />
@@ -75,7 +83,7 @@ function Inbox({ onOpen }: { onOpen: (id: string) => void }) {
                     onClick={() => onOpen(c.id)}
                   >
                     <span className="relative flex size-11 shrink-0 items-center justify-center rounded-full bg-[rgb(var(--field)/0.08)] text-sm font-semibold text-mid">
-                      {(c.contactName || c.contactId || '?')[0]?.toUpperCase()}
+                      {initials(c.contactName || c.contactId) || '?'}
                       {c.unread > 0 && (
                         <span className="absolute -right-0.5 -top-0.5 flex min-w-[18px] items-center justify-center rounded-full bg-jade-500 px-1 text-[10px] font-bold text-[rgb(var(--text-on-accent))] ring-2 ring-[rgb(var(--surface))]">
                           {c.unread}
@@ -120,9 +128,21 @@ function Inbox({ onOpen }: { onOpen: (id: string) => void }) {
           <EmptyState
             icon={<InboxIcon className="size-5" />}
             title="No conversations yet"
-            message="Connect Instagram or WhatsApp in Settings. Buyer DMs then appear here as order drafts, automatically."
+            message={
+              connected
+                ? 'You are connected. When a buyer writes to you, the chat shows up here.'
+                : 'Connect Instagram or WhatsApp. Buyer chats then appear here, and their orders as drafts.'
+            }
+            action={
+              !connected && (
+                <Link to="/app/settings" className={buttonLink('secondary')}>
+                  Connect a channel
+                </Link>
+              )
+            }
           />
         )}
+        <LoadMore list={chats} noun="chats" />
       </div>
     </Card>
   );
@@ -255,24 +275,55 @@ function ConversationModal({
               </Button>
             </div>
           )}
-          <div className="mt-4 flex gap-2">
-            <Input placeholder={`Reply on ${conv.channel}…`} value={text} onChange={(e) => setText(e.target.value)} />
-            <Button
-              icon={<Send className="size-4" />}
-              loading={reply.isPending}
-              onClick={() =>
-                reply.mutate(
-                  { id, text },
-                  { onSuccess: () => setText(''), onError: (e) => toast('error', 'Reply failed', e.message) },
-                )
-              }
-            >
+          <form
+            className="mt-4 flex gap-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!text.trim() || reply.isPending) return;
+              reply.mutate(
+                { id, text },
+                { onSuccess: () => setText(''), onError: (err) => toast('error', 'Reply failed', err.message) },
+              );
+            }}
+          >
+            <Input
+              aria-label="Your reply"
+              placeholder={`Reply on ${sourceBadge(conv.channel)?.label ?? conv.channel}…`}
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+            />
+            <Button type="submit" icon={<Send className="size-4" />} loading={reply.isPending} disabled={!text.trim()}>
               Send
             </Button>
-          </div>
+          </form>
         </>
       )}
     </Modal>
+  );
+}
+
+/** The size or option of a draft line. The chat often leaves it out, and an order needs one. */
+function LineOption({ item, onPick }: { item: DraftItem; onPick: (variant: string, price: number) => void }) {
+  const { data: product } = useProduct(item.productId || undefined);
+  if (!product || product.variants.length === 0) return item.variant ? <span className="text-low">{item.variant}</span> : null;
+  return (
+    <Select
+      aria-label={`Option for ${item.name}`}
+      className="h-9 text-xs"
+      value={product.variants.some((v) => v.name === item.variant) ? item.variant : ''}
+      onChange={(e) => {
+        const v = product.variants.find((x) => x.name === e.target.value);
+        if (v) onPick(v.name, v.price || product.price);
+      }}
+    >
+      <option value="">{item.variant || 'Choose an option'}</option>
+      {product.variants.map((v) => (
+        <option key={v.id} value={v.name} disabled={!v.inStock}>
+          {v.name}
+          {v.inStock ? '' : ' (sold out)'}
+        </option>
+      ))}
+    </Select>
   );
 }
 
@@ -284,6 +335,8 @@ function DraftReview({ draft, onClose }: { draft: AiDraft | null; onClose: () =>
   if (!draft || !data) return <Modal open={false} onClose={onClose} title="Draft" children={null} />;
 
   const setField = (patch: Partial<DraftData>) => setEdited({ ...data, ...patch });
+  const setItem = (i: number, patch: Partial<DraftItem>) =>
+    setField({ items: data.items.map((it, j) => (j === i ? { ...it, ...patch } : it)) });
   const setAddress = (patch: Partial<DraftData['address']>) =>
     setEdited({ ...data, address: { ...data.address, ...patch } });
 
@@ -326,17 +379,31 @@ function DraftReview({ draft, onClose }: { draft: AiDraft | null; onClose: () =>
       <h3 className="mb-2 mt-5 text-[13px] font-semibold text-mid">Items</h3>
       <ul className="divide-y rounded-lg bg-[rgb(var(--field)/0.04)] px-4 hairline">
         {data.items.map((item, i) => (
-          <li key={i} className="flex items-center justify-between gap-3 py-2.5 text-sm">
+          <li key={i} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 py-2.5 text-sm">
             <span className="text-hi">
               {item.qty}× {item.name}
-              {item.variant && <span className="text-low"> · {item.variant}</span>}
               {item.productId ? (
-                <Badge tone="jade" className="ml-2">matched</Badge>
+                <Badge tone="jade" className="ml-2">Matched</Badge>
               ) : (
-                <Badge tone="gold" className="ml-2">custom</Badge>
+                <Badge tone="gold" className="ml-2">Custom</Badge>
               )}
             </span>
-            <MoneyText paise={item.price * item.qty} />
+            <span className="ml-auto flex items-center gap-3">
+              <LineOption item={item} onPick={(variant, price) => setItem(i, { variant, price })} />
+              {!item.productId && (
+                // not in the catalog, so only the seller knows what it costs
+                <span className="w-24">
+                  <Input
+                    aria-label={`Price of one ${item.name} in rupees`}
+                    inputMode="decimal"
+                    placeholder="₹ each"
+                    defaultValue={item.price ? paiseToRupees(item.price) : ''}
+                    onChange={(e) => setItem(i, { price: rupeesToPaise(e.target.value) ?? 0 })}
+                  />
+                </span>
+              )}
+              <MoneyText paise={item.price * item.qty} />
+            </span>
           </li>
         ))}
       </ul>
@@ -374,6 +441,7 @@ function DraftReview({ draft, onClose }: { draft: AiDraft | null; onClose: () =>
                 toast('info', 'Draft discarded');
                 onClose();
               },
+              onError: (e) => toast('error', 'Could not discard', e.message),
             })
           }
         >
@@ -421,6 +489,50 @@ export default function AiDeskPage() {
   };
 
   const pending = (drafts ?? []).filter((d) => d.status === 'pending');
+  const draftsCard = (
+    <Card>
+      <CardHeader title="Pending drafts" subtitle="Orders read from chats, waiting for you to confirm with one tap" />
+      <div className="p-5 pt-4">
+        {isLoading ? (
+          <SkeletonRows rows={3} />
+        ) : pending.length > 0 ? (
+          <ul className="divide-y">
+            {pending.map((d) => (
+              <li key={d.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 py-3.5">
+                {/* lit only where the seller is needed (unsure, or nothing matched). The draft is the AI's reading, so it is set in hairline
+                    (dotted) type until confirmed; how sure it is reads as words, not a score pill. */}
+                <span className="bulb size-2 shrink-0" data-lit={d.confidence < 80 || d.draft.items.length === 0} />
+                <div className="min-w-0 flex-1 basis-[80%] sm:basis-0">
+                  <p className="truncate text-sm text-hi">
+                    <span className="font-medium">{d.draft.customerName || 'Unknown buyer'}</span>
+                    <span className="text-low">, </span>
+                    <span className="text-mid underline decoration-dotted decoration-[rgb(var(--text-low)/0.6)] underline-offset-[3px]">
+                      {d.draft.items.map((i) => `${i.qty}x ${i.name}`).join(', ') || 'no items matched'}
+                    </span>
+                  </p>
+                  <p className="mt-0.5 truncate text-xs text-low">{d.conversation.slice(0, 90)}…</p>
+                </div>
+                {sourceBadge(d.source) && <Badge tone={sourceBadge(d.source)!.tone}>{sourceBadge(d.source)!.label}</Badge>}
+                <span className={cn('text-xs font-medium', d.confidence >= 80 ? 'text-jade-ink' : 'text-gold-ink')}>
+                  {d.confidence >= 80 ? 'AI is sure' : d.confidence >= 50 ? 'Check details' : 'Needs a closer look'}
+                </span>
+                <span className="hidden text-xs text-low sm:inline">{timeAgo(d.createdAt)}</span>
+                <Button size="sm" variant="secondary" className="ml-auto" onClick={() => setReviewing(d)}>
+                  Review
+                </Button>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <EmptyState
+            icon={<Bot className="size-5" />}
+            title="No drafts waiting"
+            message="Orders read from chats wait here until you confirm or remove them."
+          />
+        )}
+      </div>
+    </Card>
+  );
 
   return (
     <>
@@ -430,49 +542,10 @@ export default function AiDeskPage() {
           The manual tools (paste a chat, draft a reply) sit beside them on wide screens, below on phones. */}
       <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)]">
         <div className="flex min-w-0 flex-col gap-4">
+          {/* orders waiting for a tap come before the chats */}
+          {pending.length > 0 && draftsCard}
           <Inbox onOpen={setOpenConvId} />
-          <Card>
-            <CardHeader title="Pending drafts" subtitle="Orders read from chats, waiting for you to confirm with one tap" />
-            <div className="p-5 pt-4">
-              {isLoading ? (
-                <SkeletonRows rows={3} />
-              ) : pending.length > 0 ? (
-                <ul className="divide-y">
-                  {pending.map((d) => (
-                    <li key={d.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 py-3.5">
-                      {/* lit only where the seller is needed (unsure, or nothing matched). The draft is the AI's reading, so it is set in hairline
-                          (dotted) type until confirmed; how sure it is reads as words, not a score pill. */}
-                      <span className="bulb size-2 shrink-0" data-lit={d.confidence < 80 || d.draft.items.length === 0} />
-                      <div className="min-w-0 flex-1 basis-[80%] sm:basis-0">
-                        <p className="truncate text-sm text-hi">
-                          <span className="font-medium">{d.draft.customerName || 'Unknown buyer'}</span>
-                          <span className="text-low">, </span>
-                          <span className="text-mid underline decoration-dotted decoration-[rgb(var(--text-low)/0.6)] underline-offset-[3px]">
-                            {d.draft.items.map((i) => `${i.qty}x ${i.name}`).join(', ') || 'no items matched'}
-                          </span>
-                        </p>
-                        <p className="mt-0.5 truncate text-xs text-low">{d.conversation.slice(0, 90)}…</p>
-                      </div>
-                      {sourceBadge(d.source) && <Badge tone={sourceBadge(d.source)!.tone}>{sourceBadge(d.source)!.label}</Badge>}
-                      <span className={cn('text-xs font-medium', d.confidence >= 80 ? 'text-jade-ink' : 'text-gold-ink')}>
-                        {d.confidence >= 80 ? 'AI is sure' : d.confidence >= 50 ? 'Check details' : 'Needs a closer look'}
-                      </span>
-                      <span className="hidden text-xs text-low sm:inline">{timeAgo(d.createdAt)}</span>
-                      <Button size="sm" variant="secondary" className="ml-auto" onClick={() => setReviewing(d)}>
-                        Review
-                      </Button>
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <EmptyState
-                  icon={<Bot className="size-5" />}
-                  title="No drafts waiting"
-                  message="Orders read from chats wait here until you confirm or remove them."
-                />
-              )}
-            </div>
-          </Card>
+          {pending.length === 0 && draftsCard}
         </div>
         <div className="flex min-w-0 flex-col gap-4">
           <Card glass className="relative overflow-hidden">

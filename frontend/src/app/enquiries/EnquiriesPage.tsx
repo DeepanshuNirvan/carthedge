@@ -268,7 +268,7 @@ function EnquirySheet({ enquiry, onClose }: { enquiry: Enquiry | null; onClose: 
                 </div>
               </div>
             ) : (
-              <Button variant="ghost" size="sm" className="text-danger-ink" icon={<Trash2 className="size-4" />} onClick={() => setConfirmErase(true)}>
+              <Button variant="dangerGhost" size="sm" icon={<Trash2 className="size-4" />} onClick={() => setConfirmErase(true)}>
                 Delete enquiry
               </Button>
             )}
@@ -364,7 +364,7 @@ export default function EnquiriesPage() {
       {isLoading ? (
         <SkeletonRows rows={4} />
       ) : list.length > 0 ? (
-        <ul className="grid gap-3 lg:grid-cols-2">
+        <ul className="grid grid-cols-1 gap-3 lg:grid-cols-2">
           {list.map((e) => (
             <EnquiryRow key={e.id} enquiry={e} onOpen={() => setOpenId(e.id)} />
           ))}

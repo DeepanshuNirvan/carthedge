@@ -66,7 +66,7 @@ func (c OAuthConfig) igSecret() string {
 // AuthorizeURL is where the seller is sent to grant access.
 func (c OAuthConfig) AuthorizeURL(channel, state string) (string, error) {
 	if !c.enabled(channel) {
-		return "", errors.New("this connection is not configured yet — enter your account details manually")
+		return "", errors.New("this connection is not configured yet. Enter your account details manually")
 	}
 	q := url.Values{"redirect_uri": {c.RedirectURL}, "state": {state}, "response_type": {"code"}}
 	switch channel {
@@ -218,7 +218,7 @@ func (c *Client) exchangeInstagram(ctx context.Context, cfg OAuthConfig, code st
 	}.Encode(), &long); err != nil || long.AccessToken == "" {
 		// a short token dies within the hour and cannot be refreshed, so keeping
 		// it would look connected while capture silently stops
-		return "", "", "", errors.New("Instagram did not issue a long-lived token — try connecting again")
+		return "", "", "", errors.New("Instagram did not issue a long-lived token. Try connecting again")
 	}
 
 	var me igMe
@@ -301,7 +301,8 @@ func (c *Client) postForm(ctx context.Context, endpoint string, form url.Values)
 func (c *Client) do(req *http.Request, dst any) error {
 	res, err := c.hc.Do(req)
 	if err != nil {
-		return err
+		// Go's error prints the whole URL, and these carry the app secret and tokens
+		return errors.New("could not reach Meta, try again in a minute")
 	}
 	defer res.Body.Close()
 	body, _ := io.ReadAll(io.LimitReader(res.Body, 1<<20))

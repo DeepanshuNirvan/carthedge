@@ -248,6 +248,19 @@ func TestBuyerPaymentSafetyNets(t *testing.T) {
 		if err := svc.ClaimUpiPayment(ctx, b.Code, "UTR777766665555"); err == nil {
 			t.Fatal("the same UTR was accepted on a second order")
 		}
+		// sent at the same moment, the two claims take turns
+		for i := range 10 {
+			pair, errs := []*order.Order{newOrder(), newOrder()}, make([]error, 2)
+			ref := "RACE" + a.Code + string(rune('A'+i))
+			var wg sync.WaitGroup
+			for n, o := range pair {
+				wg.Go(func() { errs[n] = svc.ClaimUpiPayment(ctx, o.Code, ref) })
+			}
+			wg.Wait()
+			if (errs[0] == nil) == (errs[1] == nil) {
+				t.Fatalf("round %d: %v / %v, want exactly one claim to pass", i, errs[0], errs[1])
+			}
+		}
 		pool.Exec(ctx, `update businesses set cod_enabled = true, cod_token_amount = 500000 where id=$1`, bizID)
 		cod, err := orders.Create(ctx, order.CreateParams{BusinessID: bizID, Source: "link", Name: "Priya", Phone: "98" + randDigits(8),
 			Address:       customer.Address{Line: "12 MG Road", City: "Jaipur", State: "Rajasthan", Pincode: "302001"},

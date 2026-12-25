@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
+import { syncPush } from '@/api/push';
 import { useAuth } from '@/store/auth';
 import { useSupport } from '@/store/support';
 import { toast } from '@/store/ui';
@@ -40,6 +41,10 @@ export function useLiveAlerts() {
   const supportToken = useSupport((s) => s.session?.accessToken);
   const unseen = useRef(0);
   const baseTitle = useRef(document.title);
+
+  useEffect(() => {
+    syncPush().catch(() => {});
+  }, []);
 
   useEffect(() => {
     const onVisible = () => {
@@ -135,6 +140,8 @@ export function useLiveAlerts() {
       if (closed) return;
       es = new EventSource(`${base}/api/v1/events?accessToken=${encodeURIComponent(access)}`);
       es.onopen = () => {
+        // back after a drop: whatever happened meanwhile was never sent here
+        if (retry > 2000) qc.invalidateQueries();
         retry = 2000;
       };
       es.onmessage = onEvent;
@@ -146,10 +153,24 @@ export function useLiveAlerts() {
       };
     };
     connect();
-    return () => {
-      closed = true;
+    // The browser keeps a page it left for the Back button, with its stream
+    // still open; over HTTP/1.1 six of those leave the next page no connection.
+    const leave = () => {
       clearTimeout(timer);
       es?.close();
+    };
+    const back = (e: PageTransitionEvent) => {
+      if (!e.persisted) return;
+      qc.invalidateQueries();
+      connect();
+    };
+    window.addEventListener('pagehide', leave);
+    window.addEventListener('pageshow', back);
+    return () => {
+      closed = true;
+      window.removeEventListener('pagehide', leave);
+      window.removeEventListener('pageshow', back);
+      leave();
     };
   }, [token, supportToken, qc]);
 }

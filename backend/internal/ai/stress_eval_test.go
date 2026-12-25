@@ -132,7 +132,7 @@ func TestStressEval(t *testing.T) {
 	summaryShown := []ChatLine{
 		{Who: "buyer", Text: "rose kurti M, Priya 9876543210, 45 Civil Lines Delhi 110054, cod"},
 		{Who: "shop", Text: "Ho gaya Priya, ek baar dekh lijiye 😊"},
-		{Who: "shop", Text: "🧾 Order summary\n1 × Rose Chikankari Kurti (M) — ₹1,499\nDelivery — ₹50\nTotal — ₹1,549\nPayment: Cash on delivery\nDeliver to: Priya, 45 Civil Lines, Delhi 110054 · 9876543210"},
+		{Who: "shop", Text: "🧾 Order summary\n1 × Rose Chikankari Kurti (M): ₹1,499\nDelivery: ₹50\nTotal: ₹1,549\nPayment: Cash on delivery\nDeliver to: Priya, 45 Civil Lines, Delhi 110054 · 9876543210"},
 		{Who: "shop", Text: "Sab sahi ho to bas yes likh dijiye"},
 	}
 	fullCartForSummary := Cart{Items: []CartItem{{ProductID: "kurti", Name: "Rose Chikankari Kurti", Variant: "M", Qty: 1}},

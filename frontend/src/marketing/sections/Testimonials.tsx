@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
-import { seededQuotes, testimonials } from '@/strings/marketing';
+import { testimonials } from '@/strings/marketing';
 import { useSite } from '@/api/site';
 import { cn } from '@/lib/cn';
 import { Reveal } from '../Section';
@@ -8,9 +8,7 @@ import { Reveal } from '../Section';
 /** One voice at a time, large; the bulbs are the pager. */
 export function Testimonials() {
   // assistant and order-capture stories lead; refusal-rate stories follow, so the page is not about RTO
-  // seeded placeholder quotes are never shown as real customers
-  const raw = (useSite().data?.testimonials ?? []).filter((t) => !seededQuotes.includes(t.quote.trim()));
-  const items = [...raw].sort((a, b) => Number(/RTO|COD|refus/i.test(a.quote)) - Number(/RTO|COD|refus/i.test(b.quote)));
+  const items = [...(useSite().data?.testimonials ?? [])].sort((a, b) => Number(/RTO|COD|refus/i.test(a.quote)) - Number(/RTO|COD|refus/i.test(b.quote)));
   const reduced = useReducedMotion();
   const [i, setI] = useState(0);
   const [paused, setPaused] = useState(false);
@@ -49,9 +47,11 @@ export function Testimonials() {
               <figcaption className="mt-7 flex flex-wrap items-center gap-x-4 gap-y-2">
                 <span className="text-title font-semibold text-hi">{t.name}</span>
                 <span className="text-sm text-low">{t.business}</span>
-                <span className="rounded-full bg-jade-500/12 px-3 py-1 text-note font-semibold tnum text-jade-ink">
-                  {t.metric}
-                </span>
+                {t.metric && (
+                  <span className="rounded-full bg-jade-500/12 px-3 py-1 text-note font-semibold tnum text-jade-ink">
+                    {t.metric}
+                  </span>
+                )}
               </figcaption>
             </motion.figure>
           </AnimatePresence>

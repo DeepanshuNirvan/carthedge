@@ -1,17 +1,19 @@
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { MessageCircle, PackageSearch, Search, SlidersHorizontal, Store, Ticket } from 'lucide-react';
+import { PackageSearch, Search, SlidersHorizontal, Store, Ticket } from 'lucide-react';
 import { useStore, useStoreProducts } from '@/api/storefront';
+import { useCartOpen } from '@/hooks/useCartOpen';
+import { useDebounced } from '@/hooks/useDebounced';
+import { catalogWords } from '@/lib/catalog';
 import { Seo } from '@/lib/seo';
 import { formatPaise } from '@/lib/money';
 import { cn } from '@/lib/cn';
-import { whatsappHref } from '@/lib/validators';
-import { StoreHeader, StoreProfile } from './StoreHeader';
+import { StoreHeader, StoreProfile, trustLine } from './StoreHeader';
 import { ProductCard } from './ProductCard';
 import { CartSheet } from '../cart/CartSheet';
 import { StoreFooter } from './StoreFooter';
-import { BuyerNotice } from '../BuyerNotice';
+import { BuyerNotice, StorePaused } from '../BuyerNotice';
 import { Input, Select } from '@/ui/Input';
 import { Button } from '@/ui/Button';
 import { Skeleton } from '@/ui/Skeleton';
@@ -19,14 +21,16 @@ import { EmptyState } from '@/ui/EmptyState';
 import { buttonLink } from '@/ui/buttonLink';
 import { Sheet } from '@/ui/Modal';
 import { LaneGround } from '@/ui/LaneGround';
+import { LoadMore } from '@/ui/LoadMore';
+import { NotLoaded } from '@/ui/NotLoaded';
 import { Switch } from '@/ui/Switch';
 
-type SortKey = 'featured' | 'priceLow' | 'priceHigh';
+type SortKey = 'featured' | 'priceAsc' | 'priceDesc';
 
 const sortOptions: Array<{ value: SortKey; label: string }> = [
   { value: 'featured', label: 'Featured' },
-  { value: 'priceLow', label: 'Price: low to high' },
-  { value: 'priceHigh', label: 'Price: high to low' },
+  { value: 'priceAsc', label: 'Price: low to high' },
+  { value: 'priceDesc', label: 'Price: high to low' },
 ];
 
 export default function StorePage() {
@@ -37,25 +41,22 @@ export default function StorePage() {
   const [inStockOnly, setInStockOnly] = useState(false);
   const [maxPrice, setMaxPrice] = useState<number | null>(null);
   const [filtersOpen, setFiltersOpen] = useState(false);
-  const [cartOpen, setCartOpen] = useState(false);
+  const [cartOpen, setCartOpen] = useCartOpen();
 
-  const { data: store, isLoading, isError } = useStore(businessCode);
-  const { data: products, isLoading: productsLoading } = useStoreProducts(businessCode, { search, category });
-
-  const priceCeiling = useMemo(
-    () => Math.max(100000, ...(products ?? []).map((p) => p.price)),
-    [products],
-  );
-
-  const visible = useMemo(() => {
-    let list = [...(products ?? [])];
-    if (inStockOnly) list = list.filter((p) => p.inStock);
-    if (maxPrice !== null) list = list.filter((p) => p.price <= maxPrice);
-    if (sort === 'priceLow') list.sort((a, b) => a.price - b.price);
-    if (sort === 'priceHigh') list.sort((a, b) => b.price - a.price);
-    if (sort === 'featured') list.sort((a, b) => Number(b.trending) - Number(a.trending));
-    return list;
-  }, [products, inStockOnly, maxPrice, sort]);
+  const home = useStore(businessCode);
+  const { data: store, isLoading } = home;
+  const words = useDebounced(search);
+  const priceLimit = useDebounced(maxPrice);
+  const shelf = useStoreProducts(businessCode, {
+    search: words,
+    category,
+    sort,
+    inStock: inStockOnly || undefined,
+    maxPrice: priceLimit === null ? undefined : priceLimit / 100,
+  });
+  const visible = shelf.data ?? [];
+  // up to the slider's next stop, or the dearest item drops out at the far end
+  const priceCeiling = Math.ceil(Math.max(100000, store?.maxPrice ?? 0) / 10000) * 10000;
 
   const activeFilters = (inStockOnly ? 1 : 0) + (maxPrice !== null ? 1 : 0) + (category ? 1 : 0);
 
@@ -83,9 +84,10 @@ export default function StorePage() {
     );
   }
 
-  if (isError || !store) {
+  if (!store) {
     return (
       <BuyerNotice
+        failed={home}
         icon={<Store className="size-5" />}
         title="Store not found"
         message="This link may have expired, or the seller changed their store address."
@@ -99,32 +101,11 @@ export default function StorePage() {
   }
 
   if (store.paused) {
-    return (
-      <>
-        <StoreHeader business={store.business} />
-        <EmptyState
-          className="min-h-[60dvh]"
-          icon={<Store className="size-5" />}
-          title="This store is taking a short break"
-          message={`${store.business.name} is temporarily not accepting orders. Check back soon.`}
-          action={
-            store.business.whatsapp && (
-              <a
-                href={whatsappHref(store.business.whatsapp)}
-                target="_blank"
-                rel="noreferrer"
-                className={buttonLink('secondary')}
-              >
-                <MessageCircle className="size-4" aria-hidden /> Chat on WhatsApp
-              </a>
-            )
-          }
-        />
-      </>
-    );
+    return <StorePaused business={store.business} />;
   }
 
   const servicesOnly = store.business.sells === 'services';
+  const noun = catalogWords(store.business.sells);
   const productJsonLd = visible.slice(0, 10).map((p) => ({
     '@context': 'https://schema.org',
     '@type': p.kind === 'service' ? 'Service' : 'Product',
@@ -151,7 +132,7 @@ export default function StorePage() {
         description={
           servicesOnly
             ? `See what ${store.business.name}${store.business.city ? ` in ${store.business.city}` : ''} offers and ask on WhatsApp or Instagram. No signup needed.`
-            : `Shop ${store.business.name}${store.business.city ? ` from ${store.business.city}` : ''}. Secure checkout with UPI, cards${store.business.codEnabled ? ' and cash on delivery' : ''}. No signup needed.`
+            : `Shop ${store.business.name}${store.business.city ? ` from ${store.business.city}` : ''}. ${trustLine(store.business)}${store.business.codEnabled && store.business.onlinePayment !== 'none' ? ', cash on delivery available' : ''}. No signup needed.`
         }
         path={`/s/${businessCode}`}
         jsonLd={productJsonLd}
@@ -176,7 +157,9 @@ export default function StorePage() {
                 <span>
                   <span className="font-mono font-semibold">{o.code}</span>,{' '}
                   {o.kind === 'percent' ? `${o.value}% off` : `${formatPaise(o.value)} off`}
+                  {o.kind === 'percent' && !!o.maxDiscount && ` up to ${formatPaise(o.maxDiscount)}`}
                   {o.minAmount > 0 && ` above ${formatPaise(o.minAmount)}`}
+                  {o.firstOrderOnly && ', first order only'}
                 </span>
               </span>
             ))}
@@ -273,7 +256,7 @@ export default function StorePage() {
             </Select>
           </div>
 
-          {productsLoading ? (
+          {shelf.isLoading ? (
             <div className="grid grid-cols-2 gap-x-3 gap-y-6 sm:grid-cols-3 lg:grid-cols-4">
               {Array.from({ length: 8 }, (_, i) => (
                 <div key={i}>
@@ -287,7 +270,12 @@ export default function StorePage() {
               {visible.map((p, i) => (
                 <ProductCard key={p.id} product={p} businessCode={businessCode} index={i} />
               ))}
+              <div className="col-span-full empty:hidden">
+                <LoadMore list={shelf} noun={noun.many} />
+              </div>
             </div>
+          ) : !shelf.data ? (
+            <NotLoaded />
           ) : (
             <EmptyState
               icon={<PackageSearch className="size-5" />}
@@ -325,11 +313,12 @@ export default function StorePage() {
             <p className="mb-2 text-sm font-medium text-hi">Maximum price</p>
             <input
               type="range"
-              min={0}
+              min={10000}
               max={priceCeiling}
               step={10000}
               value={maxPrice ?? priceCeiling}
-              onChange={(e) => setMaxPrice(Number(e.target.value))}
+              // the far end means any price, not a limit that happens to fit today
+              onChange={(e) => setMaxPrice(Number(e.target.value) < priceCeiling ? Number(e.target.value) : null)}
               aria-label="Maximum price"
               className="slider w-full cursor-pointer"
               style={{
@@ -374,7 +363,8 @@ export default function StorePage() {
 
           <div className="flex gap-3">
             <Button className="flex-1" onClick={() => setFiltersOpen(false)}>
-              Show {visible.length} product{visible.length !== 1 && 's'}
+              Show {visible.length}
+              {shelf.hasMore && '+'} {visible.length === 1 ? noun.one : noun.many}
             </Button>
             <Button
               variant="ghost"

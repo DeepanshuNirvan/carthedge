@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { animate, motion, useInView, useReducedMotion, useScroll, useTransform } from 'framer-motion';
 import { Instagram } from 'lucide-react';
-import { problem, seededStatLabels } from '@/strings/marketing';
+import { problem } from '@/strings/marketing';
 import { useSite } from '@/api/site';
 import { Reveal } from '../Section';
 
@@ -24,12 +24,8 @@ function CountUp({ to }: { to: number }) {
 
 /** The inbox at midnight: the same questions piling up like a lock screen nobody can clear. */
 export function Problem() {
-  const live = useSite().data?.stats;
-  // only numbers the owner entered in admin: seeded placeholders and the
-  // brief's estimates are not measured, and an unsourced stat reads as made up
-  const stats = (live ?? []).filter(
-    (s) => !seededStatLabels.includes(s.label) && !problem.stats.some((p) => p.label === s.label),
-  );
+  // only numbers the owner entered in admin: an unsourced stat reads as made up
+  const stats = useSite().data?.stats ?? [];
   const reduced = useReducedMotion();
   const pileRef = useRef<HTMLDivElement>(null);
   const { scrollYProgress } = useScroll({ target: pileRef, offset: ['start end', 'end start'] });

@@ -23,3 +23,22 @@ func TestTransitions(t *testing.T) {
 		}
 	}
 }
+
+// The courier, the packing slip and the buyer's page must all name the same cash.
+func TestCodDue(t *testing.T) {
+	for _, c := range []struct {
+		method, payment string
+		want            int
+	}{
+		{"prepaid", "pending", 0},
+		{"cod", "pending", 30000},
+		{"cod", "token_paid", 20100},
+		{"cod", "refunded", 30000}, // the token was sent back, so all of it is due again
+		{"cod", "paid", 0},
+	} {
+		o := Order{PaymentMethod: c.method, PaymentStatus: c.payment, Total: 30000, TokenAmount: 9900}
+		if got := o.CodDue(); got != c.want {
+			t.Errorf("%s, %s: due %d, want %d", c.method, c.payment, got, c.want)
+		}
+	}
+}

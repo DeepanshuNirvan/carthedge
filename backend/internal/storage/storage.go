@@ -18,6 +18,10 @@ import (
 // Store saves uploaded files. Driver is env-based: local disk or S3.
 type Store interface {
 	Save(ctx context.Context, key, contentType string, r io.Reader) (string, error)
+	// URL is where a saved key is served from.
+	URL(key string) string
+	// DeleteFolder removes every file saved under one store's code.
+	DeleteFolder(ctx context.Context, code string) error
 }
 
 func New(cfg *config.Config) (Store, error) {
@@ -59,11 +63,24 @@ func (s *localStore) Save(ctx context.Context, key, contentType string, r io.Rea
 	if err != nil {
 		return "", err
 	}
-	defer f.Close()
-	if _, err := io.Copy(f, r); err != nil {
+	_, err = io.Copy(f, r)
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		os.Remove(path) // half a photo is worse than none
 		return "", err
 	}
-	return s.baseURL + "/uploads/" + key, nil
+	return s.URL(key), nil
+}
+
+func (s *localStore) URL(key string) string { return s.baseURL + "/uploads/" + key }
+
+func (s *localStore) DeleteFolder(_ context.Context, code string) error {
+	if !filepath.IsLocal(code) || strings.ContainsAny(code, `/\`) || code == "." {
+		return fmt.Errorf("not a store folder: %q", code)
+	}
+	return os.RemoveAll(filepath.Join(s.dir, code))
 }
 
 type s3Store struct {
@@ -82,5 +99,26 @@ func (s *s3Store) Save(ctx context.Context, key, contentType string, r io.Reader
 	if err != nil {
 		return "", err
 	}
-	return s.publicURL + "/" + key, nil
+	return s.URL(key), nil
+}
+
+func (s *s3Store) URL(key string) string { return s.publicURL + "/" + key }
+
+func (s *s3Store) DeleteFolder(ctx context.Context, code string) error {
+	if code == "" {
+		return fmt.Errorf("not a store folder: %q", code)
+	}
+	pages := s3.NewListObjectsV2Paginator(s.client, &s3.ListObjectsV2Input{Bucket: aws.String(s.bucket), Prefix: aws.String(code + "/")})
+	for pages.HasMorePages() {
+		page, err := pages.NextPage(ctx)
+		if err != nil {
+			return err
+		}
+		for _, o := range page.Contents {
+			if _, err := s.client.DeleteObject(ctx, &s3.DeleteObjectInput{Bucket: aws.String(s.bucket), Key: o.Key}); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }

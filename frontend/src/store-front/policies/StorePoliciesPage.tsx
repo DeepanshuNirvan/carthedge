@@ -13,7 +13,8 @@ import { ThemeToggle } from '@/ui/ThemeToggle';
 import { Skeleton } from '@/ui/Skeleton';
 import { BuyerNotice } from '../BuyerNotice';
 
-function Section({ id, title, children }: { id: string; title: string; children: ReactNode }) {
+function Section({ id, title, hidden, children }: { id: string; title: string; hidden?: boolean; children: ReactNode }) {
+  if (hidden) return null;
   return (
     <section id={id} className="scroll-mt-24 border-t px-5 py-6 first:border-t-0 sm:px-7">
       <h2 className="text-[17px] font-semibold tracking-snug text-hi">{title}</h2>
@@ -32,9 +33,13 @@ const cancelWords: Record<string, string> = {
 
 function returnsText(p: StorePolicyPage['policies']['returns']) {
   if (p.windowDays <= 0 || (!p.exchange && !p.refund)) return null;
-  const kinds = [p.exchange && 'exchange', p.refund && 'return for a refund'].filter(Boolean).join(' or ');
-  return `You can ask for an ${kinds} within ${p.windowDays} ${p.windowDays === 1 ? 'day' : 'days'} of delivery, from your order’s tracking page.`;
+  const kinds = [p.exchange && 'an exchange', p.refund && 'a return for a refund'].filter(Boolean).join(' or ');
+  return `You can ask for ${kinds} within ${p.windowDays} ${p.windowDays === 1 ? 'day' : 'days'} of delivery, from your order’s tracking page.`;
 }
+
+/** "5%, up to ₹100" or "₹50" */
+const rate = (r: { kind: string; value: number; max: number }) =>
+  r.kind === 'percent' ? `${r.value}%${r.max > 0 ? `, up to ${formatPaise(r.max)}` : ''}` : formatPaise(r.value);
 
 /**
  * The store's public policies: returns, cancellation, shipping, payments,
@@ -43,11 +48,13 @@ function returnsText(p: StorePolicyPage['policies']['returns']) {
  */
 export default function StorePoliciesPage() {
   const { businessCode = '' } = useParams();
-  const { data, isLoading, error } = useStorePolicies(businessCode);
+  const page = useStorePolicies(businessCode);
+  const { data, isLoading } = page;
 
-  if (error)
+  if (!data && page.isError)
     return (
       <BuyerNotice
+        failed={page}
         icon={<FileX2 className="size-5" />}
         title="Store not found"
         message="This store link is not available. Check the link the seller shared with you."
@@ -57,13 +64,17 @@ export default function StorePoliciesPage() {
   const b = data?.business;
   const p = data?.policies;
   const returns = p && returnsText(p.returns);
+  // a service has nothing to ship or send back, and nobody pays for it at a door
+  const goods = b?.sells !== 'services';
+  const cod = goods && !!data?.codEnabled;
+  const payments = goods || data?.onlinePayment !== 'none';
   const address = b ? [b.address, b.city, b.state, b.pincode].filter(Boolean).join(', ') : '';
 
   return (
     <div className="flex min-h-dvh flex-col">
       <Seo
-        title={b ? `Policies — ${b.name}` : 'Store policies'}
-        description={b ? `Returns, exchanges, cancellation, shipping, payment terms and contact details for ${b.name}.` : 'Store policies'}
+        title={b ? `Policies | ${b.name}` : 'Store policies'}
+        description={b ? `${goods ? 'Returns, exchanges, cancellation, shipping, payment terms' : 'Terms'} and contact details for ${b.name}.` : 'Store policies'}
         path={`/s/${businessCode}/policies`}
       />
       <LaneGround strand={false} />
@@ -82,14 +93,13 @@ export default function StorePoliciesPage() {
         <h1 className="text-[1.75rem] font-semibold leading-tight tracking-[-0.03em] text-hi">Store policies</h1>
         <nav aria-label="On this page" className="mt-3 flex flex-wrap gap-2 text-[13px]">
           {[
-            ['returns', 'Returns and refunds'],
-            ['cancellation', 'Cancellation'],
-            ['shipping', 'Shipping'],
-            ['payments', 'Payments'],
+            ...(goods ? [['returns', 'Returns and refunds'], ['cancellation', 'Cancellation'], ['shipping', 'Shipping']] : []),
+            ...(payments ? [['payments', 'Payments']] : []),
             ...(p?.warranty || p?.terms ? [['terms', 'Terms']] : []),
+            ...(p?.faqs?.length ? [['faq', 'Questions']] : []),
             ['contact', 'Contact'],
           ].map(([id, label]) => (
-            <a key={id} href={`#${id}`} className="rounded-full px-3 py-1.5 text-mid neu hover:text-hi">
+            <a key={id} href={`#${id}`} className="rounded-full px-3.5 py-2.5 text-mid neu hover:text-hi">
               {label}
             </a>
           ))}
@@ -99,7 +109,7 @@ export default function StorePoliciesPage() {
           <Skeleton className="mt-6 h-96" />
         ) : (
           <div className="panel mt-6 overflow-hidden rounded-xl">
-            <Section id="returns" title="Returns, exchanges and refunds">
+            <Section id="returns" title="Returns, exchanges and refunds" hidden={!goods}>
               {returns ? (
                 <>
                   <p>{returns}</p>
@@ -123,13 +133,13 @@ export default function StorePoliciesPage() {
               )}
             </Section>
 
-            <Section id="cancellation" title="Cancellation">
+            <Section id="cancellation" title="Cancellation" hidden={!goods}>
               <p>{cancelWords[p.cancelBefore] ?? cancelWords['']}</p>
               {p.cancelBefore !== 'never' && <p>If you already paid, the refund is sent back to you after cancellation.</p>}
               <p>You can change your delivery address from the tracking page until the order is shipped.</p>
             </Section>
 
-            <Section id="shipping" title="Shipping and delivery">
+            <Section id="shipping" title="Shipping and delivery" hidden={!goods}>
               {p.delivery.dispatchDays > 0 && (
                 <p>
                   Orders are dispatched within {p.delivery.dispatchDays} {p.delivery.dispatchDays === 1 ? 'day' : 'days'}.
@@ -148,29 +158,29 @@ export default function StorePoliciesPage() {
               <p>Track any order with its code and your phone number on the tracking page.</p>
             </Section>
 
-            <Section id="payments" title="Payments">
+            <Section id="payments" title="Payments" hidden={!payments}>
               <p>
                 {data.onlinePayment === 'gateway'
                   ? 'Pay online by UPI or card through Razorpay.'
                   : data.onlinePayment === 'upi'
                     ? 'Pay online by UPI, straight to the store.'
                     : 'Online payment is not available right now.'}
-                {data.codEnabled && ' Cash on delivery is available.'}
+                {cod && ' Cash on delivery is available.'}
               </p>
-              {data.codEnabled && data.codFee.kind && data.codFee.value > 0 && (
+              {cod && data.codFee.kind && data.codFee.value > 0 && (
                 <p>
-                  Cash on delivery orders carry a charge of {data.codFee.kind === 'percent' ? `${data.codFee.value}%` : formatPaise(data.codFee.value)}
+                  Cash on delivery orders carry a charge of {rate(data.codFee)}
                   {data.codFee.freeAbove > 0 && `, waived above ${formatPaise(data.codFee.freeAbove)}`}.
                 </p>
               )}
-              {data.codEnabled && p.codMaxOrder > 0 && <p>Cash on delivery is available on orders up to {formatPaise(p.codMaxOrder)}.</p>}
+              {cod && p.codMaxOrder > 0 && <p>Cash on delivery is available on orders up to {formatPaise(p.codMaxOrder)}.</p>}
               {data.prepaidDiscount.kind && data.prepaidDiscount.value > 0 && data.onlinePayment !== 'none' && (
                 <p>
-                  Paying online saves {data.prepaidDiscount.kind === 'percent' ? `${data.prepaidDiscount.value}%` : formatPaise(data.prepaidDiscount.value)}
+                  Paying online saves {rate(data.prepaidDiscount)}
                   {data.prepaidDiscount.minOrder > 0 && ` on orders above ${formatPaise(data.prepaidDiscount.minOrder)}`}.
                 </p>
               )}
-              <p>Prices include GST.</p>
+              <p>Prices include all taxes.</p>
             </Section>
 
             {(p.warranty || p.terms) && (

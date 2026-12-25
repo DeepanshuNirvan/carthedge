@@ -41,9 +41,11 @@ import PrintSlips from './print/PrintSlips';
 function RequireAuth({ children }: { children: ReactNode }) {
   const authed = useAuth((s) => !!s.refreshToken);
   useSupport((s) => s.session); // re-render when a support view starts or ends
-  // signed out on the way to paying for a plan: log in, then back to that plan
-  const buy = new URLSearchParams(useLocation().search).get('buy');
-  if (!authed && !activeSupport()) return <Navigate to={buy ? `/app/login?plan=${encodeURIComponent(buy)}` : '/app/login'} replace />;
+  // signed out on the way to an order (an alert's link) or to paying for a plan: log in, then on to it
+  const from = useLocation();
+  const buy = new URLSearchParams(from.search).get('buy');
+  if (!authed && !activeSupport())
+    return <Navigate to={buy ? `/app/login?plan=${encodeURIComponent(buy)}` : '/app/login'} state={{ from }} replace />;
   return <>{children}</>;
 }
 

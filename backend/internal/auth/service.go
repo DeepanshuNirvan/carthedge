@@ -32,10 +32,10 @@ var (
 	ErrBadReset    = errors.New("invalid or expired reset token")
 	ErrTaken       = errors.New("already registered") // wrapped with the field name
 	ErrUnverified  = errors.New("verify your mobile number first")
-	ErrTrialLimit  = errors.New("too many trials started from this network today — contact sales")
-	ErrLoginLocked = errors.New("too many wrong passwords for this email — wait 15 minutes or reset your password")
+	ErrTrialLimit  = errors.New("too many trials started from this network today. Contact sales")
+	ErrLoginLocked = errors.New("too many wrong passwords for this email. Wait 15 minutes or reset your password")
 	// ErrDefaultPassword: the seeded demo login, refused in production until changed
-	ErrDefaultPassword = errors.New("this account still has its default password — reset it with Forgot password")
+	ErrDefaultPassword = errors.New("this account still has its default password. Reset it with Forgot password")
 )
 
 // the demo seller from migration 0005, whose password is public
@@ -59,7 +59,12 @@ type Service struct {
 	// onDelete runs when a seller deletes their account (billing stops
 	// autopay); set at boot to avoid an import cycle
 	onDelete func(ctx context.Context, bizID string)
+	// deleteFiles removes a purged store's uploaded photos
+	deleteFiles func(ctx context.Context, code string) error
 }
+
+// SetFilePurger wires storage in, so a purged account leaves no photos behind.
+func (s *Service) SetFilePurger(fn func(ctx context.Context, code string) error) { s.deleteFiles = fn }
 
 // SetDeleteHook lets billing react to an account being deleted.
 func (s *Service) SetDeleteHook(fn func(ctx context.Context, bizID string)) { s.onDelete = fn }
@@ -114,7 +119,7 @@ func (s *Service) SendSignupOtp(ctx context.Context, phone, email string) error 
 		return err
 	}
 	if exists {
-		return fmt.Errorf("this mobile number %w — log in instead", ErrTaken)
+		return fmt.Errorf("this mobile number %w. Log in instead", ErrTaken)
 	}
 	// the email they typed is the fallback when WhatsApp cannot deliver the code
 	return s.otp.Send(ctx, signupScope, phone, email)
@@ -196,9 +201,12 @@ func (s *Service) Register(ctx context.Context, in RegisterInput, clientIP strin
 	s.otp.Consume(ctx, signupScope, in.Phone, in.PhoneToken)
 	s.recordTrial(ctx, clientIP)
 
+	welcome := fmt.Sprintf("Your store %s is live: %s/s/%s\nYour %d-day free trial has started.", in.BusinessName, s.cfg.PublicBaseURL, code, s.cfg.TrialDays)
+	if trialUsed {
+		welcome = fmt.Sprintf("Your store %s is ready. This mobile number already had its free trial, so choose a plan to open the store: %s/app/billing", in.BusinessName, s.cfg.PublicBaseURL)
+	}
 	s.notify.Async("welcome", func() error {
-		return s.notify.Email(in.Email, "Welcome to CartHedge",
-			fmt.Sprintf("Hi %s,\n\nYour store %s is live. Your %d-day free trial has started.\nBusiness code: %s\n\n— CartHedge", in.OwnerName, in.BusinessName, s.cfg.TrialDays, code))
+		return s.notify.Email(in.Email, "Welcome to CartHedge", fmt.Sprintf("Hi %s,\n\n%s\n\nCartHedge", in.OwnerName, welcome))
 	})
 
 	tokens, err := s.issueTokens(ctx, bizID, code)
@@ -211,23 +219,22 @@ func (s *Service) Register(ctx context.Context, in RegisterInput, clientIP strin
 func (s *Service) Login(ctx context.Context, email, password string) (*Session, error) {
 	email = strings.ToLower(strings.TrimSpace(email))
 	failKey := "auth:fails:" + email
-	if cache.LoginLocked(ctx, s.rdb, failKey) {
+	if !cache.LoginTry(ctx, s.rdb, failKey) {
 		return nil, ErrLoginLocked
 	}
 	var bizID, code, name, hash, status string
 	err := s.pool.QueryRow(ctx, `select id, code, name, password_hash, status from businesses where email = $1`,
 		email).Scan(&bizID, &code, &name, &hash, &status)
 	if errors.Is(err, pgx.ErrNoRows) {
-		cache.LoginFailed(ctx, s.rdb, failKey)
 		return nil, ErrBadLogin
 	}
 	if err != nil {
 		return nil, err
 	}
 	if bcrypt.CompareHashAndPassword([]byte(hash), []byte(password)) != nil {
-		cache.LoginFailed(ctx, s.rdb, failKey)
 		return nil, ErrBadLogin
 	}
+	s.rdb.Del(ctx, failKey)
 	if s.cfg.Env == "production" && email == seedSellerEmail && password == seedSellerPassword {
 		// the demo login is printed in the repo and its migration
 		return nil, ErrDefaultPassword
@@ -246,12 +253,24 @@ func (s *Service) Login(ctx context.Context, email, password string) (*Session, 
 	return &Session{Tokens: *tokens, BusinessID: bizID, BusinessCode: code, BusinessName: name}, nil
 }
 
-// Refresh rotates the refresh token and issues a new access token. GETDEL makes
-// the rotation atomic: one refresh token can be redeemed exactly once.
+// refreshGrace keeps a used refresh token alive a little longer: two tabs opened
+// together both send it, and a phone that loses the answer sends it again.
+// Refusing the second one signed the seller out.
+const refreshGrace = time.Minute
+
+// Refresh issues a new token pair and retires the refresh token it was given.
 func (s *Service) Refresh(ctx context.Context, refreshToken string) (*Tokens, error) {
-	val, err := s.rdb.GetDel(ctx, "auth:refresh:"+refreshToken).Result()
-	if err != nil {
+	key := "auth:refresh:" + refreshToken
+	val, err := s.rdb.Get(ctx, key).Result()
+	if errors.Is(err, redis.Nil) {
 		return nil, ErrBadRefresh
+	}
+	if err != nil {
+		return nil, err // the store being down is not a reason to sign anyone out
+	}
+	// only ever shortens its life, so using it again does not extend the grace
+	if err := s.rdb.ExpireLT(ctx, key, refreshGrace).Err(); err != nil {
+		return nil, err
 	}
 	parts := strings.SplitN(val, "|", 3)
 	if len(parts) < 2 {
@@ -303,7 +322,7 @@ func (s *Service) ForgotPassword(ctx context.Context, email string) error {
 	link := s.cfg.PublicBaseURL + "/reset-password?token=" + token
 	s.notify.Async("passwordReset", func() error {
 		return s.notify.Email(email, "Reset your CartHedge password",
-			fmt.Sprintf("Hi %s,\n\nReset your password here (valid 30 minutes):\n%s\n\n— CartHedge", ownerName, link))
+			fmt.Sprintf("Hi %s,\n\nReset your password here (valid 30 minutes):\n%s\n\nCartHedge", ownerName, link))
 	})
 	return nil
 }
@@ -330,6 +349,7 @@ func (s *Service) ResetPassword(ctx context.Context, token, password string) err
 	s.rdb.Del(ctx, "auth:reset:"+token, "auth:fails:"+email)
 	// whoever held the old password may also hold a live session
 	s.rdb.Set(ctx, middleware.RevokedKey(bizID), time.Now().UnixMilli(), s.cfg.RefreshTTL)
+	s.pool.Exec(ctx, `delete from push_subscriptions where business_id=$1`, bizID)
 	return nil
 }
 

@@ -69,7 +69,7 @@ These were confirmed against the live database on 25 Oct 2026 (read-only checks)
 
 1. **Meta INR billing deadline, 31 Dec 2026.** In WhatsApp Manager → Business settings → Payment settings, check CartHedge's own WhatsApp account (the number that sends OTPs and order updates) is billed in **INR**. Meta stops delivering for India-registered accounts still billed in USD from **1 Jan 2027**: buyer OTP login would break. Ask YCloud in writing whether the seller accounts under its credit line are affected.
 2. **Set CartHedge's GSTIN** in admin → Site content → Billing (legal name, GSTIN, address, SAC 998314, rate 18). Plan prices are now **before GST**; checkout adds GST only once a GSTIN is saved (an unregistered business may not charge GST). Until then sellers pay the bare price and get a plain invoice.
-3. **Pick the AI model** in `deploy/.env`: `OPENAI_MODEL=gpt-4.1`, or `OPENAI_MODEL=gpt-5.1` with `OPENAI_REASONING_EFFORT=none`. Plans are priced for ≈₹1.30 an AI reply, which covers either. Raise the OpenAI project spend limit (it ran out on 20 Dec) and set a usage alert at 80%. The assistant's eval suites last passed on gpt-4.1-mini: re-run them on the model you choose before switching production (`go test -tags eval ./internal/ai/` with `OPENAI_MODEL` set; see `docs/qa`).
+3. **🔴 Change the AI model before 14 Jan 2027.** OpenAI switches off `gpt-4.1-mini` (what production runs on) and `gpt-4.1` that day; its named replacement is `gpt-6-luna`. In `deploy/.env` set `OPENAI_MODEL=gpt-6-luna` and `OPENAI_REASONING_EFFORT=none`, then restart the app. Tried on 25 Dec with nine calls (chat to draft, Hindi question, order summary, bargaining, returns): all right, no code change needed. It costs ≈₹0.12 an AI reply against ≈₹0.44 now. Raise the OpenAI project spend limit (it ran out on 20 Dec) and set a usage alert at 80%. The assistant's eval suites last passed on gpt-4.1-mini: re-run them on the model you choose before switching production (`go test -tags eval ./internal/ai/` with `OPENAI_MODEL` set; see `docs/qa`).
 4. `TRIAL_AI_REPLIES=200` (default) caps what a trial can spend on the model.
 5. Migration `0023_plans_v3` runs on boot: new prices, allowances, per-period AI counter, top-ups, WhatsApp add-on, empties `razorpay_plans` (old GST-inclusive amounts). Existing autopay mandates keep charging their old amount until the seller sets autopay up again; they are booked and logged as "autopay charge below the current price".
 6. Admin → AI usage now prices cached tokens and uses ₹99.5 per dollar (₹96 + ~3.5% card markup). Adjust in site_settings `aiPricing` if your bank's rate differs.
@@ -143,12 +143,13 @@ The DM assistant code is done; Meta's approvals are not. Until the app is review
 ### A5. AI — paid key and spend caps
 
 - [ ] The key in `backend/.env` is **Gemini free tier**: 5 requests/minute, ~20/day. During this pass it returned `503 high demand` and `429 quota exceeded` within minutes. On that key the assistant would go silent after a handful of buyers. **Production needs a paid key.**
-- [ ] Set `AI_PROVIDER=openai`, `OPENAI_API_KEY=…` (paid), `OPENAI_MODEL=gpt-4.1-mini` — this model passed all 18 assistant scenarios in this pass (B4). Keep a **paid** Gemini key as failover (`GEMINI_API_KEY`, `GEMINI_MODEL`, optional `GEMINI_FALLBACK_MODEL`).
+- [ ] Set `AI_PROVIDER=openai`, `OPENAI_API_KEY=…` (paid), `OPENAI_MODEL=gpt-6-luna`, `OPENAI_REASONING_EFFORT=none` (see A0b point 3; `gpt-4.1-mini`, which passed all 18 assistant scenarios in this pass, stops on 14 Jan 2027). Keep a **paid** Gemini key as failover (`GEMINI_API_KEY`, `GEMINI_MODEL`, optional `GEMINI_FALLBACK_MODEL`).
 - [ ] Set a **monthly hard spend limit** and an email alert on both provider dashboards. The app also caps per seller (60 parses/min, 40 assistant messages per chat per hour), but the provider limit is the real ceiling.
 - [ ] Watch Admin → Overview → "AI spend by seller" for the first weeks.
 
 ### A6. Product images — move off local disk
 
+- [ ] **On the Lightsail server** (since 19 Dec): photos sit on the server's own disk, survive a deploy, and `deploy/backup.sh` does not cover them, only the database. Turn on **automatic snapshots** in the Lightsail console (instance → Snapshots), or move the photos to a bucket as below.
 - [ ] Render's disk is wiped on every deploy: with `STORAGE_DRIVER=local`, **every photo a seller uploads disappears at the next deploy**. Before the first real seller:
   - Cloudflare R2 → create a bucket, enable public access (r2.dev URL or a custom domain like `img.carthedge.in`), create an API token with Object Read & Write.
   - Render env: `STORAGE_DRIVER=s3`, `S3_BUCKET=…`, `S3_REGION=auto`, `S3_ENDPOINT=https://<account-id>.r2.cloudflarestorage.com`, `S3_PUBLIC_URL=https://img.carthedge.in` (or the r2.dev URL), `AWS_ACCESS_KEY_ID=…`, `AWS_SECRET_ACCESS_KEY=…`.
@@ -159,7 +160,8 @@ The DM assistant code is done; Meta's approvals are not. Until the app is review
 - [ ] Verify `carthedge.in` with your provider (Mailtrap/Brevo/Resend/Zoho ZeptoMail): add **SPF, DKIM and a DMARC** record (`v=DMARC1; p=quarantine; rua=mailto:…`).
 - [ ] `SMTP_HOST`, `SMTP_PORT=587`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM=CartHedge <hello@carthedge.in>`, `ADMIN_EMAIL` (where enquiries and custom-plan requests go).
 - [ ] Without SMTP in production, password-reset, welcome and alert emails now fail cleanly instead of being written to the log (B2). Test "Forgot password" end to end after setting it.
-- [ ] Replace `carthedgeofficial@gmail.com` on the site with a domain address (Admin → Site content → contact) — a gmail support address reads as unofficial to sellers and to Razorpay/Meta reviewers.
+- [ ] `carthedge.in` has **no MX record** (checked 25 Dec 2026): mail sent to any `@carthedge.in` address bounces, replies to `hello@carthedge.in` included. Add mail hosting or forwarding first (Zoho Mail, Google Workspace, ImprovMX) and send yourself a test.
+- [ ] Then replace `carthedgeofficial@gmail.com` on the site with a domain address (Admin → Site content → contact; the privacy, terms and data-deletion pages follow it) — a gmail support address reads as unofficial to sellers and to Razorpay/Meta reviewers.
 
 ### A8. Hosting, database, network
 
@@ -167,7 +169,8 @@ The DM assistant code is done; Meta's approvals are not. Until the app is review
 - [ ] **Neon**: paid plan with **point-in-time restore**; use the **pooled** connection string with `sslmode=require`; do one **test restore** to a branch before launch so you know it works.
 - [ ] **Redis (Upstash)**: a plan with persistence; it holds sessions, OTPs and rate limits. If it is down the server will not boot.
 - [ ] **Cloudflare** in front of `carthedge.in` (proxied, orange cloud): SSL mode Full (strict), "Always use HTTPS", Bot Fight Mode, a rate-limit rule on `/p/*/otp`, `/api/v1/auth/*` and `/api/v1/contact`. The app trusts only the `CF-Connecting-IP` header for client IPs — do not put any other proxy in front that lets clients set it.
-- [ ] **www**: `www.carthedge.in` does not resolve today. Add `www` (CNAME) and a 301 redirect to `https://carthedge.in` — people type it, and Google treats it as a separate site.
+- [x] **www**: `www.carthedge.in` resolves, and from this version the app answers it with a 301 to `https://carthedge.in`.
+- [ ] **HTTP/2**: the live nginx offers only HTTP/1.1 (checked 25 Dec 2026). Browsers then open at most six connections to the site and every open dashboard tab keeps one for live updates, so a seller with six tabs open gets a frozen app and shop. In the same step turn on **compression**: the main script goes out at 157 kB instead of 53 kB. The commands are in the header of `deploy/nginx.conf`; do not copy that file over the live one, it would drop the HTTPS lines.
 - [ ] Uptime monitor (UptimeRobot / Better Stack) on `https://carthedge.in/healthz`, alert to your phone.
 - [ ] Error alerting: Render log alerts on `"level":"ERROR"`, or ship logs to Better Stack/Grafana. The useful ones: `channel send failed`, `dm turn failed`, `subscription webhook failed`, `notify failed`, `billing step failed`.
 - [ ] Turn on **2FA** on every account that can touch production: GitHub, Render, Neon, Upstash, Cloudflare, Razorpay, Meta Business, Google (Search Console), domain registrar, OpenAI/Gemini.

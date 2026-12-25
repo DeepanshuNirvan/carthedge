@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { motion, useMotionValueEvent, useScroll } from 'framer-motion';
 import { Instagram, MessageCircle, ShieldCheck, ShoppingBag, Share2 } from 'lucide-react';
 import type { StoreBusiness } from '@/api/types';
-import { cartCount, useCart } from '@/store/cart';
+import { cartCount, useCartItems } from '@/store/cart';
 import { cn } from '@/lib/cn';
 import { Avatar } from '@/ui/Avatar';
 import { ThemeToggle } from '@/ui/ThemeToggle';
@@ -33,8 +33,7 @@ export function StoreHeader({
   onCart?: () => void;
   quietTop?: boolean;
 }) {
-  const items = useCart((s) => s.items);
-  const count = cartCount(items);
+  const count = cartCount(useCartItems(business.code));
   const [canShare] = useState(() => typeof navigator !== 'undefined' && !!navigator.share);
   const [scrolled, setScrolled] = useState(!quietTop);
   const { scrollY } = useScroll();
@@ -126,16 +125,17 @@ export function StoreHeader({
 /** The store's own profile block, laid out like the Instagram profile the buyer just came from. */
 export function StoreProfile({ business }: { business: StoreBusiness }) {
   const place = [business.city, business.state].filter(Boolean).join(', ');
+  const ask = [business.whatsapp && 'WhatsApp', business.instagram && 'Instagram'].filter(Boolean).join(' or ');
   return (
     <section className="mx-auto w-full max-w-5xl px-4 pb-2 pt-1">
       <div className="flex items-center gap-4">
         <span className="rounded-full bg-[conic-gradient(from_200deg,rgb(var(--gold-400)),rgb(var(--jade-400)),rgb(var(--gold-400)))] p-[2.5px]">
           <span className="block rounded-full bg-bg p-[2.5px]">
-            <Avatar name={business.name} src={business.logoUrl || undefined} className="size-[4.5rem] text-xl" />
+            <Avatar name={business.name} src={business.logoUrl || undefined} className="size-18 text-xl" />
           </span>
         </span>
         <div className="min-w-0">
-          <h1 className="truncate text-[1.5rem] font-semibold leading-tight tracking-[-0.025em] text-hi">{business.name}</h1>
+          <h1 className="line-clamp-2 break-words text-[1.5rem] font-semibold leading-tight tracking-[-0.025em] text-hi">{business.name}</h1>
           {place && <p className="truncate text-sm text-low">{place}</p>}
           {/* only what CartHedge actually checks: a badge every store gets is a scammer's badge too */}
           {business.verified && (
@@ -147,7 +147,7 @@ export function StoreProfile({ business }: { business: StoreBusiness }) {
       </div>
       <p className="mt-3 text-[13px] text-mid">
         {business.sells === 'services' ? (
-          'Ask about anything here on WhatsApp or Instagram. No signup needed.'
+          ask && `Ask about anything here on ${ask}. No signup needed.`
         ) : (
           <>
             {trustLine(business)}

@@ -1,4 +1,5 @@
 import { cn } from '@/lib/cn';
+import { initials } from '@/lib/initials';
 
 const sizes = { xs: 'text-xs', sm: 'text-base', md: 'text-3xl', lg: 'text-5xl' };
 
@@ -16,12 +17,6 @@ export function NoPhoto({
   size?: keyof typeof sizes;
   className?: string;
 }) {
-  const initials = name
-    .trim()
-    .split(/\s+/)
-    .slice(0, 2)
-    .map((w) => w[0]?.toUpperCase() ?? '')
-    .join('');
   return (
     <span
       role="img"
@@ -32,7 +27,7 @@ export function NoPhoto({
       )}
     >
       <span aria-hidden className={cn('font-semibold tracking-tightest text-dim', sizes[size])}>
-        {initials}
+        {initials(name)}
       </span>
     </span>
   );

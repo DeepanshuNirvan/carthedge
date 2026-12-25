@@ -7,6 +7,7 @@ import { useOrders } from '@/api/orders';
 import { useBusiness } from '@/api/business';
 import { useEnquiries } from '@/api/enquiries';
 import { takesEnquiries } from '@/lib/catalog';
+import { initials } from '@/lib/initials';
 import { useSubscriptionInfo } from '@/api/plans';
 import { useAuth } from '@/store/auth';
 import { formatPaise, formatRupees } from '@/lib/money';
@@ -34,9 +35,9 @@ function RtoMeter() {
   const { data, isLoading } = useDashboard();
   const meter = data?.rtoMeter;
   const baseline = meter?.baselinePercent ?? 30;
-  const actual = meter?.actualPercent ?? 8;
+  const actual = meter?.actualPercent ?? 0;
   const outcomes = meter?.codOutcomes ?? 0;
-  const enoughData = !meter || outcomes >= minCodOutcomes;
+  const enoughData = outcomes >= minCodOutcomes;
   const improved = actual <= baseline;
 
   return (
@@ -124,7 +125,7 @@ function NeedsYou() {
       ? []
       : [
           {
-            to: '/app/customers',
+            to: '/app/orders?show=risk',
             icon: AlertTriangle,
             label: 'COD at risk',
             hint: 'Unconfirmed or flagged',
@@ -289,9 +290,13 @@ export default function DashboardPage() {
             ) : recentOrders && recentOrders.length > 0 ? (
               <ul className="divide-y">
                 {recentOrders.map((o) => (
-                  <li key={o.id} className="flex items-center gap-3 rounded-md px-3 py-3">
+                  <li key={o.id}>
+                    <Link
+                      to={`/app/orders?order=${o.id}`}
+                      className="flex items-center gap-3 rounded-md px-3 py-3 transition-colors hover:bg-field/5"
+                    >
                     <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-[rgb(var(--field)/0.07)] text-[12px] font-semibold text-mid">
-                      {o.customerName?.[0]?.toUpperCase() ?? '?'}
+                      {initials(o.customerName) || '?'}
                     </span>
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-sm font-medium text-hi">{o.customerName}</p>
@@ -302,6 +307,7 @@ export default function DashboardPage() {
                     </div>
                     <StatusChip status={o.status} className="hidden sm:inline-flex" />
                     <MoneyText paise={o.total} className="w-20 shrink-0 text-right text-sm font-semibold sm:w-24" />
+                    </Link>
                   </li>
                 ))}
               </ul>

@@ -5,6 +5,7 @@ import type { ProductDetail, ProductLegal } from '@/api/types';
 import { joinWaitlist, useStore, useStoreProduct } from '@/api/storefront';
 import { Seo } from '@/lib/seo';
 import { cn } from '@/lib/cn';
+import { useCartOpen } from '@/hooks/useCartOpen';
 import { useCart } from '@/store/cart';
 import { toast } from '@/store/ui';
 import { phoneSchema } from '@/lib/validators';
@@ -13,7 +14,7 @@ import { galleryFor, isPlainList, missingGroup, settledPicks, variantFor, type P
 import { OptionPicker } from './OptionPicker';
 import { StoreHeader, trustLine } from '../storefront/StoreHeader';
 import { CartSheet } from '../cart/CartSheet';
-import { BuyerNotice } from '../BuyerNotice';
+import { BuyerNotice, StorePaused } from '../BuyerNotice';
 import { MoneyText } from '@/ui/MoneyText';
 import { Button } from '@/ui/Button';
 import { Field, Input } from '@/ui/Input';
@@ -154,20 +155,23 @@ const isSizeGroup = (name: string) => /size|fit|length|waist/i.test(name);
 
 export default function ProductPage() {
   const { businessCode = '', productId = '' } = useParams();
-  const { data: store, isError: storeMissing } = useStore(businessCode);
-  const { data: product, isLoading, isError } = useStoreProduct(businessCode, productId);
+  const home = useStore(businessCode);
+  const { data: store } = home;
+  const item = useStoreProduct(businessCode, productId);
+  const { data: product, isLoading } = item;
   const add = useCart((s) => s.add);
 
   const [imageIndex, setImageIndex] = useState(0);
   const [chosen, setChosen] = useState<Picks>([]);
   const [qty, setQty] = useState(1);
-  const [cartOpen, setCartOpen] = useState(false);
+  const [cartOpen, setCartOpen] = useCartOpen();
   const [waitlistOpen, setWaitlistOpen] = useState(false);
   const [waitPhone, setWaitPhone] = useState('');
 
-  if (storeMissing) {
+  if (!store && home.isError) {
     return (
       <BuyerNotice
+        failed={home}
         icon={<Store className="size-5" />}
         title="Store not found"
         message="This link may have expired, or the seller changed their store address."
@@ -189,9 +193,12 @@ export default function ProductPage() {
     );
   }
 
-  if (isError || !product) {
+  if (store.paused) return <StorePaused business={store.business} />;
+
+  if (!product) {
     return (
       <BuyerNotice
+        failed={item}
         business={store.business}
         icon={<PackageX className="size-5" />}
         title="Product unavailable"
@@ -210,7 +217,7 @@ export default function ProductPage() {
   const variant = variantFor(product.options, product.variants, picks);
   const photos = galleryFor(product.images, product.options, picks);
   const activePrice = variant && variant.price > 0 ? variant.price : product.price;
-  const available = needsVariant ? (variant ? variant.inStock : product.inStock) : product.inStock;
+  const available = product.inStock && (!variant || variant.inStock);
   // a service is not bought here: the buyer asks about it on the chat, where the
   // business (or its assistant) takes it from there
   const isService = product.kind === 'service';
@@ -428,7 +435,9 @@ export default function ProductPage() {
       <div className="fixed inset-x-3 bottom-[calc(0.75rem+env(safe-area-inset-bottom))] z-30 mx-auto max-w-xl">
         <div className="glass-nav sheen flex items-center gap-3 rounded-full p-1.5 pl-5 shadow-float">
           <div className="min-w-0 flex-1">
-            <p className="truncate text-[11.5px] text-low">{variant?.name ?? product.name}</p>
+            <p className="truncate text-[11.5px] text-low">
+              {!available && !isService ? 'Sold out' : variant?.name ?? product.name}
+            </p>
             {isService ? (
               <p className="truncate text-[15px] font-semibold text-hi">
                 {price.prefix} <span className="tnum">{price.amount}</span> <span className="text-xs font-normal text-low">{price.unit}</span>
@@ -437,28 +446,28 @@ export default function ProductPage() {
               <MoneyText paise={activePrice * qty} className="text-[17px] font-semibold text-hi" />
             )}
           </div>
-          {isService ? (
-            !available ? (
-              <span className="flex h-[3.25rem] flex-1 items-center justify-center px-3 text-center text-[13px] font-medium text-mid">Not taking bookings right now</span>
-            ) : chat.whatsapp ? (
-              <a href={chat.whatsapp} target="_blank" rel="noreferrer" className={cn(buttonLink('primary', 'lg'), 'flex-1')}>
-                <MessageCircle className="size-4" aria-hidden /> Ask on WhatsApp
-              </a>
-            ) : chat.instagram ? (
-              <a href={chat.instagram} target="_blank" rel="noreferrer" className={cn(buttonLink('primary', 'lg'), 'flex-1')}>
-                <Instagram className="size-4" aria-hidden /> Message on Instagram
-              </a>
-            ) : (
-              <span className="flex h-[3.25rem] flex-1 items-center justify-center px-3 text-center text-[13px] font-medium text-mid">Message {store.business.name} to enquire</span>
-            )
-          ) : available ? (
+          {available && !isService ? (
             <Button size="lg" className="flex-1" onClick={addToCart}>
               Add to cart
             </Button>
-          ) : (
+          ) : !isService && store.waitlist ? (
             <Button size="lg" variant="gold" className="flex-1" icon={<BellRing className="size-4" />} onClick={() => setWaitlistOpen(true)}>
               Notify me
             </Button>
+          ) : isService && !available ? (
+            <span className="flex h-[3.25rem] flex-1 items-center justify-center px-3 text-center text-[13px] font-medium text-mid">Not taking bookings right now</span>
+          ) : chat.whatsapp ? (
+            <a href={chat.whatsapp} target="_blank" rel="noreferrer" className={cn(buttonLink('primary', 'lg'), 'flex-1')}>
+              <MessageCircle className="size-4" aria-hidden /> Ask on WhatsApp
+            </a>
+          ) : chat.instagram ? (
+            <a href={chat.instagram} target="_blank" rel="noreferrer" className={cn(buttonLink('primary', 'lg'), 'flex-1')}>
+              <Instagram className="size-4" aria-hidden /> Message on Instagram
+            </a>
+          ) : (
+            <span className="flex h-[3.25rem] flex-1 items-center justify-center px-3 text-center text-[13px] font-medium text-mid">
+              {isService ? `Message ${store.business.name} to enquire` : 'Check back soon'}
+            </span>
           )}
         </div>
       </div>

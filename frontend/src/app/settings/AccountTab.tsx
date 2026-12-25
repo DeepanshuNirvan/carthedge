@@ -237,7 +237,7 @@ function DataCard() {
             Closes your store and stops your assistant now. Your data is erased after 30 days; log in before then to restore it.
             Invoices CartHedge issued to you are kept, as tax law requires.
           </p>
-          <Button size="sm" variant="ghost" className="text-danger-ink" icon={<Trash2 className="size-4" />} onClick={() => setOpen(true)}>
+          <Button size="sm" variant="dangerGhost" icon={<Trash2 className="size-4" />} onClick={() => setOpen(true)}>
             Delete account
           </Button>
         </div>

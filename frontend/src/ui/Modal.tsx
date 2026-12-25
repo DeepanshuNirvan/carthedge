@@ -1,6 +1,6 @@
-import { useEffect, type ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { AnimatePresence, motion, useDragControls, type PanInfo } from 'framer-motion';
+import { AnimatePresence, motion, PresenceContext, useDragControls, type PanInfo } from 'framer-motion';
 import { X } from 'lucide-react';
 import { cn } from '@/lib/cn';
 import { useScrollLock } from '@/hooks/useScrollLock';
@@ -14,14 +14,30 @@ type ModalProps = {
   wide?: boolean;
 };
 
-function useEscape(open: boolean, onClose: () => void) {
+/** What a dialog owes the page behind it: that page stops scrolling, the keyboard
+ *  moves into the dialog and back to what opened it, and keys reach only the
+ *  dialog on top (Escape on a form over an order must not close the order). */
+function useDialog(open: boolean, onClose: () => void) {
+  const panel = useRef<HTMLDivElement>(null);
   useScrollLock(open);
   useEffect(() => {
     if (!open) return;
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    const onKey = (e: KeyboardEvent) => {
+      if (Array.from(document.querySelectorAll('[role=dialog]')).pop() !== panel.current) return;
+      if (e.key === 'Escape') onClose();
+      // Tab past the last field comes round again
+      if (e.key === 'Tab' && !panel.current?.contains(document.activeElement)) panel.current?.focus();
+    };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
   }, [open, onClose]);
+  useEffect(() => {
+    if (!open) return;
+    const opener = document.activeElement as HTMLElement | null;
+    panel.current?.focus({ preventScroll: true });
+    return () => opener?.focus({ preventScroll: true });
+  }, [open]);
+  return panel;
 }
 
 // dims and softly defocuses what is behind, so the sheet is the one thing in front
@@ -45,8 +61,15 @@ function Grabber({ onPointerDown }: { onPointerDown: (e: React.PointerEvent) => 
   );
 }
 
+/** Keeps what a dialog shows out of its exit. A shared pill (layoutId) that moved
+ *  while the dialog closed never reports itself gone, and the closed dialog's
+ *  layer stayed over the page: every tap was dead until a reload. */
+function DialogBody({ children }: { children: ReactNode }) {
+  return <PresenceContext.Provider value={null}>{children}</PresenceContext.Provider>;
+}
+
 export function Modal({ open, onClose, title, children, wide }: ModalProps) {
-  useEscape(open, onClose);
+  const panel = useDialog(open, onClose);
   const drag = useDragControls();
   return createPortal(
     <AnimatePresence>
@@ -61,11 +84,13 @@ export function Modal({ open, onClose, title, children, wide }: ModalProps) {
             onClick={onClose}
           />
           <motion.div
+            ref={panel}
+            tabIndex={-1}
             role="dialog"
             aria-modal
             aria-label={title}
             className={cn(
-              'glass-nav sheen relative flex max-h-[92dvh] w-full flex-col rounded-t-xl shadow-float sm:rounded-xl',
+              'glass-nav sheen relative flex max-h-[92dvh] w-full flex-col rounded-t-xl shadow-float outline-none sm:rounded-xl',
               wide ? 'sm:max-w-3xl' : 'sm:max-w-lg',
             )}
             initial={{ opacity: 0, y: 40, scale: 0.96 }}
@@ -89,7 +114,7 @@ export function Modal({ open, onClose, title, children, wide }: ModalProps) {
               </div>
             )}
             <div className="overflow-y-auto overscroll-contain p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] sm:pb-5">
-              {children}
+              <DialogBody>{children}</DialogBody>
             </div>
           </motion.div>
         </div>
@@ -107,7 +132,7 @@ export function Sheet({
   children,
   side = 'right',
 }: ModalProps & { side?: 'right' | 'bottom' }) {
-  useEscape(open, onClose);
+  const panel = useDialog(open, onClose);
   const drag = useDragControls();
   const fromRight = side === 'right';
   return createPortal(
@@ -123,11 +148,13 @@ export function Sheet({
             onClick={onClose}
           />
           <motion.div
+            ref={panel}
+            tabIndex={-1}
             role="dialog"
             aria-modal
             aria-label={title}
             className={cn(
-              'glass-nav sheen relative flex flex-col overflow-hidden shadow-float',
+              'glass-nav sheen relative flex flex-col overflow-hidden shadow-float outline-none',
               fromRight
                 ? 'h-dvh w-full max-w-xl sm:my-2 sm:mr-2 sm:h-[calc(100dvh-1rem)] sm:rounded-xl'
                 : 'max-h-[94dvh] w-full max-w-2xl rounded-t-xl',
@@ -157,7 +184,7 @@ export function Sheet({
               </IconButton>
             </div>
             <div className="flex-1 overflow-y-auto overscroll-contain p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))]">
-              {children}
+              <DialogBody>{children}</DialogBody>
             </div>
           </motion.div>
         </div>

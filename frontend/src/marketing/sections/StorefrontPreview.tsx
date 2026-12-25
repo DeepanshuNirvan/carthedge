@@ -77,7 +77,7 @@ export function StorefrontPreview() {
                 <p className="font-mono text-nano text-low">/s/ritikas-closet</p>
               </div>
               <span className="ml-auto flex items-center gap-1 rounded-full bg-jade-500/14 px-2 py-0.5 text-nano font-semibold text-jade-ink">
-                <ShieldCheck className="size-3" aria-hidden /> Verified
+                <ShieldCheck className="size-3" aria-hidden /> Mobile verified
               </span>
             </div>
             <div className="grid grid-cols-2 gap-2 p-2.5">

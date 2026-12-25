@@ -120,10 +120,15 @@ func (s *Service) Erase(ctx context.Context, bizID, id string) error {
 		{`delete from marketing_consents where business_id=$1 and phone=$2`, []any{bizID, phone}},
 		{`update customers set name='Erased customer', phone='erased-'||id::text, email='', last_address='{}'::jsonb,
 			marketing_opt_in=false, marketing_updated_at=now(), updated_at=now() where id=$1`, []any{id}},
-		{`update orders set address='{"line":"","city":"","state":"","pincode":""}'::jsonb, notes='', payment_ref=''
-			where customer_id=$1`, []any{id}},
-		// WhatsApp names a chat by the number with its country code
-		{`delete from conversations where business_id=$1 and channel='whatsapp' and contact_id in ($2, '91'||$2)`, []any{bizID, phone}},
+		// WhatsApp names a chat by the number with its country code; an
+		// Instagram chat is known only by the order that came out of it
+		{`delete from ai_drafts where business_id=$1 and (draft->>'phone' like '%'||$2 or conversation like '%'||$2||'%'
+			or order_id in (select id from orders where customer_id=$3))`, []any{bizID, phone, id}},
+		{`delete from conversations where business_id=$1 and (channel='whatsapp' and contact_id in ($2, '91'||$2)
+			or id in (select conversation_id from orders where customer_id=$3))`, []any{bizID, phone, id}},
+		{`update return_requests set note='', photos='[]'::jsonb where order_id in (select id from orders where customer_id=$1)`, []any{id}},
+		{`update orders set address='{"line":"","city":"","state":"","pincode":""}'::jsonb, notes='', payment_ref='',
+			buyer_gstin='', buyer_company='' where customer_id=$1`, []any{id}},
 		{`delete from checkout_sessions where business_id=$1 and phone=$2`, []any{bizID, phone}},
 		{`delete from waitlist where business_id=$1 and phone=$2`, []any{bizID, phone}},
 		// what they asked a service business for, with their name and number on it
@@ -206,7 +211,18 @@ func (s *Service) Patch(ctx context.Context, bizID, id, segment string, riskFlag
 	if ct.RowsAffected() == 0 {
 		return ErrNotFound
 	}
+	if riskFlagged != nil {
+		return s.markOpenCod(ctx, id, *riskFlagged)
+	}
 	return nil
+}
+
+// markOpenCod carries a buyer's risk mark onto their open COD parcels: the
+// board, the list and the dashboard read it from the order.
+func (s *Service) markOpenCod(ctx context.Context, customerID string, risky bool) error {
+	_, err := s.pool.Exec(ctx, `update orders set risk_flagged=$2 where customer_id=$1 and payment_method='cod'
+		and status in ('new','confirmed','packed','shipped')`, customerID, risky)
+	return err
 }
 
 // RecordDelivered adds delivered order value to lifetime spend.
@@ -222,7 +238,10 @@ func (s *Service) RecordRto(ctx context.Context, customerID string) error {
 		risk_flagged = (cod_refusals + 1 >= 2) or risk_flagged,
 		updated_at = now()
 		where id=$1`, customerID)
-	return err
+	if err != nil {
+		return err
+	}
+	return s.markOpenCod(ctx, customerID, true)
 }
 
 const baseSelect = `select id, name, phone, email, segment, last_address, orders_count, total_spent,

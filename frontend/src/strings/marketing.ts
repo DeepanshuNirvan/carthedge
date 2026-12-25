@@ -63,7 +63,7 @@ export const counter = {
     address: '45 Civil Lines, Delhi 110054',
     code: 'CH-4F7K2Q',
   },
-  replied: 'Replied in 4s',
+  replied: 'Replied in seconds',
   awaiting: 'Waiting for the buyer',
   confirmedByBuyer: 'Buyer said haan',
   sentInChat: 'Order code and tracking link sent in the chat',
@@ -83,30 +83,24 @@ export const problem = {
     { from: 'sana.designs', text: 'order kahan hai bhaiya' },
     { from: 'pooja_r', text: 'Do you ship to Pune?' },
   ],
-  stats: [
-    { value: 80, suffix: '%', label: 'of DMs are the same questions: price, size, COD, delivery time' },
-    { value: 30, suffix: '%', label: 'of COD orders can be refused at the door (20 to 30% is common), paid for in shipping twice' },
-    { value: 1, suffix: ' hr', label: 'left on seen is usually enough for a buyer to order from someone else' },
-  ],
 };
 
 export const autopilot = {
-  title: 'Every automation is a switch you hold',
-  sub: 'Turn on what you trust. Reply to any chat yourself and the assistant steps back on it.',
+  title: 'It runs the routine, you hold the switches',
+  sub: 'Auto-reply and auto-confirm turn on and off in one tap. Reply to any chat yourself and the assistant steps back on it.',
+  alwaysOn: 'Always on',
+  // an item with an `off` line is a real switch in Settings; the others always run
   items: [
     {
       key: 'reply',
       title: 'Auto-reply',
       on: 'Answers every DM in seconds, day and night, as your shop. Prices, sizes and stock come from your catalog, never invented.',
       off: 'Chats wait for you. The assistant still reads them and drafts orders.',
-      defaultOn: true,
     },
     {
       key: 'capture',
       title: 'Order capture',
-      on: 'Item, size, name, number and address are pulled out of the chat into an order draft.',
-      off: 'Paste any chat into the AI desk and it becomes an order card in one tap.',
-      defaultOn: true,
+      on: 'Item, size, name, number and address are pulled out of the chat into an order draft. Paste a chat from anywhere else and it does the same.',
     },
     {
       key: 'confirm',
@@ -119,30 +113,21 @@ export const autopilot = {
       key: 'status',
       title: 'Status updates',
       on: 'Confirmed, shipped and delivered go to the buyer on the same chat.',
-      off: 'You send updates yourself.',
-      defaultOn: true,
     },
     {
       key: 'cod',
       title: 'COD confirmation',
       on: 'Before a COD order ships, the buyer confirms they still want it. You can also ask for a ₹50 to ₹100 UPI advance.',
-      off: 'COD orders ship as placed.',
-      defaultOn: true,
     },
     {
       key: 'handover',
       title: 'Handover to you',
       on: 'Complaints, refunds, bargaining and bulk deals come to you with a WhatsApp alert.',
-      off: 'Always on. The assistant never argues with a buyer.',
-      defaultOn: true,
-      locked: true,
     },
     {
       key: 'followup',
       title: 'One gentle follow-up',
       on: 'If a buyer stops replying halfway through an order, they get one polite nudge and never a second.',
-      off: 'Unfinished chats stay as they are.',
-      defaultOn: true,
     },
   ],
   sampleReply: 'Haan ji, M is in stock. ₹1,499, COD available.',
@@ -245,14 +230,19 @@ export const aiDemo = {
 
 export const calculator = {
   title: 'And when COD comes back unopened',
-  sub: 'Re-confirming COD before dispatch is one of the switches above. Put in your numbers to see what it keeps.',
-  orders: 'Orders per month',
+  sub: 'Re-confirming COD before dispatch is one of the automations above. Put in your numbers to see what it keeps.',
+  orders: 'COD orders per month',
   aov: 'Average order value',
   rto: 'COD orders refused now',
-  savedLabel: 'Kept every month',
-  lossNow: 'Lost to refusals today',
+  savedLabel: 'Sales kept every month',
+  lossNow: 'Sales lost to refusals today',
   withUs: 'With COD confirmation',
-  paysFor: (times: number) => `That covers the Growth plan ${times} times over.`,
+  paysFor: (times: number) =>
+    times > 1
+      ? `That is ${times} times the price of the Growth plan.`
+      : times === 1
+        ? 'That is about the price of the Growth plan.'
+        : 'That is less than the Growth plan costs.',
   assumption: 'Assumes COD confirmation brings refusals down to about 8%. Your results depend on your buyers.',
 };
 
@@ -377,15 +367,15 @@ export const pricing = {
   perMonth: '/month',
   plusGst: (rate: number) => (rate > 0 ? `+ GST` : ''),
   perDay: (rupees: string, withGst: boolean) => `about ${rupees} a day${withGst ? ', GST included' : ''}`,
-  quotaNote: (fee: string) => `Past the quota, ${fee} an order, never more than the next plan`,
+  quotaNote: (fee: string, nextPlan: boolean) => `Past the quota, ${fee} an order${nextPlan ? ', never more than the next plan' : ''}`,
   addonsTitle: 'Add when you need it',
   addons: (whatsapp: string, ai: string, wa: string) => [
     `Your own WhatsApp number: ${whatsapp} a month on Starter and Growth, included in Pro`,
     `500 more AI replies: ${ai}, one-time, never expire`,
-    `1,000 WhatsApp offer messages: ${wa}, for broadcasts and cart reminders`,
+    `1,000 WhatsApp offer messages: ${wa}, for broadcasts and reminders on Growth and Pro`,
   ],
-  aiOut: 'AI replies run out? The assistant keeps writing orders down for you to approve, so no sale slips, and a top-up turns it back on at once.',
-  promises: ['No cut of your sales, ever', 'Extra orders never cost more than the next plan', 'GST invoice on every payment', 'Cancel any time'],
+  aiOut: 'AI replies run out? The assistant keeps drafting orders for you a while longer, every chat stays in your inbox, and a top-up turns it back on at once.',
+  promises: ['No cut of your sales, ever', 'Extra orders never cost more than the next plan', 'An invoice with every payment', 'Cancel any time'],
   gstNote: (rate: number) => (rate > 0 ? `Prices are before ${rate}% GST.` : ''),
   cta: 'Start free trial',
   buyNow: (plan: string) => `Or buy ${plan} now`,
@@ -422,34 +412,11 @@ export const guides = {
     { q: 'How does it cut COD refusals?', a: 'Before a COD order ships, the buyer re-confirms the exact order, optionally with a small UPI token. Buyers who refuse often are marked in your customer list.' },
     { q: 'What happens after the trial?', a: 'Pick a plan inside the app. Until then your data stays safe and the store simply pauses.' },
     { q: 'What counts as an order or an AI reply?', a: 'Every order your store takes counts, from chats, links or the storefront, except cancelled ones. An AI reply is one answer the assistant sends a buyer; reading a chat into an order draft counts half. Billing shows both, live.' },
-    { q: 'What if I go over my plan?', a: 'Orders keep coming in. Each extra order costs ₹2, added to your next renewal, and never more in total than moving up a plan. When AI replies run out, the assistant drafts orders for you to approve until you top up or renew.' },
+    { q: 'What if I go over my plan?', a: 'Orders keep coming in. Each extra order costs ₹2, added to your next renewal, and on Starter and Growth never more in total than moving up a plan. When AI replies run out, the assistant keeps drafting orders for a while, then waits until you top up or renew.' },
   ],
 };
 
-// The placeholders the site_settings migration seeded. Until the owner replaces them
-// in admin, they are not real customers or measured numbers, so the page must not
-// present them as such: seeded quotes are hidden, seeded stats fall back to the
-// figures stated in the product brief.
-export const seededQuotes = [
-  'RTO went from 27% to 9% in the first month. The COD confirm flow alone pays for the year.',
-  'I used to screenshot orders into a notebook. Now the DM becomes an order in one tap.',
-  'My resellers get their prices automatically. No more two price lists on WhatsApp.',
-];
-export const seededStatLabels = [
-  'of COD orders refused at the door — pure RTO loss',
-  'a week chasing "payment kar diya?" screenshots',
-  'of orders living in chat scrolls and notebooks',
-];
-
-export const testimonials = {
-  title: 'From sellers on CartHedge',
-  items: [
-    // seed fallback only; the live list comes from site_settings via the admin console
-    { quote: 'RTO went from 27% to 9% in the first month. The COD confirm flow alone pays for the year.', name: 'Ritika S.', business: 'Jaipur juttis and bags', metric: '₹31,000 saved in month one' },
-    { quote: 'I used to screenshot orders into a notebook. Now the DM becomes an order in one tap.', name: 'Farheen A.', business: 'Modest fashion, Hyderabad', metric: '4 hours saved weekly' },
-    { quote: 'My resellers get their prices automatically. No more two price lists on WhatsApp.', name: 'Devanshi P.', business: 'Silver jewellery, Rajkot', metric: '2x reseller volume' },
-  ],
-};
+export const testimonials = { title: 'From sellers on CartHedge' };
 
 // For businesses that sell a service, not a parcel. One page (/services) and one
 // section on the home page read from here. The server's no-JavaScript copy of
@@ -464,7 +431,7 @@ export const services = {
   hero: {
     title: 'Every enquiry answered',
     titleAccent: 'Every detail collected before you pick up the phone',
-    sub: "For businesses that sell a service, not a parcel. CartHedge replies in the buyer's language from your own details, asks what you need to know, and hands you the enquiry ready to quote.",
+    sub: "For businesses that sell a service, not a parcel. CartHedge replies in the buyer’s language from your own details, asks what you need to know, and hands you the enquiry ready to quote.",
     ctaPrimary: 'Start free trial',
     ctaSecondary: 'Watch a chat',
   },
@@ -501,7 +468,7 @@ export const services = {
         business: 'Phool & Parda Decor',
         handle: 'meher.k',
         messages: [
-          { from: 'buyer', text: "Hi, do you do haldi decor? What's the price?" },
+          { from: 'buyer', text: "Hi, do you do haldi decor? What’s the price?" },
           { from: 'ai', text: 'Yes, we do. The price depends on the venue and the setup, so the owner shares it once we know a little more. What is the date, and where is it?' },
           { from: 'buyer', text: "8 Feb, a farmhouse in Chattarpur, around 80 guests. I'm Meher, 99100 22110" },
           { from: 'ai', text: 'Noted, Meher. The owner will send you the price and a few ideas right here.' },
@@ -644,6 +611,6 @@ export const contact = {
     phone: 'Phone',
     message: 'What do you need?',
     submit: 'Send message',
-    success: 'Message sent. We usually reply within a day.',
+    success: 'Message sent. We reply within a working day.',
   },
 };

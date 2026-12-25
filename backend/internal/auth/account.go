@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"carthedge/internal/middleware"
+	"carthedge/internal/shop"
 
 	"golang.org/x/crypto/bcrypt"
 )
@@ -43,8 +44,12 @@ func (s *Service) ChangePassword(ctx context.Context, bizID, current, next strin
 }
 
 // EndOtherSessions signs out every device but the caller's: all tokens issued
-// before now stop working, and the caller is handed new ones.
+// before now stop working, and the caller is handed new ones. Phone alerts name
+// buyers, so they stop everywhere too; the caller's app turns its own back on.
 func (s *Service) EndOtherSessions(ctx context.Context, bizID, code string) (*Tokens, error) {
+	if _, err := s.pool.Exec(ctx, `delete from push_subscriptions where business_id=$1`, bizID); err != nil {
+		return nil, err
+	}
 	if err := s.rdb.Set(ctx, middleware.RevokedKey(bizID), time.Now().UnixMilli(), s.cfg.RefreshTTL).Err(); err != nil {
 		return nil, err
 	}
@@ -91,10 +96,10 @@ func (s *Service) ScheduleDeletion(ctx context.Context, bizID, password, confirm
 	if s.onDelete != nil {
 		s.onDelete(ctx, bizID)
 	}
-	purgeOn := time.Now().Add(deletionGrace).Format("2 Jan 2006")
+	purgeOn := time.Now().Add(deletionGrace).In(shop.IST).Format("2 Jan 2006")
 	s.notify.Async("accountDeleted", func() error {
 		return s.notify.Email(email, "Your CartHedge account is scheduled for deletion",
-			fmt.Sprintf("Hi %s,\n\nYour store %s is closed and its data will be permanently deleted on %s.\nChanged your mind? Log in before then and choose Restore: %s/app/login\n\n— CartHedge",
+			fmt.Sprintf("Hi %s,\n\nYour store %s is closed and its data will be permanently deleted on %s.\nChanged your mind? Log in before then and choose Restore: %s/app/login\n\nCartHedge",
 				owner, code, purgeOn, s.cfg.PublicBaseURL))
 	})
 	return nil
@@ -136,22 +141,29 @@ func (s *Service) trialUsed(ctx context.Context, phone string) bool {
 // an empty shell so CartHedge's own billing records (subscription payments
 // and their GST invoices, which the law makes us keep) still point somewhere.
 func (s *Service) PurgeDeleted(ctx context.Context) (int, error) {
-	rows, err := s.pool.Query(ctx, `select id, phone from businesses where status='deleted'
+	rows, err := s.pool.Query(ctx, `select id, phone, code from businesses where status='deleted'
 		and deleted_at < now() - make_interval(secs => $1) limit 20`, deletionGrace.Seconds())
 	if err != nil {
 		return 0, err
 	}
-	type due struct{ id, phone string }
+	type due struct{ id, phone, code string }
 	var list []due
 	for rows.Next() {
 		var d due
-		if rows.Scan(&d.id, &d.phone) == nil {
+		if rows.Scan(&d.id, &d.phone, &d.code) == nil {
 			list = append(list, d)
 		}
 	}
 	rows.Close()
 	done := 0
 	for _, d := range list {
+		// files first: a failure here is retried next run, while the code that names their folder is still known
+		if s.deleteFiles != nil {
+			if err := s.deleteFiles(ctx, d.code); err != nil {
+				s.log.Error("account files not deleted", "businessId", d.id, "err", err)
+				continue
+			}
+		}
 		if err := s.purge(ctx, d.id, d.phone); err != nil {
 			s.log.Error("account purge failed", "businessId", d.id, "err", err)
 			continue
@@ -233,8 +245,8 @@ var exportTables = []struct {
 		(select coalesce(json_agg(json_build_object('direction', m.direction, 'author', m.author, 'body', m.body, 'at', m.created_at)
 			order by m.created_at), '[]') from conversation_messages m where m.conversation_id = c.id) as messages
 		from conversations c where c.business_id=$1 order by c.created_at`, false},
-	{"billing", `select p.amount, p.status, p.created_at, p.notes->>'planCode' as plan from payments p
-		where p.business_id=$1 and p.kind='subscription' order by p.created_at`, false},
+	{"billing", `select p.amount, p.status, p.created_at, p.notes->>'planCode' as plan, p.notes->>'pack' as topup from payments p
+		where p.business_id=$1 and p.kind in ('subscription','topup') order by p.created_at`, false},
 }
 
 // Export writes everything the seller has in CartHedge as one JSON document.

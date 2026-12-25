@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { BadgeCheck, Banknote, CreditCard, MapPinOff, ShieldCheck, Smartphone, Tag, Truck } from 'lucide-react';
+import { BadgeCheck, Banknote, CreditCard, MapPinOff, PackageX, ShieldCheck, Smartphone, Tag, Truck, Wallet } from 'lucide-react';
 import type { Address, CheckoutInfo, MarketingConsent, OnlinePayment, OrderRef, PlacedOrder, Quote } from '@/api/types';
 import {
   buyerPay,
@@ -14,8 +14,9 @@ import {
   verifyOtp,
   type BuyerOrderInput,
 } from '@/api/storefront';
+import { ApiError } from '@/api/http';
 import { useRazorpay } from '@/hooks/useRazorpay';
-import { addressSchema, phoneSchema } from '@/lib/validators';
+import { addressSchema, emailSchema, phoneSchema } from '@/lib/validators';
 import { toast } from '@/store/ui';
 import { cn } from '@/lib/cn';
 import { MoneyText } from '@/ui/MoneyText';
@@ -24,6 +25,7 @@ import { Spinner } from '@/ui/Spinner';
 import { buttonLink } from '@/ui/buttonLink';
 import { Button } from '@/ui/Button';
 import { Field, Input, Textarea } from '@/ui/Input';
+import { EmptyState } from '@/ui/EmptyState';
 import { Stepper } from '@/ui/Stepper';
 import { UpiPayPanel } from './UpiPayPanel';
 
@@ -48,19 +50,35 @@ const stepIndex: Record<Step, number> = { details: 0, otp: 1, payment: 2, done: 
 const emptyAddress: Address = { line: '', city: '', state: '', pincode: '' };
 const gstinShape = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/;
 
-export function CheckoutFlow({ ctx, onDone }: { ctx: CheckoutContext; onDone: () => void }) {
+// What the buyer typed, for this tab: a stray tap outside, or a page the phone
+// reloads while they read the code in WhatsApp, must not cost them the form.
+const DRAFT = 'carthedge-checkout';
+const readDraft = (): Partial<{ name: string; phone: string; email: string; address: Address; notes: string }> => {
+  try {
+    return JSON.parse(sessionStorage.getItem(DRAFT) ?? '{}');
+  } catch {
+    return {}; // storage is blocked: the form starts empty
+  }
+};
+
+/** onDone: the order exists, paid or not. onBack: to the items, when the shop cannot fill them as asked. */
+export function CheckoutFlow({ ctx, onDone, onBack }: { ctx: CheckoutContext; onDone: () => void; onBack: () => void }) {
+  const { state } = useLocation();
   const [step, setStep] = useState<Step>('details');
   const [busy, setBusy] = useState(false);
-  const [name, setName] = useState('');
-  const [phone, setPhone] = useState('');
-  const [email, setEmail] = useState('');
-  const [address, setAddress] = useState<Address>(emptyAddress);
-  const [notes, setNotes] = useState('');
+  const [draft] = useState(readDraft);
+  const [name, setName] = useState(draft.name ?? '');
+  const [phone, setPhone] = useState(draft.phone ?? '');
+  const [email, setEmail] = useState(draft.email ?? '');
+  const [address, setAddress] = useState<Address>(draft.address ?? emptyAddress);
+  const [notes, setNotes] = useState(draft.notes ?? '');
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [otp, setOtp] = useState('');
   const [resendIn, setResendIn] = useState(0);
   const [orderToken, setOrderToken] = useState('');
   const [placed, setPlaced] = useState<PlacedOrder | null>(null);
+  const [paid, setPaid] = useState(false);
+  const [problem, setProblem] = useState('');
   // set when the seller collects on UPI instead of a gateway
   const [upiInfo, setUpiInfo] = useState<CheckoutInfo | null>(null);
   const otpRef = useRef<HTMLInputElement>(null);
@@ -76,6 +94,16 @@ export function CheckoutFlow({ ctx, onDone }: { ctx: CheckoutContext; onDone: ()
   // WhatsApp offers: an unticked box with the store's own wording, shown once the number is verified
   const [marketing, setMarketing] = useState<MarketingConsent | null>(null);
   const [offers, setOffers] = useState(false);
+
+  useEffect(() => {
+    try {
+      // ordered: the next one to use this phone may be someone else
+      if (placed) sessionStorage.removeItem(DRAFT);
+      else sessionStorage.setItem(DRAFT, JSON.stringify({ name, phone, email, address, notes }));
+    } catch {
+      // storage is blocked: nothing is kept
+    }
+  }, [placed, name, phone, email, address, notes]);
 
   const openRazorpay = useRazorpay();
 
@@ -100,6 +128,18 @@ export function CheckoutFlow({ ctx, onDone }: { ctx: CheckoutContext; onDone: ()
     setQuote(q);
     return q;
   };
+
+  // a cart the shop cannot fill is said at once, with the way back to the items
+  const checkCart = (token?: string) =>
+    loadQuote('', token).catch((e) => {
+      if (e instanceof ApiError && e.status === 400) setProblem(e.message);
+    });
+
+  // before any typing, not after the address and the code
+  useEffect(() => {
+    checkCart();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const applyCoupon = async () => {
     const code = coupon.trim().toUpperCase();
@@ -137,6 +177,7 @@ export function CheckoutFlow({ ctx, onDone }: { ctx: CheckoutContext; onDone: ()
     if (name.trim().length < 2 || !/\p{L}/u.test(name)) next.name = 'Tell us who to deliver to';
     const phoneResult = phoneSchema.safeParse(phone);
     if (!phoneResult.success) next.phone = phoneResult.error.issues[0].message;
+    if (email.trim() && !emailSchema.safeParse(email).success) next.email = 'Enter a valid email, or leave it empty';
     const addressResult = addressSchema.safeParse(address);
     if (!addressResult.success) {
       for (const issue of addressResult.error.issues) next[String(issue.path[0])] = issue.message;
@@ -152,6 +193,7 @@ export function CheckoutFlow({ ctx, onDone }: { ctx: CheckoutContext; onDone: ()
     try {
       await sendOtp(ctx.businessCode, cleanPhone, email || undefined);
       setPhone(cleanPhone);
+      setOtp('');
       setStep('otp');
       setResendIn(30);
       setTimeout(() => otpRef.current?.focus(), 320);
@@ -163,14 +205,14 @@ export function CheckoutFlow({ ctx, onDone }: { ctx: CheckoutContext; onDone: ()
   };
 
   const confirmOtp = async () => {
-    if (otp.length < 4) return;
+    if (otp.length < 6) return;
     setBusy(true);
     try {
       const res = await verifyOtp(ctx.businessCode, phone, otp, { items: ctx.items, linkToken: ctx.linkToken });
       setOrderToken(res.orderToken);
       setMarketing(res.marketing ?? null);
       // a verified buyer gets their own price (reseller) and coupon limits
-      loadQuote('', res.orderToken).catch(() => setQuote(null));
+      checkCart(res.orderToken);
       // repeat buyers get their saved details back
       if (res.prefill) {
         if (res.prefill.name && !name) setName(res.prefill.name);
@@ -185,8 +227,26 @@ export function CheckoutFlow({ ctx, onDone }: { ctx: CheckoutContext; onDone: ()
     }
   };
 
+  // pays for an order that exists: all of it, or a COD order's token
+  const pay = async (order: PlacedOrder) => {
+    const info = await buyerPay(order.orderCode, order.next === 'pay' ? 'order' : 'token');
+    if (info.mode === 'upi') {
+      // no gateway on this seller: the buyer transfers to their UPI ID and reports it
+      setUpiInfo(info);
+      return;
+    }
+    const res = await openRazorpay(info, { name, contact: phone, email });
+    await buyerVerifyPayment({
+      razorpayOrderId: res.razorpay_order_id,
+      razorpayPaymentId: res.razorpay_payment_id,
+      signature: res.razorpay_signature,
+    });
+    setPaid(true);
+  };
+
   const placeOrder = async () => {
     setBusy(true);
+    let order: PlacedOrder | undefined;
     try {
       const input: BuyerOrderInput = {
         orderToken,
@@ -202,56 +262,42 @@ export function CheckoutFlow({ ctx, onDone }: { ctx: CheckoutContext; onDone: ()
         buyerCompany: gstOpen && buyerCompany.trim() ? buyerCompany.trim() : undefined,
         marketingOptIn: offers || undefined,
       };
-      const order = ctx.linkToken
+      order = ctx.linkToken
         ? await placeLinkOrder(ctx.businessCode, ctx.linkToken, input)
         : await placeStoreOrder(ctx.businessCode, input);
       setPlaced(order);
-
-      if (order.next === 'pay') {
-        const info = await buyerPay(order.orderCode, 'order');
-        if (info.mode === 'upi') {
-          // no gateway on this seller — buyer transfers to their VPA and reports it
-          setUpiInfo(info);
-          setStep('done');
-          onDone();
-          return;
-        }
-        const res = await openRazorpay(info, { name, contact: phone, email });
-        await buyerVerifyPayment({
-          razorpayOrderId: res.razorpay_order_id,
-          razorpayPaymentId: res.razorpay_payment_id,
-          signature: res.razorpay_signature,
-        });
-      }
-      setStep('done');
-      onDone();
+      if (order.next === 'pay') await pay(order);
     } catch (e) {
-      // order may exist even if payment failed — tracking still works
-      toast('error', 'Payment not completed', e instanceof Error ? e.message : 'You can retry from the tracking page.');
-      if (placed) setStep('done');
+      const msg = e instanceof Error ? e.message : undefined;
+      if (!order && e instanceof ApiError && e.status === 401) {
+        // the code is good for 15 minutes: prove the number again, everything typed is kept
+        toast('error', 'Verify your number again', 'Your code has expired. Tap Continue for a new one.');
+        setStep('details');
+      } else {
+        toast('error', order ? 'Payment not completed' : 'Order not placed', msg);
+        // refused: the last piece may have just sold, or the coupon run out
+        if (!order && e instanceof ApiError && e.status === 400) checkCart();
+      }
     } finally {
       setBusy(false);
     }
+    // placed, paid or not: from here it is paid for or tracked, never placed a second time
+    if (order) {
+      setStep('done');
+      onDone();
+    }
   };
 
-  const payCodToken = async () => {
+  const payPlaced = async () => {
     if (!placed) return;
     setBusy(true);
     try {
-      const info = await buyerPay(placed.orderCode, 'token');
-      if (info.mode === 'upi') {
-        setUpiInfo(info);
-        return;
-      }
-      const res = await openRazorpay(info, { name, contact: phone });
-      await buyerVerifyPayment({
-        razorpayOrderId: res.razorpay_order_id,
-        razorpayPaymentId: res.razorpay_payment_id,
-        signature: res.razorpay_signature,
-      });
-      toast('success', 'Token paid', 'Your order is now confirmed for delivery.');
+      await pay(placed);
     } catch (e) {
-      toast('error', 'Token payment failed', e instanceof Error ? e.message : undefined);
+      const msg = e instanceof Error ? e.message : '';
+      // paid a moment ago, but the window closed before it said so: the server found it
+      if (msg.includes('already paid')) setPaid(true);
+      else toast('error', 'Payment not completed', msg || undefined);
     } finally {
       setBusy(false);
     }
@@ -263,6 +309,20 @@ export function CheckoutFlow({ ctx, onDone }: { ctx: CheckoutContext; onDone: ()
     exit: { opacity: 0, x: -28 },
     transition: { duration: 0.26, ease: [0.16, 1, 0.3, 1] as const },
   };
+
+  if (problem) {
+    return (
+      <EmptyState
+        icon={<PackageX className="size-5" />}
+        title="Not available as chosen"
+        message={`${problem.charAt(0).toUpperCase()}${problem.slice(1)}. Change your items to go on.`}
+        action={<Button onClick={onBack}>Change items</Button>}
+      />
+    );
+  }
+
+  // the order is saved, but the buyer closed the payment window or it failed
+  const unpaid = placed?.next === 'pay' && !paid && !upiInfo;
 
   return (
     <div className="flex flex-col gap-5">
@@ -285,7 +345,7 @@ export function CheckoutFlow({ ctx, onDone }: { ctx: CheckoutContext; onDone: ()
                 onChange={(e) => setPhone(e.target.value)}
               />
             </Field>
-            <Field label="Email" optional>
+            <Field label="Email" optional error={errors.email}>
               <Input type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} />
             </Field>
             <Field label="Delivery address" error={errors.line}>
@@ -375,7 +435,7 @@ export function CheckoutFlow({ ctx, onDone }: { ctx: CheckoutContext; onDone: ()
                 className="h-14 text-center text-2xl font-semibold tracking-[0.55em] tnum"
               />
             </Field>
-            <Button size="lg" loading={busy} disabled={otp.length < 4} onClick={confirmOtp}>
+            <Button size="lg" loading={busy} disabled={otp.length < 6} onClick={confirmOtp}>
               Verify
             </Button>
             <button
@@ -594,14 +654,32 @@ export function CheckoutFlow({ ctx, onDone }: { ctx: CheckoutContext; onDone: ()
             transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
             className="flex flex-col items-center gap-4 py-6 text-center"
           >
-            <SuccessMark />
+            {unpaid ? (
+              <span className="flex size-18 items-center justify-center rounded-full bg-gold-400/14">
+                <Wallet className="size-8 text-gold-ink" aria-hidden />
+              </span>
+            ) : (
+              <SuccessMark />
+            )}
             <div>
-              <h3 className="text-d4 font-semibold text-hi">Order placed</h3>
+              <h3 className="text-d4 font-semibold text-hi">{unpaid ? 'Payment not finished' : 'Order placed'}</h3>
               <p className="mt-1 text-sm text-mid">
                 Order <span className="font-mono font-medium text-hi">{placed.orderCode}</span>,{' '}
                 <MoneyText paise={placed.total} className="font-semibold text-hi" />
+                {placed.next === 'pay' && paid && ' paid'}
               </p>
             </div>
+
+            {unpaid && (
+              <div className="w-full">
+                <Button size="lg" className="w-full" loading={busy} onClick={payPlaced}>
+                  Pay <MoneyText paise={placed.total} className="font-semibold" />
+                </Button>
+                <p className="mt-3 text-xs leading-relaxed text-low">
+                  Your items are held for 48 hours. You can also pay later from the order page.
+                </p>
+              </div>
+            )}
 
             {upiInfo && (
               <div className="w-full">
@@ -609,7 +687,12 @@ export function CheckoutFlow({ ctx, onDone }: { ctx: CheckoutContext; onDone: ()
               </div>
             )}
 
-            {placed.next === 'codPending' && (
+            {placed.next === 'codPending' && paid && (
+              <p className="w-full rounded-lg bg-jade-500/10 p-4 text-sm text-jade-ink">
+                <MoneyText paise={placed.tokenAmount} /> token paid. Your order is confirmed for delivery.
+              </p>
+            )}
+            {placed.next === 'codPending' && !paid && (
               <div className="w-full rounded-lg bg-gold-400/10 p-4 text-left shadow-[inset_0_0_0_1px_rgb(var(--gold-400)/0.25)]">
                 <p className="text-sm font-medium text-gold-ink">One last step</p>
                 <p className="mt-1 text-xs leading-relaxed text-mid">
@@ -622,15 +705,16 @@ export function CheckoutFlow({ ctx, onDone }: { ctx: CheckoutContext; onDone: ()
                     </>
                   )}
                 </p>
-                {placed.tokenAmount > 0 && (
-                  <Button variant="gold" size="sm" className="mt-3" loading={busy} onClick={payCodToken}>
+                {placed.tokenAmount > 0 && !upiInfo && (
+                  <Button variant="gold" size="sm" className="mt-3" loading={busy} onClick={payPlaced}>
                     Pay <MoneyText paise={placed.tokenAmount} className="font-semibold" /> token
                   </Button>
                 )}
               </div>
             )}
 
-            <Link to={`/o/${placed.orderCode}`} state={{ phone }} className={buttonLink('secondary')}>
+            {/* it takes the open cart's place in the history: Back lands on the shop, not on an empty cart */}
+            <Link to={`/o/${placed.orderCode}`} state={{ phone }} replace={state?.cart === true} className={buttonLink('secondary')}>
               Track this order
             </Link>
           </motion.div>

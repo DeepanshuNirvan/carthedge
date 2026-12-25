@@ -22,6 +22,7 @@ import { Button } from '@/ui/Button';
 import { Badge } from '@/ui/Badge';
 import { Switch } from '@/ui/Switch';
 import { Avatar } from '@/ui/Avatar';
+import { Modal } from '@/ui/Modal';
 import { SkeletonRows } from '@/ui/Skeleton';
 import { Tabs } from '@/ui/Tabs';
 import { PoliciesTab } from './PoliciesTab';
@@ -54,6 +55,7 @@ function ChannelRow({ channel }: { channel: 'whatsapp' | 'instagram' }) {
   const assisted = channel === 'whatsapp' && !existing && !data?.whatsappChannel;
   const [open, setOpen] = useState(false);
   const [starting, setStarting] = useState(false);
+  const [leaving, setLeaving] = useState(false);
   const [externalId, setExternalId] = useState('');
   const [accessToken, setAccessToken] = useState('');
   const meta = channelMeta[channel];
@@ -144,7 +146,7 @@ function ChannelRow({ channel }: { channel: 'whatsapp' | 'instagram' }) {
             ) : (
               <Badge tone="danger">Needs reconnect</Badge>
             )}
-            <Button variant="ghost" size="sm" loading={disconnect.isPending} onClick={() => disconnect.mutate(channel)}>
+            <Button variant="ghost" size="sm" onClick={() => setLeaving(true)}>
               Disconnect
             </Button>
           </>
@@ -228,6 +230,32 @@ function ChannelRow({ channel }: { channel: 'whatsapp' | 'instagram' }) {
           </Button>
         </div>
       )}
+      <Modal open={leaving} onClose={() => setLeaving(false)} title={`Disconnect ${meta.label}`}>
+        <p className="text-sm text-mid">
+          The assistant stops answering your {meta.label} messages right away, and new ones no longer become order
+          drafts. Your orders and buyers stay. You can connect it again later.
+        </p>
+        <div className="mt-5 flex gap-3">
+          <Button
+            variant="danger"
+            loading={disconnect.isPending}
+            onClick={() =>
+              disconnect.mutate(channel, {
+                onSuccess: () => {
+                  toast('success', `${meta.label} disconnected`);
+                  setLeaving(false);
+                },
+                onError: (e) => toast('error', 'Could not disconnect', e.message),
+              })
+            }
+          >
+            Disconnect
+          </Button>
+          <Button variant="ghost" onClick={() => setLeaving(false)}>
+            Keep it connected
+          </Button>
+        </div>
+      </Modal>
     </div>
   );
 }
@@ -306,8 +334,8 @@ function ProfileSection() {
         { logoUrl },
         { onSuccess: () => toast('success', 'Logo updated'), onError: (e) => toast('error', 'Logo not saved', e.message) },
       );
-    } catch {
-      toast('error', 'Logo upload failed');
+    } catch (e) {
+      toast('error', 'Logo upload failed', e instanceof Error ? e.message : undefined);
     }
   };
 
@@ -331,10 +359,19 @@ function ProfileSection() {
         noValidate
       >
         <div className="flex items-center gap-4 sm:col-span-2">
-          <Avatar name={business.name} src={business.logoUrl || undefined} className="size-14" />
-          <label className="cursor-pointer text-sm font-medium text-jade-ink hover:underline">
+          <Avatar name={business.name} src={business.logoUrl || undefined} className="size-14 text-lg" />
+          <label className="relative -my-2 -ml-2 cursor-pointer rounded-md p-2 text-sm font-medium text-jade-ink hover:underline">
             Change logo
-            <input type="file" accept="image/*" hidden onChange={(e) => e.target.files?.[0] && onLogo(e.target.files[0])} />
+            <input
+              type="file"
+              accept="image/*"
+              className="sr-only"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                e.target.value = ''; // after a failed try the same photo can be picked again
+                if (file) onLogo(file);
+              }}
+            />
           </label>
         </div>
         <div className="sm:col-span-2">
@@ -496,7 +533,7 @@ function PaymentsSection() {
               inputMode="decimal"
               defaultValue={business.shippingFee ? paiseToRupees(business.shippingFee) : '0'}
               onBlur={(e) => {
-                const paise = rupeesToPaise(e.target.value);
+                const paise = e.target.value === '' ? 0 : rupeesToPaise(e.target.value);
                 if (paise === null) return toast('error', 'Invalid shipping fee');
                 if (paise !== business.shippingFee) quickSave({ shippingFee: paise }, 'Shipping fee saved');
               }}
@@ -560,9 +597,14 @@ export default function SettingsPage() {
           <PaymentsSection />
           <CheckoutCharges />
         </div>
-        <p className="mt-5 flex flex-wrap items-center gap-2 px-1 text-xs text-low">
-          <Landmark className="size-3.5" /> CartHedge never holds your money, Razorpay and UPI settle straight to you.
-          <Store className="ml-3 size-3.5" /> Store pauses automatically if your subscription lapses.
+        <p className="mt-5 flex flex-wrap gap-x-6 gap-y-2 px-1 text-xs text-low">
+          <span className="flex gap-2">
+            <Landmark className="mt-px size-3.5 shrink-0" /> CartHedge never holds your money. Razorpay and UPI settle
+            straight to you.
+          </span>
+          <span className="flex gap-2">
+            <Store className="mt-px size-3.5 shrink-0" /> Your store pauses by itself if your subscription lapses.
+          </span>
         </p>
       </div>
       <div hidden={tab !== 'gst'}>

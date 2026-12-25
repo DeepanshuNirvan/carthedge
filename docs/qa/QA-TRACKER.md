@@ -210,16 +210,93 @@ Verified, no change needed: bad/forged/other-seller signatures refused; replayed
 
 Follow-up the same day (owner asks): **Shiprocket hidden** — migration `0022_hide_shiprocket.sql` drops "Courier handoff through Shiprocket" from Pro's features and rewrites the courier FAQ (only while it still says Shiprocket); pricing fallback and the "Courier and tracking" feature copy no longer promise it; the order drawer no longer pre-fills "Shiprocket" and needs a courier name to ship (an empty name was the aggregator path). The `courier` capability, `POST /orders/{id}/ship` and `internal/courier` are untouched. **Direct buy** — every pricing card has "Or buy <plan> now" → `/app/register?plan=` (or `/app/login?plan=`) → `/app/billing?buy=` → a "Buy <plan>" prompt with the amount and the date the plan will run to (same rule as the server: 30 days added to what is left, or to today) → Razorpay. Signed-in visitors skip straight to Billing; a session that expires on the way keeps the plan through login; an unknown plan code is dropped. No backend change: an account is still needed to bill. Verified in the browser end to end (signup → prompt → checkout → Growth active to the shown date), expired seller, bogus plan, phone width; 162 API checks re-run green.
 
-Known limits: a 3-day autopay grace lets a seller whose charge finally fails keep the store 3 days unpaid; two simultaneous claims with one UTR both pass (the seller still verifies each).
+Known limits: a 3-day autopay grace lets a seller whose charge finally fails keep the store 3 days unpaid; ~~two simultaneous claims with one UTR both pass~~ (closed 25 Dec, BUG-184).
+
+### End-to-end pass, 25 Dec 2026 (isolated stack, fake Razorpay/YCloud/AI, 25 real AI calls)
+
+Everything below is fixed and tested in the working tree, uncommitted and not deployed. Migrations `0025_monthly_quota.sql`, `0026_site_copy.sql` and `0027_unfinished_turns.sql` ship with it and run at the first start.
+
+- **BUG-138 (P0)** A dialog with tabs (New share link, product form) left an invisible layer over the page after it closed: every tap was dead until a reload. `ui/Modal.tsx`
+- **BUG-139 (P0)** Shops with more than 20 products showed buyers only 20, and sort and price filter covered only those. `publicapi/store.go`, `StorePage.tsx`
+- **BUG-140 (P0)** A connection dropped while placing an order could end in a second order. `otp/otp.go`, `publicapi/handler.go`
+- **BUG-141 (P0)** After a returned COD token the app allowed refunding too much. `aftersale/refunds.go`, `TestPaidSQL`
+- **BUG-142** A Razorpay script that failed to load once blocked every later payment until a reload. `useRazorpay.ts`
+- **BUG-143** Coupons kept working after a move to a plan without them. `product/offer.go`
+- **BUG-144** Two tabs opened together signed the seller out. `auth/service.go` (one-minute refresh grace)
+- **BUG-145** Billing: paid days carried on a plan change, monthly quotas on long periods, late webhooks no longer revive a cancelled autopay, suspension cancels autopay, admin revenue counts. `payment/service.go`, `plan/*`, `admin/service.go`
+- **BUG-146** A paused shop still sold from its product pages; another shop's cart could show in a store. `BuyerNotice.tsx`, `store/cart.ts`
+- **BUG-147** Waiting AI drafts vanished from the desk, and the inbox stopped at 20 chats. `ai/service.go`, `api/messaging.ts`
+- **BUG-148** A risk mark on a customer did not reach their open orders. `customer/service.go`
+- **BUG-149** A second back-in-stock sign-up was dropped; Starter shops offered a Notify button the server refused. `product/service.go`, `ProductPage.tsx`
+- **BUG-150** One slow AI turn held up other chats; now 16 at once. `messaging/service.go`
+- **BUG-151** Security: parallel password guesses could pass the lock, OAuth errors printed secrets to the log, erasing a customer left drafts, chats and return photos. `cache/cache.go`, `messaging/oauth.go`, `customer/service.go`
+- **BUG-152** The COD confirm page did not show what was being accepted; resends made several links. `order/service.go`, `CodConfirmPage.tsx`
+- **BUG-153** Bare grids overflowed on phones. `index.css` base rule, so marketing and admin need a fresh look
+- **BUG-154** Policies page: service shops promised shipping, returns and COD; "an return"; percent caps missing. `StorePoliciesPage.tsx`
+- **BUG-155** A failed load looked like an empty shop, offline requests waited unseen, and an unloaded plan showed an upgrade offer. `ui/NotLoaded.tsx`, `main.tsx`, `api/plans.ts`
+
+**Website**
+
+- **BUG-156 (P0)** The home page crashed for addresses ending in `#_=_`, `#123` or `#!`; Facebook adds the first one to links. `marketing/useLenis.ts`
+- **BUG-157 (P0)** The live home page showed made-up statistics and testimonials and an old FAQ from seeded rows, and some copy promised what the product does not do. `0026_site_copy.sql` (only touches rows that still equal the seed), `strings/marketing.ts`, `strings/solutions.json`, `api/site.ts`
+- **BUG-158** At 1280 px the hidden labels of the scroll guide took the clicks on the left column, "Start free trial" among them. `marketing/Strand.tsx`
+- **BUG-159** Turning a tablet with the menu open left the page locked; the contact form sent only spaces and longer texts than the server takes; legal page titles lay under the phone header. `MarketingNav.tsx`, `ContactPage.tsx`, `LegalPage.tsx`
+- **BUG-160** Privacy, Terms and Data deletion named `privacy@carthedge.in`, which bounces (the domain has no MX record). They now show the contact email from Admin → Site content. The Terms sentence on plan changes now says what billing does. `strings/legal.ts`, `LegalPage.tsx`
+- **BUG-161** The sample QR led to a dead link, the QR window could not save the QR, and UPI names showed "+" for spaces on iPhone. `DeskPreviews.tsx`, `ShareActions.tsx`, `payment/service.go`
+- **BUG-162** `www.carthedge.in` served a second copy of the site; now one permanent redirect. `web/web.go`
+
+**Admin**
+
+- **BUG-163 (P0)** A negotiated price or a plan move left the old autopay mandate charging, and a Razorpay failure while stopping it was ignored. `admin/service.go`, `plan/autopay.go`
+- **BUG-164** A refused settings save was published by half; a plan with a blank code or name was accepted; a plan created inactive was on sale. `admin/service.go`
+- **BUG-165** The businesses list counted deleted accounts, could not be searched by phone or Instagram, changed order between pages and crashed the page when a search found nothing; requests and enquiries stopped at 20. `admin/service.go`, `admin/*`
+- **BUG-166** Money fields turned "1,000" or a typo into ₹0 without a word (plan form, custom price, discount cap, re-delivery charge, CSV prices). `PlansPage.tsx`, `BusinessDetailPage.tsx`, `OffersPanel.tsx`, `AfterSalePanel.tsx`, `BulkImportModal.tsx`
+- **BUG-167** The admin phone menu left the page dead; figures ran into each other and tables were cut at 768 to 1152 px. `AdminShell.tsx`, `OverviewPage.tsx`, `PaymentsPage.tsx`
+
+**Seller app**
+
+- **BUG-168 (P0)** The app and the shop froze for up to a minute after several full page loads: a page kept for the Back button held its live connection, and over HTTP/1.1 a browser has only six. `useLiveAlerts.ts`. The server half is one line in nginx, see `deploy/nginx.conf` and GO-LIVE A8
+- **BUG-169 (P0)** Photos straight from a phone camera were refused for sellers and buyers; one bad photo dropped the whole pick; saving early lost photos; the photo's location was published. `api/uploads.ts`, `FileDropzone.tsx`, `ProductForm.tsx`
+- **BUG-170** Prices and stock typed while a choice photo uploaded were lost. `OptionsEditor.tsx`
+- **BUG-171** The packing slip of an unpaid UPI order said "Prepaid: do not collect money". `PrintSlips.tsx`
+- **BUG-172** Dialogs: the keyboard stayed on the page behind, Escape closed two at once, and the page stayed locked after erasing a customer. `ui/Modal.tsx`, `hooks/useScrollLock.ts`
+- **BUG-173** The next "Add product" opened filled with the last one. `ProductForm.tsx`
+- **BUG-174** An order link from an alert, opened while signed out, was forgotten at sign-in. `AppRoot.tsx`, `LoginPage.tsx`
+- **BUG-175** A seller whose plan had ended could not use Settings or disconnect Instagram. `server/router.go`, `messaging/handler.go`
+- **BUG-176** After every deploy an open tab crashed on the next screen. `main.tsx`
+- **BUG-177** Phone alerts with buyer names still reached lost and signed-out phones, and each new order replaced the last notification. `alert/alert.go`, `auth/account.go`, `auth/service.go`, `api/push.ts`
+- **BUG-178** Smaller: CSV drop and picking the same file again, invoice total cut on phones, "Renew" during a trial, broadcast advice for midnight, social links without `https://`, "plus GST" while none is charged, file pickers out of keyboard reach, badge wording. Various
+
+**Assistant**
+
+- **BUG-179 (P0)** With more than 60 products the assistant said "we don't have it" when the buyer wrote in Hindi script or spelled the name differently. It now reads 80 in full and the names and prices of 300 more. `ai/agent.go`
+- **BUG-180** Invented prices without a ₹ sign and invented discounts were sent, while a true "₹150" was refused when the seller had written "150/-". `ai/cart.go`, `TestRefusesInventedNumbersInAnyForm`
+- **BUG-181** "Reply assistant" ignored tone, language, policies, offers and the price check. `ai/service.go`
+- **BUG-182** Desk tools sent the whole catalog every time, an unknown item showed ₹0 with no way to type a price, and sellers saw raw model errors. `ai/service.go`, `ai/handler.go`, `AiDeskPage.tsx`
+- **BUG-183 (P0)** A buyer whose answer was being written when the server stopped never got it, and every deploy kept the door closed for 10 seconds. `0027_unfinished_turns.sql`, `messaging/service.go`, `events/events.go`, `notify/notify.go`, `cmd/server/main.go`
+
+**Orders, money and messages**
+
+- **BUG-184 (P0)** Two claims with one UTR sent at the same moment both passed. `payment/service.go`, `TestBuyerPaymentSafetyNets`
+- **BUG-185** Exchange replacements counted as today's orders, a link click counted again on every return to the tab, and a return's value ignored the coupon. `analytics/handler.go`, `publicapi/handler.go`, `aftersale/returns.go`
+- **BUG-186** The checkout form was lost on a stray tap or a reload, and Back left the shop instead of closing the cart. `CheckoutFlow.tsx`, `hooks/useCartOpen.ts`
+- **BUG-187** All buyers behind one shared address got ten codes per ten minutes between them, while one phone could be flooded through many shops. Now 30 per address and 8 an hour per phone. `server/router.go`, `otp/otp.go`
+- **BUG-188** Emails and messages: a welcome with a bare code instead of the store link, dates a day early, "We are packing it!" after the parcel had left, subjects with ₹ or Hindi broken in some mail apps. `auth/*`, `jobs/jobs.go`, `order/service.go`, `notify/notify.go`
+- **BUG-189** Store coupons hid their conditions ("up to ₹150", "first order only"). `publicapi/store.go`, `StorePage.tsx`
+
+**Has a date:** `gpt-4.1-mini`, the live model, shuts down on 14 Jan 2027. The change is two lines of env (GO-LIVE A0b). Measured cost of one reply: ₹0.44 now, ₹0.12 on `gpt-6-luna`, against ₹1.30 assumed in the plan prices ([PRICING-PLAN.md](../market-research/PRICING-PLAN.md), section 3).
+
+**Checked on the final code:** Go vet and all 23 test packages; integration tests for plans, returns, broadcasts, payments and messaging on a real Postgres and Redis; about 30 API suites (billing, autopay, top-ups, races, load, rate limits, security); every browser suite (after the last three small fixes, BUG-158, 168 and the scroll lock in 172, only the ones that touch them and the buyer, order and store ones ran again; four checks still flag things left on purpose, such as a 10.5 px label); every screen from 320 to 1920 px in both themes; a check that no control lies under something else on every screen; and random clicking on every section. 200 requests at once: no error.
+
+**Left as is, on purpose:** autopay goes on charging the amount the seller agreed to, so a new list price or a GSTIN added later does not reach existing mandates; six open dashboard tabs still use up a browser's connections until HTTP/2 is on; a price raised while a buyer is at the payment step applies to that order; photos uploaded before this change keep their size and location data; the quantity stepper does not know the stock.
 
 ## Product gaps noticed (not built — need an owner call)
 
-- COD confirm page shows only the order code, not the item/total/address summary the product spec describes.
-- The SPA polls (board 30 s, inbox 10 s) and never opens the SSE stream; BUG-033 only mattered for API clients.
-- WhatsApp voice notes / locations / stickers get no reply (silently dropped).
 - Buyer cannot see "only N left" (stock counts are private by design), so an over-quantity cart fails at checkout with "out of stock".
-- Seller cannot mark a manual prepaid order as paid (cash/bank transfer) — only buyer UPI claims can be settled.
 - Customer "notes" from the spec are not implemented (segment + risk flag only).
+- No button to type in an order by hand; the API has it, the seller app does not.
+
+Closed since this list was written: the COD page shows what is being accepted, the dashboard uses the live stream, voice notes and locations get an answer, and an order paid outside can be marked paid.
 
 ## Operational blockers (owner decisions, not code bugs)
 

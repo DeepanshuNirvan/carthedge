@@ -21,7 +21,7 @@ export function StoreFooter({ business }: { business: StoreBusiness }) {
             className="inline-flex min-h-11 items-center gap-2 text-sm font-medium text-jade-ink hover:underline"
           >
             <FileText className="size-4" />
-            Returns and policies
+            {business.sells === 'services' ? 'Terms and contact' : 'Returns and policies'}
           </Link>
         </div>
 
@@ -54,7 +54,7 @@ export function StoreFooter({ business }: { business: StoreBusiness }) {
         <p className="text-xs leading-relaxed text-low">
           {business.name}
           {business.city && ` · ${business.city}`}
-          {business.codEnabled && ' · Cash on delivery available'}
+          {business.codEnabled && business.sells !== 'services' && ' · Cash on delivery available'}
         </p>
         <a
           href="/"

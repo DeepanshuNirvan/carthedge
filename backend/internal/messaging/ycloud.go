@@ -162,7 +162,7 @@ func (c *Client) bindPartner(ctx context.Context, wabaID, phoneID string, onBizA
 			return err
 		}
 		if !out.PaymentMethodAttached {
-			return errors.New("the WhatsApp account has no billing attached — pick \"Create a new WhatsApp Business account\" in Meta's popup and try again")
+			return errors.New("the WhatsApp account has no billing attached. Pick \"Create a new WhatsApp Business account\" in Meta's popup and try again")
 		}
 		return c.ycloud(ctx, "/whatsapp/phoneNumbers/"+wabaID+"/"+phoneID+"/register", nil, nil)
 	}

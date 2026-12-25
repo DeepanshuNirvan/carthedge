@@ -6,7 +6,9 @@ set -eu
 cd "$(dirname "$0")"
 . ./.env
 FILE="carthedge-$(date +%Y%m%d-%H%M).sql.gz"
-docker compose -f docker-compose.prod.yml exec -T postgres pg_dump -U carthedge carthedge | gzip > "/tmp/$FILE"
+# pg_dump compresses the dump itself: through a pipe to gzip, a failed dump still
+# exits 0 and an empty file replaces the backup
+docker compose -f docker-compose.prod.yml exec -T postgres pg_dump -U carthedge -Z 6 carthedge > "/tmp/$FILE"
 aws s3 cp "/tmp/$FILE" "s3://$BACKUP_BUCKET/db/$FILE" --region "$S3_REGION"
 rm "/tmp/$FILE"
 echo "$(date) backed up $FILE"

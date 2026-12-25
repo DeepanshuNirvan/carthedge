@@ -117,7 +117,7 @@ export function Pricing() {
                     </p>
                     <p className="mt-1 text-note text-mid">{pricing.perDay(perDay(plan.priceMonthly, list.gstRate), list.gstRate > 0)}</p>
                     <p className="mt-2 text-note text-low">
-                      {pricing.quotaNote(formatPaise(plan.perOrderFee))}
+                      {pricing.quotaNote(formatPaise(plan.perOrderFee), plans.some((p) => p.priceMonthly > plan.priceMonthly))}
                     </p>
                     <ul className="mt-6 flex flex-col gap-2.5 border-t pt-5">
                       {plan.features.map((f) => (

@@ -63,8 +63,8 @@ export function useAfterSaleMutations() {
       onSuccess: invalidate,
     }),
     replacement: useMutation({
-      mutationFn: ({ id, shipping, paymentMethod }: { id: string; shipping: number; paymentMethod?: 'cod' | 'prepaid' }) =>
-        post<Order>(`/api/v1/returns/${id}/replacement`, { shipping, paymentMethod }),
+      mutationFn: ({ id, ...input }: { id: string; shipping: number; items: { productId: string; variantId: string; qty: number }[] }) =>
+        post<Order>(`/api/v1/returns/${id}/replacement`, input),
       onSuccess: invalidate,
     }),
     refund: useMutation({

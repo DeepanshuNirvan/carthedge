@@ -66,8 +66,21 @@ func TestOneAccountOneStoreAndPartnerInbound(t *testing.T) {
 	if err := svc.ConnectChannel(ctx, a, "whatsapp", pn, "tok", "Shop A", "partner", phone); err != nil {
 		t.Fatalf("A connect: %v", err)
 	}
+	// the store page shows the number just connected; the seller's own choice stays
+	shown := func() (n string) {
+		pool.QueryRow(ctx, `select whatsapp from businesses where id=$1`, a).Scan(&n)
+		return n
+	}
+	if got := shown(); got != phone[3:] {
+		t.Errorf("store page WhatsApp is %q, want %q", got, phone[3:])
+	}
+	own := "8" + secure.Digits(9)
+	pool.Exec(ctx, `update businesses set whatsapp=$2 where id=$1`, a, own)
 	if err := svc.ConnectChannel(ctx, a, "whatsapp", pn, "tok2", "Shop A", "partner", phone); err != nil {
 		t.Fatalf("A reconnect: %v", err)
+	}
+	if got := shown(); got != own {
+		t.Errorf("reconnecting replaced the seller's own number with %q", got)
 	}
 	// B: same phone_number_id, or the same number under a new id, is refused
 	for name, id := range map[string]string{"same id": pn, "same number, new id": pn + "x"} {
@@ -135,6 +148,29 @@ func TestOneAccountOneStoreAndPartnerInbound(t *testing.T) {
 	pool.QueryRow(ctx, `select count(*) from conversation_messages where external_id=$1`, wamid+"2").Scan(&n)
 	if n != 0 {
 		t.Fatal("partner feed reached a seller who is not on the partner")
+	}
+
+	// an answer cut off by a crash is taken up again; one that did reach the
+	// buyer, or is being written right now, is not started a second time
+	svc.can = func(context.Context, string, string) bool { return false } // a turn that ends at once
+	takenUp := func(began, spoke string) (yes bool) {
+		pool.Exec(ctx, `update conversations set parse_pending=false, last_inbound_at=now() - interval '20 minutes',
+			turn_at=now() - $2::text::interval, last_message_at=now() - interval '20 minutes' + $3::text::interval where contact_id=$1`, buyer, began, spoke)
+		svc.ingestDue(ctx)
+		for svc.turns.Load() > 0 {
+			time.Sleep(10 * time.Millisecond)
+		}
+		pool.QueryRow(ctx, `select turn_at is null from conversations where contact_id=$1`, buyer).Scan(&yes)
+		return yes
+	}
+	if !takenUp("19 minutes", "0") {
+		t.Error("a buyer whose answer was cut off is never answered")
+	}
+	if takenUp("19 minutes", "10 seconds") {
+		t.Error("a chat that already got its answer was started again")
+	}
+	if takenUp("1 minute", "0") {
+		t.Error("a turn still running was started a second time")
 	}
 
 	pool.Exec(ctx, `delete from businesses where id in ($1,$2)`, a, b)

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
@@ -40,6 +40,7 @@ function AsidePitch() {
 
 export default function LoginPage() {
   const navigate = useNavigate();
+  const { state } = useLocation();
   const [busy, setBusy] = useState(false);
   const {
     register,
@@ -52,7 +53,7 @@ export default function LoginPage() {
     setBusy(true);
     try {
       await login(data.email, data.password);
-      navigate(afterSignIn(buyPlanFromUrl()));
+      navigate(state?.from ?? afterSignIn(buyPlanFromUrl()));
     } catch (e) {
       toast('error', 'Could not sign in', e instanceof ApiError ? e.message : 'Check your connection and retry.');
     } finally {
@@ -66,8 +67,12 @@ export default function LoginPage() {
       toast('info', 'Enter your email first', 'Type your account email, then tap forgot password.');
       return;
     }
-    await forgotPassword(email).catch(() => {});
-    toast('success', 'Reset link sent', 'If that email has an account, a reset link is on its way.');
+    try {
+      await forgotPassword(email);
+      toast('success', 'Check your email', 'If that address has an account, a reset link is on its way.');
+    } catch (e) {
+      toast('error', 'Reset link not sent', e instanceof Error ? e.message : undefined);
+    }
   };
 
   return (

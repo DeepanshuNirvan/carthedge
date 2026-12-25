@@ -220,6 +220,11 @@ textarea {
   outline-offset: 2px;
   border-radius: 8px;
 }
+/* a file picker is its label: the input inside is invisible, so the label wears the ring */
+label:has(> input[type='file']:focus-visible) {
+  outline: 2px solid rgb(var(--jade-400));
+  outline-offset: 2px;
+}
 
 a {
   text-underline-offset: 3px;

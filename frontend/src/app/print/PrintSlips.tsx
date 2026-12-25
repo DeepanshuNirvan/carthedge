@@ -22,7 +22,9 @@ function Qr({ text }: { text: string }) {
 
 /** One parcel's slip: where it goes, what is inside, and whether to collect cash. */
 function Slip({ order, business }: { order: Order; business?: BusinessProfile }) {
-  const cod = order.paymentMethod === 'cod' && order.paymentStatus !== 'paid' && order.paymentStatus !== 'refunded';
+  const cod = order.paymentMethod === 'cod' && order.paymentStatus !== 'paid';
+  // a UPI payment that never came, or that the seller has not checked yet
+  const unpaid = order.paymentMethod === 'prepaid' && ['pending', 'failed', 'claimed'].includes(order.paymentStatus);
   const collect = cod ? order.total - (order.paymentStatus === 'token_paid' ? order.tokenAmount : 0) : 0;
   const from = [business?.address, business?.city, business?.state, business?.pincode].filter(Boolean).join(', ');
   return (
@@ -46,6 +48,8 @@ function Slip({ order, business }: { order: Order; business?: BusinessProfile })
       <div className="rounded-md border-2 border-current p-3 text-center">
         {cod ? (
           <p className="text-lg font-semibold">Cash on delivery: collect {formatPaise(collect)}</p>
+        ) : unpaid ? (
+          <p className="text-lg font-semibold">Not paid yet: check the payment before you send this</p>
         ) : (
           <p className="text-lg font-semibold">Prepaid: do not collect money</p>
         )}

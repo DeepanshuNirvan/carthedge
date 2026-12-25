@@ -97,16 +97,22 @@ func (h *Handler) Store(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	// the far end of the price slider: the page itself only holds part of the catalog
+	var dearest int
+	h.pool.QueryRow(r.Context(), `select coalesce(max(price), 0) from products where business_id=$1 and active`, biz.ID).Scan(&dearest)
+
 	offers := []httpx.M{}
-	oRows, err := h.pool.Query(r.Context(), `select code, kind, value, min_amount from offers
-		where business_id=$1 and active and (expires_at is null or expires_at > now())`, biz.ID)
+	oRows, err := h.pool.Query(r.Context(), `select code, kind, value, min_amount, max_discount, first_order_only from offers
+		where business_id=$1 and `+product.LiveOfferSQL+` order by created_at desc`, biz.ID)
 	if err == nil {
 		defer oRows.Close()
 		for oRows.Next() {
 			var code, kind string
-			var value, minAmount int
-			if oRows.Scan(&code, &kind, &value, &minAmount) == nil {
-				offers = append(offers, httpx.M{"code": code, "kind": kind, "value": value, "minAmount": minAmount})
+			var value, minAmount, maxDiscount int
+			var firstOnly bool
+			if oRows.Scan(&code, &kind, &value, &minAmount, &maxDiscount, &firstOnly) == nil {
+				offers = append(offers, httpx.M{"code": code, "kind": kind, "value": value, "minAmount": minAmount,
+					"maxDiscount": maxDiscount, "firstOrderOnly": firstOnly})
 			}
 		}
 	}
@@ -116,12 +122,14 @@ func (h *Handler) Store(w http.ResponseWriter, r *http.Request) {
 		"categories": categories,
 		"trending":   toPublic(trending),
 		"offers":     offers,
+		"maxPrice":   dearest,
 		"paused":     !h.plans.IsActive(r.Context(), biz.ID),
+		"waitlist":   h.plans.HasFeature(r.Context(), biz.ID, "waitlist"),
 	})
 }
 
 // StoreProducts lists the catalog: ?search= &category= &minPrice= &maxPrice=
-// (rupees) &inStock=true &sort=priceAsc|priceDesc|name|newest.
+// (rupees) &inStock=true &sort=featured|priceAsc|priceDesc|name|newest &page= &limit=.
 func (h *Handler) StoreProducts(w http.ResponseWriter, r *http.Request) {
 	biz, err := h.storeBusiness(r.Context(), r.PathValue("businessCode"))
 	if err != nil {
@@ -193,8 +201,7 @@ func (h *Handler) StoreOrder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	bizCode := r.PathValue("businessCode")
-	if !h.otp.Consume(r.Context(), bizCode, phone, in.OrderToken) {
-		httpx.Err(w, http.StatusUnauthorized, "phone verification required")
+	if !h.spend(w, r, bizCode, phone, in.OrderToken) {
 		return
 	}
 	fail := func(status int, msg string) {
@@ -217,5 +224,6 @@ func (h *Handler) StoreOrder(w http.ResponseWriter, r *http.Request) {
 		fail(http.StatusBadRequest, err.Error())
 		return
 	}
+	h.otp.Spent(r.Context(), bizCode, phone, in.OrderToken, o.Code)
 	placed(w, o)
 }

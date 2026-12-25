@@ -17,7 +17,7 @@ export function SuccessMark({ tone = 'jade', className }: { tone?: 'jade' | 'gol
     <span className={cn('flex flex-col items-center gap-3', className)} aria-hidden>
       <span
         className={cn(
-          'flex size-[4.5rem] items-center justify-center rounded-full',
+          'flex size-18 items-center justify-center rounded-full',
           tone === 'gold' ? 'bg-gold-400/14' : 'bg-jade-500/14',
         )}
       >

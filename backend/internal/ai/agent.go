@@ -156,6 +156,9 @@ type TurnInput struct {
 	// chat already made, with the price the owner quoted, if any.
 	ContactPhone string
 	Enquiry      *enquiry.Fact
+	// asked is what the buyer wants to know in plain English, from the reading
+	// step: it finds the kurti for someone who wrote "कुर्ती".
+	asked []string
 }
 
 type TurnResult struct {
@@ -204,6 +207,7 @@ func (s *Service) Turn(ctx context.Context, in TurnInput) (*TurnResult, error) {
 	if err != nil {
 		return nil, err
 	}
+	in.asked = u.Questions
 	// models file slurs under spam and stay silent: the owner must see them
 	if u.Handoff == "" && abusiveRe.MatchString(newestBuyer(in.Transcript)) {
 		u.Handoff = "abusive or offensive message"
@@ -1131,8 +1135,13 @@ func ordersLine(orders []OrderFact) string {
 	return strings.Join(parts, "; ")
 }
 
-// factProducts is how many products the writer sees in one turn.
-const factProducts = 60
+// How much of a big catalog goes into a prompt: products listed in full for the
+// reader and for the writer, and names of others after them.
+const (
+	readProducts = 80
+	factProducts = 60
+	namedOnly    = 300
+)
 
 // nearest puts the products this chat is about first: what is in the cart,
 // then what the recent messages name, then the rest as the shop lists them
@@ -1145,13 +1154,15 @@ func (st Store) nearest(cart []CartItem, lines []ChatLine) Store {
 	said := map[string]bool{}
 	for _, l := range lines[max(0, len(lines)-10):] {
 		for _, w := range keywords(l.Text) {
-			said[w] = true
+			said[stem(w)] = true
 		}
 	}
 	score := make(map[string]int, len(st.Products))
 	for _, p := range st.Products {
-		for _, w := range slices.Compact(slices.Sorted(slices.Values(keywords(p.Name + " " + p.Category + " " + p.Description)))) {
-			if said[w] {
+		counted := map[string]bool{}
+		for _, w := range keywords(p.Name + " " + p.Category + " " + p.Description) {
+			if w = stem(w); said[w] && !counted[w] {
+				counted[w] = true
 				score[p.ID]++
 			}
 		}
@@ -1164,12 +1175,31 @@ func (st Store) nearest(cart []CartItem, lines []ChatLine) Store {
 	return st
 }
 
+// stem lets "jhumke", "jhumkas" and "jhumka" meet when products are ranked.
+func stem(w string) string {
+	r := []rune(strings.TrimSuffix(w, "s"))
+	return string(r[:min(len(r), 5)])
+}
+
+// rest names what else can be bought past the first n products. A model that
+// is shown no kurti tells the buyer the shop has none.
+func (st Store) rest(n int) string {
+	var names []string
+	for _, p := range st.Products[min(n, len(st.Products)):] {
+		if p.InStock && len(names) < namedOnly {
+			names = append(names, p.Name+" "+p.PriceLabel())
+		}
+	}
+	return strings.Join(names, "; ")
+}
+
 // catalogLines is the catalog for the understanding step: ids included,
 // rupees only, so no model ever does money arithmetic on paise.
 func (st Store) catalogLines() string {
 	var b strings.Builder
 	for i, p := range st.Products {
-		if i == 80 {
+		if i == readProducts {
+			b.WriteString("Also sold, not listed in full (to pick one, write its name and leave productId empty): " + st.rest(readProducts) + "\n")
 			break
 		}
 		stock, kind := "in stock", ""
@@ -1241,7 +1271,7 @@ func clip(s string, n int) string {
 
 // facts is the only material the writer may quote.
 func (s *Service) facts(in TurnInput, c Cart, q Quote, problems, missing []string) string {
-	st := in.Store.nearest(c.Items, in.Transcript)
+	st := in.Store.nearest(c.Items, append(slices.Clone(in.Transcript), ChatLine{Text: strings.Join(in.asked, " ")}))
 	shop := map[string]any{"name": st.Name, "city": st.City, "storeLink": st.storeLink(), "notesFromSeller": st.Notes}
 	if st.ships() {
 		shop["deliveryCharge"] = inr(st.ShippingFee)
@@ -1275,7 +1305,8 @@ func (s *Service) facts(in TurnInput, c Cart, q Quote, problems, missing []strin
 	}
 	var products []map[string]any
 	if n := len(st.Products) - factProducts; n > 0 {
-		shop["moreProducts"] = fmt.Sprintf("%d more are not listed here. If they ask for something you do not see, share the store link instead of saying the shop does not have it.", n)
+		shop["moreProducts"] = fmt.Sprintf("%d more are not listed here. The shop sells those in alsoInStock too; for their sizes and details, or for something you do not see at all, share the store link. Never say the shop does not have it.", n)
+		shop["alsoInStock"] = st.rest(factProducts)
 	}
 	for i, p := range st.Products {
 		if i == factProducts {

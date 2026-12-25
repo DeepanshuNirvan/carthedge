@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"time"
 
+	"carthedge/internal/middleware"
+
 	"github.com/redis/go-redis/v9"
 )
 
@@ -15,11 +17,18 @@ import (
 // seller's open dashboards over SSE. Redis pub/sub so any replica can serve
 // a stream regardless of which one handled the write.
 type Bus struct {
-	rdb *redis.Client
-	log *slog.Logger
+	rdb  *redis.Client
+	log  *slog.Logger
+	done chan struct{}
 }
 
-func New(rdb *redis.Client, log *slog.Logger) *Bus { return &Bus{rdb: rdb, log: log} }
+func New(rdb *redis.Client, log *slog.Logger) *Bus {
+	return &Bus{rdb: rdb, log: log, done: make(chan struct{})}
+}
+
+// Close hangs up on every open dashboard: a server that is stopping would
+// otherwise wait for them, refusing buyers meanwhile. They reconnect.
+func (b *Bus) Close() { close(b.done) }
 
 func channel(bizID string) string { return "events:" + bizID }
 
@@ -63,11 +72,14 @@ func (b *Bus) Stream(w http.ResponseWriter, r *http.Request, bizID string) {
 	defer sub.Close()
 	ch := sub.Channel()
 
+	opened := time.Now()
 	ping := time.NewTicker(25 * time.Second)
 	defer ping.Stop()
 	for {
 		select {
 		case <-r.Context().Done():
+			return
+		case <-b.done:
 			return
 		case msg, open := <-ch:
 			if !open {
@@ -76,6 +88,10 @@ func (b *Bus) Stream(w http.ResponseWriter, r *http.Request, bizID string) {
 			fmt.Fprintf(w, "data: %s\n\n", msg.Payload)
 			flusher.Flush()
 		case <-ping.C:
+			// signed out everywhere since: the token is only checked on connect
+			if revoked, err := b.rdb.Get(r.Context(), middleware.RevokedKey(bizID)).Int64(); err == nil && revoked > opened.UnixMilli() {
+				return
+			}
 			fmt.Fprint(w, ": ping\n\n")
 			flusher.Flush()
 		}

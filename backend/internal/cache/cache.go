@@ -43,13 +43,11 @@ const (
 	LoginFailWindow = 15 * time.Minute
 )
 
-// LoginLocked reports whether key has used up its wrong passwords.
-func LoginLocked(ctx context.Context, rdb *redis.Client, key string) bool {
-	n, err := rdb.Get(ctx, key).Int()
-	return err == nil && n >= LoginFails
-}
-
-// LoginFailed counts one wrong password against key.
-func LoginFailed(ctx context.Context, rdb *redis.Client, key string) {
-	Count(ctx, rdb, key, LoginFailWindow)
+// LoginTry counts an attempt against key and reports whether it may go on. It
+// counts before the password is checked: a burst of guesses sent at once would
+// all pass a check that only counts failures afterwards. The caller deletes
+// key when the password is right.
+func LoginTry(ctx context.Context, rdb *redis.Client, key string) bool {
+	n, err := Count(ctx, rdb, key, LoginFailWindow)
+	return err != nil || n <= LoginFails
 }

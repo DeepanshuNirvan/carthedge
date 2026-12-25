@@ -20,6 +20,7 @@ import (
 	"strconv"
 	"strings"
 
+	"carthedge/internal/notify"
 	"carthedge/internal/product"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -129,6 +130,13 @@ func (h *Handler) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// one address for every page: emails, payments and Instagram come back to
+	// baseURL, where a login or cart started on www would be missing
+	if _, host, _ := strings.Cut(h.baseURL, "://"); r.Host == "www."+host {
+		http.Redirect(w, r, h.baseURL+r.URL.RequestURI(), http.StatusMovedPermanently)
+		return
+	}
+
 	m := h.metaFor(r.Context(), clean)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
@@ -173,7 +181,7 @@ func knownRoute(seg []string) bool {
 const (
 	siteName = "CartHedge"
 	// what people search for comes first: auto-reply, the DM, the order
-	defaultTitle   = "CartHedge — AI DM Auto-Reply for Instagram & WhatsApp Sellers"
+	defaultTitle   = "CartHedge | AI DM Auto-Reply for Instagram & WhatsApp Sellers"
 	defaultDesc    = "CartHedge replies to your Instagram and WhatsApp DMs in the buyer's own language, closes the order in the chat, and runs your store link, UPI and COD checkout and order updates. 30 days free."
 	descLimit      = 200
 	sitemapMaxURLs = 5000
@@ -189,7 +197,7 @@ func (h *Handler) metaFor(ctx context.Context, path string) meta {
 
 	// a buyer's own stop link: one person's page, never indexed
 	case seg[0] == "unsubscribe" && len(seg) == 2:
-		return meta{Title: "Stop offers on WhatsApp — " + siteName, Description: defaultDesc, NoIndex: true}
+		return meta{Title: "Stop offers on WhatsApp | " + siteName, Description: defaultDesc, NoIndex: true}
 
 	// private checkout link: rich preview for the buyer, never indexed
 	case seg[0] == "l" && len(seg) == 3:
@@ -215,23 +223,23 @@ func (h *Handler) metaFor(ctx context.Context, path string) meta {
 		return h.solutionMeta(h.solution(seg[0]))
 
 	case path == "/contact":
-		return meta{Title: "Contact CartHedge — Talk to a human",
+		return meta{Title: "Contact CartHedge | Talk to a human",
 			Description: "Questions about CartHedge plans, migrations or custom volume pricing? We reply within a working day."}
 
 	case path == "/privacy":
-		return meta{Title: "Privacy Policy — " + siteName,
+		return meta{Title: "Privacy Policy | " + siteName,
 			Description: "What CartHedge collects from sellers and buyers, how connected Instagram and WhatsApp accounts are used, and how to have your data deleted."}
 
 	case path == "/terms":
-		return meta{Title: "Terms of Service — " + siteName,
+		return meta{Title: "Terms of Service | " + siteName,
 			Description: "The terms that apply when you use CartHedge to run your Instagram or WhatsApp storefront, order board and checkout links."}
 
 	case path == "/data-deletion":
-		return meta{Title: "Delete Your Data — " + siteName,
+		return meta{Title: "Delete Your Data | " + siteName,
 			Description: "How to disconnect a linked Instagram or WhatsApp account and how to request full deletion of your CartHedge data."}
 	}
 	if !knownRoute(seg) {
-		return meta{Title: "Page not found — " + siteName, Description: defaultDesc, NoIndex: true, NotFound: true}
+		return meta{Title: "Page not found | " + siteName, Description: defaultDesc, NoIndex: true, NotFound: true}
 	}
 	if path == "/" {
 		return h.homeMeta(ctx)
@@ -466,10 +474,11 @@ func homeFallback(faqs []siteFAQ, solutions []solution) string {
 
 func (h *Handler) storeMeta(ctx context.Context, code string) meta {
 	var name, logo, city, state, sells string
-	err := h.pool.QueryRow(ctx, `select name, logo_url, city, state, sells from businesses
-		where code=$1 and status='active'`, code).Scan(&name, &logo, &city, &state, &sells)
+	var cod, online bool
+	err := h.pool.QueryRow(ctx, `select name, logo_url, city, state, sells, cod_enabled, razorpay_key_id <> '' or upi_id <> ''
+		from businesses where code=$1 and status='active'`, code).Scan(&name, &logo, &city, &state, &sells, &cod, &online)
 	if err != nil {
-		return meta{Title: "Store not found — " + siteName, Description: defaultDesc, NoIndex: true, NotFound: true}
+		return meta{Title: "Store not found | " + siteName, Description: defaultDesc, NoIndex: true, NotFound: true}
 	}
 	where := strings.TrimSpace(strings.Trim(city+", "+state, ", "))
 	if sells == "services" {
@@ -478,9 +487,9 @@ func (h *Handler) storeMeta(ctx context.Context, code string) meta {
 		if where != "" {
 			desc += " in " + where
 		}
-		desc += ". Ask on WhatsApp or Instagram — no app, no signup."
+		desc += ". Ask on WhatsApp or Instagram. No app, no signup."
 		return meta{
-			Title: name + " — Services and enquiries", Description: desc, Image: h.abs(logo), Type: "website",
+			Title: name + " | Services and enquiries", Description: desc, Image: h.abs(logo), Type: "website",
 			JSONLD: map[string]any{
 				"@context": "https://schema.org", "@type": "LocalBusiness", "name": name,
 				"url": h.baseURL + "/s/" + code, "image": h.abs(logo),
@@ -492,9 +501,17 @@ func (h *Handler) storeMeta(ctx context.Context, code string) meta {
 	if where != "" {
 		desc += " from " + where
 	}
-	desc += ". Order in a tap — no app, no signup. Cash on delivery and UPI accepted."
+	desc += ". Order in a tap. No app, no signup."
+	switch {
+	case cod && online:
+		desc += " Cash on delivery and UPI accepted."
+	case cod:
+		desc += " Cash on delivery available."
+	case online:
+		desc += " Pay by UPI."
+	}
 	return meta{
-		Title: name + " — Shop online", Description: desc, Image: h.abs(logo), Type: "website",
+		Title: name + " | Shop online", Description: desc, Image: h.abs(logo), Type: "website",
 		JSONLD: map[string]any{
 			"@context": "https://schema.org", "@type": "Store", "name": name,
 			"url": h.baseURL + "/s/" + code, "image": h.abs(logo),
@@ -508,9 +525,9 @@ func (h *Handler) storeMeta(ctx context.Context, code string) meta {
 func (h *Handler) policiesMeta(ctx context.Context, code string) meta {
 	var name string
 	if err := h.pool.QueryRow(ctx, `select name from businesses where code=$1 and status='active'`, code).Scan(&name); err != nil {
-		return meta{Title: "Store not found — " + siteName, Description: defaultDesc, NoIndex: true, NotFound: true}
+		return meta{Title: "Store not found | " + siteName, Description: defaultDesc, NoIndex: true, NotFound: true}
 	}
-	return meta{Title: "Policies — " + name,
+	return meta{Title: "Policies | " + name,
 		Description: "Returns and exchanges, cancellation, shipping and delivery, payment terms and contact details for " + name + "."}
 }
 
@@ -520,12 +537,12 @@ func (h *Handler) productMeta(ctx context.Context, code, productID string) meta 
 	var inStock bool
 	var images []byte
 	var item product.Product
-	err := h.pool.QueryRow(ctx, `select b.name, p.name, p.description, p.price, p.in_stock, p.images, p.kind, p.price_kind, p.price_unit
+	err := h.pool.QueryRow(ctx, `select b.name, p.name, p.description, p.price, `+product.SellableSQL+`, p.images, p.kind, p.price_kind, p.price_unit
 		from products p join businesses b on b.id = p.business_id
 		where b.code=$1 and p.id=$2 and p.active and b.status='active'`, code, productID).Scan(
 		&bizName, &name, &description, &price, &inStock, &images, &item.Kind, &item.PriceKind, &item.PriceUnit)
 	if err != nil {
-		return meta{Title: "Product not found — " + siteName, Description: defaultDesc, NoIndex: true, NotFound: true}
+		return meta{Title: "Product not found | " + siteName, Description: defaultDesc, NoIndex: true, NotFound: true}
 	}
 	var urls []string
 	json.Unmarshal(images, &urls)
@@ -536,17 +553,17 @@ func (h *Handler) productMeta(ctx context.Context, code, productID string) meta 
 	if item.IsService() {
 		return serviceMeta(item, bizName, name, description, image, price, inStock, h.baseURL+"/s/"+code+"/p/"+productID)
 	}
-	rupees := strconv.Itoa(price / 100)
+	rupees := notify.Rupees(price)
 	desc := clamp(description, descLimit)
 	if desc == "" {
-		desc = name + " from " + bizName + " — ₹" + rupees + ". Order in a tap, no signup needed."
+		desc = name + " from " + bizName + ", " + rupees + ". Order in a tap, no signup needed."
 	}
 	availability := "https://schema.org/InStock"
 	if !inStock {
 		availability = "https://schema.org/OutOfStock"
 	}
 	return meta{
-		Title: name + " — ₹" + rupees + " · " + bizName, Description: desc, Image: image, Type: "product",
+		Title: name + " | " + rupees + " | " + bizName, Description: desc, Image: image, Type: "product",
 		JSONLD: map[string]any{
 			"@context": "https://schema.org", "@type": "Product", "name": name,
 			"description": desc, "image": image, "brand": map[string]any{"@type": "Brand", "name": bizName},
@@ -565,7 +582,7 @@ func serviceMeta(item product.Product, bizName, name, description, image string,
 	item.Price = price
 	title, quoted := name+" · "+bizName, item.PriceKind == product.PriceQuote
 	if !quoted {
-		title = name + " — " + item.PriceLabel() + " · " + bizName
+		title = name + " | " + item.PriceLabel() + " | " + bizName
 	}
 	desc := clamp(description, descLimit)
 	if desc == "" {
@@ -599,11 +616,11 @@ func (h *Handler) linkMeta(ctx context.Context, code, token string) meta {
 	if title == "" {
 		title = "Your order"
 	}
-	desc := "Confirm your order with " + bizName + " — address, payment and tracking on one page. No app, no signup."
+	desc := "Confirm your order with " + bizName + ": address, payment and tracking on one page. No app, no signup."
 	if amount > 0 {
 		desc = "₹" + strconv.Itoa(amount/100) + " · " + desc
 	}
-	return meta{Title: title + " — " + bizName, Description: desc, Image: h.abs(logo), NoIndex: true}
+	return meta{Title: title + " | " + bizName, Description: desc, Image: h.abs(logo), NoIndex: true}
 }
 
 // head renders the tags. Everything interpolated is escaped: business name,

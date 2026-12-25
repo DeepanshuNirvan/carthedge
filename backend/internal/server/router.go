@@ -127,7 +127,7 @@ func New(d Deps) http.Handler {
 	handle("POST /api/v1/subscription/topup", d.Plans.Topup, authed, byBusiness("checkout", 30, time.Hour))
 	handle("POST /api/v1/subscription/verify", d.Plans.Verify, authed)
 	handle("POST /api/v1/subscription/cancel", d.Plans.Cancel, authed)
-	handle("POST /api/v1/plans/custom-request", d.Plans.CustomRequest, authed)
+	handle("POST /api/v1/plans/custom-request", d.Plans.CustomRequest, authed, byBusiness("customRequest", 5, time.Hour))
 	handle("GET /api/v1/subscription/invoices", d.Invoices.PlatformInvoices, authed)
 	handle("POST /api/v1/subscription/autopay", d.Plans.StartAutopay, authed, byBusiness("autopay", 10, time.Hour))
 	handle("POST /api/v1/subscription/autopay/verify", d.Plans.VerifyAutopay, authed)
@@ -158,7 +158,8 @@ func New(d Deps) http.Handler {
 	// orders
 	handle("GET /api/v1/orders", d.Orders.List, authed, active)
 	handle("GET /api/v1/orders/board", d.Orders.Board, authed, active)
-	handle("POST /api/v1/orders", d.Orders.Create, authed, active)
+	// every order messages a buyer from CartHedge's own WhatsApp number
+	handle("POST /api/v1/orders", d.Orders.Create, authed, active, byBusiness("orderCreate", 200, time.Hour))
 	handle("GET /api/v1/orders/{id}", d.Orders.Get, authed, active)
 	handle("PATCH /api/v1/orders/{id}/status", d.Orders.SetStatus, authed, active)
 	handle("POST /api/v1/orders/{id}/ship", d.Orders.Ship, authed, active)
@@ -239,9 +240,10 @@ func New(d Deps) http.Handler {
 		middleware.RequireFeature("aiReply"), byBusiness("aiPractice", 20, time.Minute))
 
 	// automated DM capture (Instagram + WhatsApp) — feeds the same AI draft pipeline as manual paste
-	handle("GET /api/v1/channels", d.Messaging.ListChannels, authed, active, aiFeature)
+	// seeing and disconnecting an account never needs a paid plan: the privacy policy promises "at any time"
+	handle("GET /api/v1/channels", d.Messaging.ListChannels, authed)
 	handle("POST /api/v1/channels", d.Messaging.Connect, authed, active, aiFeature)
-	handle("DELETE /api/v1/channels/{channel}", d.Messaging.Disconnect, authed, active, aiFeature)
+	handle("DELETE /api/v1/channels/{channel}", d.Messaging.Disconnect, authed)
 	handle("GET /api/v1/channels/{channel}/connect-url", d.Messaging.ConnectURL, authed, active, aiFeature)
 	handle("POST /api/v1/channels/whatsapp/embedded", d.Messaging.EmbeddedConnect, authed, active, aiFeature,
 		byBusiness("waSignup", 10, time.Minute))
@@ -251,7 +253,7 @@ func New(d Deps) http.Handler {
 	handle("PUT /api/v1/conversations/{id}/ai", d.Messaging.SetAI, authed, active, aiFeature)
 
 	// uploads
-	handle("POST /api/v1/uploads", d.Uploads.Upload, authed, active)
+	handle("POST /api/v1/uploads", d.Uploads.Upload, authed, active, byBusiness("upload", 1000, 24*time.Hour))
 	if d.Cfg.StorageDriver == "local" {
 		files := http.StripPrefix("/uploads/", http.FileServer(http.Dir(d.Cfg.UploadDir)))
 		mux.HandleFunc("GET /uploads/", func(w http.ResponseWriter, r *http.Request) {
@@ -300,13 +302,16 @@ func New(d Deps) http.Handler {
 
 	// buyer-facing public API (link checkout, no login)
 	handle("GET /p/{businessCode}/{token}", d.Public.ResolveLink)
-	handle("POST /p/{businessCode}/otp", d.Public.SendOtp, byIP("otp", 10, 10*time.Minute))
-	handle("POST /p/{businessCode}/otp/verify", d.Public.VerifyOtp, byIP("otpVerify", 20, 10*time.Minute))
+	// roomy per address: buyers on one mobile network or a stall's wifi share it.
+	// One phone's codes and guesses are capped in package otp
+	handle("POST /p/{businessCode}/otp", d.Public.SendOtp, byIP("otp", 30, 10*time.Minute))
+	handle("POST /p/{businessCode}/otp/verify", d.Public.VerifyOtp, byIP("otpVerify", 60, 10*time.Minute))
 	handle("POST /p/{businessCode}/{token}/order", d.Public.CreateOrder, byIP("order", 10, time.Minute))
 	handle("POST /p/{businessCode}/waitlist", d.Public.Waitlist, byIP("waitlist", 10, time.Minute))
 	handle("GET /p/orders/{code}/track", d.Public.Track, byIP("track", 60, time.Minute)) // the costliest public read
 	handle("POST /p/orders/{code}/pay", d.Public.Pay, byIP("pay", 20, time.Minute))
-	handle("POST /p/orders/{code}/upi-claim", d.Public.ClaimUpi, byIP("upiClaim", 10, 10*time.Minute))
+	handle("POST /p/orders/{code}/upi-claim", d.Public.ClaimUpi, byIP("upiClaim", 30, 10*time.Minute))
+	handle("GET /p/orders/{code}/confirm", d.Public.CodSummary, byIP("codSummary", 60, time.Minute))
 	handle("POST /p/orders/{code}/confirm", d.Public.ConfirmCod, byIP("codConfirm", 20, time.Minute))
 	// buyer self-service from the tracking page (phone re-verified by OTP)
 	buyerAction := byIP("buyerAction", 30, 10*time.Minute)

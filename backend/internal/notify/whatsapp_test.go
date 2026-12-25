@@ -6,8 +6,10 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"mime"
 	"net/http"
 	"net/http/httptest"
+	"net/mail"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -29,6 +31,20 @@ func TestParamTextFitsMetaRules(t *testing.T) {
 	long := paramText(strings.Repeat("a", 2000))
 	if utf8.RuneCountInString(long) != maxParam || !strings.HasSuffix(long, "…") {
 		t.Fatalf("long text not cut to %d runes: %d", maxParam, utf8.RuneCountInString(long))
+	}
+}
+
+func TestEmailSubjectIsReadableAndSafe(t *testing.T) {
+	subject := "New order CH-1 · ₹1,499 दीपा\r\nBcc: spy@x.in"
+	m, err := mail.ReadMessage(strings.NewReader(mailText("orders@x.in", "a@x.in", subject, "Hi ₹")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := new(mime.WordDecoder).DecodeHeader(m.Header.Get("Subject")); got != subject {
+		t.Errorf("subject reads %q", got)
+	}
+	if m.Header.Get("Bcc") != "" {
+		t.Error("a line break in a name added a header")
 	}
 }
 

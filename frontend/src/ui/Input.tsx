@@ -92,7 +92,7 @@ export function Field({ label, error, hint, optional, children }: FieldProps) {
     : children;
   return (
     <div className="flex flex-col gap-1.5">
-      <label htmlFor={id} className="flex items-baseline justify-between text-[13px] font-medium text-hi">
+      <label htmlFor={id} className="flex items-baseline justify-between gap-2 text-[13px] font-medium text-hi">
         {label}
         {optional && <span className="text-xs font-normal text-low">Optional</span>}
       </label>

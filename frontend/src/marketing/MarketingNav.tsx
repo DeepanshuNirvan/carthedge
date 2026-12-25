@@ -5,6 +5,7 @@ import { Menu, X } from 'lucide-react';
 import { nav } from '@/strings/marketing';
 import { useSite } from '@/api/site';
 import { useScrollLock } from '@/hooks/useScrollLock';
+import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { cn } from '@/lib/cn';
 import { buttonLink } from '@/ui/buttonLink';
 import { ThemeToggle } from '@/ui/ThemeToggle';
@@ -18,7 +19,9 @@ export function MarketingNav() {
   const [scrolled, setScrolled] = useState(false);
   const [open, setOpen] = useState(false);
   const [hovered, setHovered] = useState<string | null>(null);
-  useScrollLock(open);
+  // from lg up the sheet is hidden: a tablet turned sideways with it open must still scroll
+  const wide = useMediaQuery('(min-width: 1024px)');
+  useScrollLock(open && !wide);
 
   const { scrollY } = useScroll();
   useMotionValueEvent(scrollY, 'change', (v) => setScrolled(v > 20));

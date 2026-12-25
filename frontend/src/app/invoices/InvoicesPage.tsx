@@ -109,10 +109,11 @@ export default function InvoicesPage() {
           <tbody>
             {invoices.map((inv) => (
               <Tr key={inv.id} onClick={() => setViewing(inv)} className="cursor-pointer">
-                <Td className="font-mono text-xs font-medium text-jade-ink">{inv.invoiceNumber}</Td>
+                <Td className="whitespace-nowrap font-mono text-xs font-medium text-jade-ink">{inv.invoiceNumber}</Td>
                 <Td className="hidden font-mono text-xs sm:table-cell">{inv.orderCode}</Td>
-                <Td className="font-medium text-hi">{inv.customerName}</Td>
-                <Td className="hidden text-xs text-low sm:table-cell">{formatDate(inv.createdAt)}</Td>
+                {/* on a phone a long name gives way to the total */}
+                <Td className="w-full max-w-0 truncate font-medium text-hi sm:w-auto sm:max-w-none sm:whitespace-normal">{inv.customerName}</Td>
+                <Td className="hidden whitespace-nowrap text-xs text-low sm:table-cell">{formatDate(inv.createdAt)}</Td>
                 <Td className="hidden text-right text-xs text-mid md:table-cell">
                   {inv.docType === 'tax_invoice' && inv.gstAmount > 0 ? <MoneyText paise={inv.gstAmount} /> : inv.docType === 'bill_of_supply' ? 'Bill of supply' : '-'}
                 </Td>

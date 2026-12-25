@@ -53,7 +53,11 @@ func (h *Handler) ResolveLink(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	res.Paused = !h.plans.IsActive(r.Context(), res.Business.ID)
-	h.links.CountClick(res.LinkID)
+	// the page asks again when the buyer comes back from their UPI app: today's
+	// prices, not another click
+	if !r.URL.Query().Has("again") {
+		h.links.CountClick(res.LinkID)
+	}
 	httpx.OK(w, res)
 }
 
@@ -168,7 +172,7 @@ func (in orderInput) phone() (string, error) {
 		return "", errors.New("invalid phone number")
 	}
 	if !httpx.ValidPincode(in.Address.Pincode) {
-		return "", errors.New("invalid pincode — please recheck, wrong pincodes cause failed deliveries")
+		return "", errors.New("invalid pincode. Please recheck, wrong pincodes cause failed deliveries")
 	}
 	// "000000" as a name or "12345" as a city is a typo the courier cannot deliver to
 	for _, f := range []struct{ v, msg string }{{in.Name, "enter the name to deliver to"}, {in.Address.City, "enter the city name"}} {
@@ -200,6 +204,21 @@ func placed(w http.ResponseWriter, o *order.Order) {
 		"paymentMethod": o.PaymentMethod, "next": next})
 }
 
+// spend burns the order token, or answers with the order it already bought.
+func (h *Handler) spend(w http.ResponseWriter, r *http.Request, bizCode, phone, token string) bool {
+	if h.otp.Consume(r.Context(), bizCode, phone, token) {
+		return true
+	}
+	if code := h.otp.Bought(r.Context(), bizCode, phone, token); code != "" {
+		if o, _, err := h.orders.TrackByCode(r.Context(), code, phone); err == nil {
+			placed(w, o)
+			return false
+		}
+	}
+	httpx.Err(w, http.StatusUnauthorized, "phone verification required")
+	return false
+}
+
 // CreateOrder places the order behind a link after OTP verification.
 func (h *Handler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 	var in orderInput
@@ -212,8 +231,7 @@ func (h *Handler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 		httpx.Err(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if !h.otp.Consume(r.Context(), bizCode, phone, in.OrderToken) {
-		httpx.Err(w, http.StatusUnauthorized, "phone verification required")
+	if !h.spend(w, r, bizCode, phone, in.OrderToken) {
 		return
 	}
 	fail := func(status int, msg string) {
@@ -248,6 +266,7 @@ func (h *Handler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 		fail(http.StatusBadRequest, err.Error())
 		return
 	}
+	h.otp.Spent(r.Context(), bizCode, phone, in.OrderToken, o.Code)
 	placed(w, o)
 }
 
@@ -369,7 +388,7 @@ func (h *Handler) ClaimUpi(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := h.payments.ClaimUpiPayment(r.Context(), r.PathValue("code"), in.Reference); err != nil {
-		httpx.Err(w, http.StatusBadRequest, err.Error())
+		httpx.ErrOrInternal(w, http.StatusBadRequest, err)
 		return
 	}
 	httpx.OK(w, httpx.M{"ok": true})
@@ -389,6 +408,17 @@ func (h *Handler) VerifyPayment(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpx.OK(w, httpx.M{"ok": true})
+}
+
+// CodSummary shows the buyer what the confirmation link asks them to accept.
+func (h *Handler) CodSummary(w http.ResponseWriter, r *http.Request) {
+	o, store, err := h.orders.CodSummary(r.Context(), r.PathValue("code"), r.URL.Query().Get("token"))
+	if err != nil {
+		httpx.Err(w, http.StatusNotFound, err.Error())
+		return
+	}
+	httpx.OK(w, httpx.M{"businessName": store, "status": o.Status, "confirmed": o.CodConfirmedAt != "",
+		"items": o.Items, "due": o.CodDue(), "address": o.Address})
 }
 
 // ConfirmCod completes the WhatsApp COD confirmation flow.

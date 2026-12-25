@@ -1,3 +1,12 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+@layer base {
+  /* A grid with no column rule is one column that may not grow past its box: the
+     default auto column stretched whole phone screens when a line could not wrap.
+     Zero specificity, so every grid-cols-* wins; icon-centring grids are left alone. */
+  :where(.grid:not(.place-items-center)) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

@@ -8,13 +8,14 @@ import { LogoMark } from '@/marketing/Wordmark';
 import { ThemeToggle } from '@/ui/ThemeToggle';
 import { IconButton } from '@/ui/Button';
 import { LaneGround } from '@/ui/LaneGround';
+import { NotLoaded } from '@/ui/NotLoaded';
 import { Sheet } from '@/ui/Modal';
 
 const navItems = [
   { to: '/admin', label: 'Overview', icon: LayoutDashboard, end: true },
   { to: '/admin/businesses', label: 'Businesses', icon: Building2 },
   { to: '/admin/plans', label: 'Plans', icon: Layers },
-  { to: '/admin/requests', label: 'Plan requests', icon: Inbox },
+  { to: '/admin/requests', label: 'Requests', icon: Inbox },
   { to: '/admin/payments', label: 'Payments', icon: Receipt },
   { to: '/admin/site', label: 'Site content', icon: FileEdit },
   { to: '/admin/account', label: 'Account', icon: KeyRound },
@@ -122,6 +123,7 @@ export function AdminShell() {
           transition={{ type: 'spring', stiffness: 300, damping: 32 }}
           className="w-full min-w-0 flex-1 px-4 pb-[calc(1.5rem+env(safe-area-inset-bottom))] pt-3 sm:px-6 sm:pt-4"
         >
+          <NotLoaded />
           <Outlet />
         </motion.main>
       </div>

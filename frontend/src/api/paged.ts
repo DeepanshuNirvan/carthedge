@@ -13,12 +13,14 @@ export function usePaged<T extends { id: string }>(
   enabled = true,
   /** how often to look again, given the rows on screen; false = not at all */
   refetchEvery?: (rows: T[]) => number | false,
+  /** rows asked for per page; fetchPage must ask for as many */
+  size = PAGE_SIZE,
 ) {
   const q = useInfiniteQuery({
     queryKey,
     initialPageParam: 1,
     queryFn: ({ pageParam }) => fetchPage(pageParam),
-    getNextPageParam: (last, _all, page) => (last.length === PAGE_SIZE ? page + 1 : undefined),
+    getNextPageParam: (last, _all, page) => (last.length === size ? page + 1 : undefined),
     // typing in a search box keeps the old rows until the new ones arrive
     placeholderData: keepPreviousData,
     enabled,
@@ -30,6 +32,7 @@ export function usePaged<T extends { id: string }>(
     isLoading: q.isLoading,
     hasMore: q.hasNextPage,
     loadingMore: q.isFetchingNextPage,
+    moreFailed: q.isFetchNextPageError,
     loadMore: () => void q.fetchNextPage(),
   };
 }

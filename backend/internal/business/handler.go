@@ -1,14 +1,17 @@
 package business
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 
 	"carthedge/internal/gst"
 	"carthedge/internal/httpx"
 	"carthedge/internal/middleware"
+	"carthedge/internal/notify"
 	"carthedge/internal/payment"
 	"carthedge/internal/secure"
 	"carthedge/internal/shop"
@@ -22,10 +25,11 @@ type Handler struct {
 	// liveKeysOnly refuses Razorpay test keys: a test checkout takes test
 	// cards, so buyers' orders would show paid while no money moved
 	liveKeysOnly bool
+	notify       *notify.Notifier
 }
 
-func NewHandler(pool *pgxpool.Pool, cipher *secure.Cipher, liveKeysOnly bool) *Handler {
-	return &Handler{pool: pool, cipher: cipher, liveKeysOnly: liveKeysOnly}
+func NewHandler(pool *pgxpool.Pool, cipher *secure.Cipher, liveKeysOnly bool, n *notify.Notifier) *Handler {
+	return &Handler{pool: pool, cipher: cipher, liveKeysOnly: liveKeysOnly, notify: n}
 }
 
 type Profile struct {
@@ -135,7 +139,7 @@ func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 		var current string
 		h.pool.QueryRow(ctx, `select phone from businesses where id=$1`, bizID).Scan(&current)
 		if phone != current {
-			httpx.Err(w, http.StatusBadRequest, "your mobile number is your verified login — contact support to change it")
+			httpx.Err(w, http.StatusBadRequest, "your mobile number is your verified login. Contact support to change it")
 			return
 		}
 	}
@@ -146,7 +150,7 @@ func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 	if in.Gstin != nil {
 		g := strings.ToUpper(strings.TrimSpace(*in.Gstin))
 		if g != "" && !gst.ValidGSTIN(g) {
-			httpx.Err(w, http.StatusBadRequest, "that GSTIN does not look right — 15 characters, as on your GST certificate")
+			httpx.Err(w, http.StatusBadRequest, "that GSTIN does not look right. It has 15 characters, as on your GST certificate")
 			return
 		}
 		in.Gstin = &g
@@ -164,10 +168,25 @@ func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 		in.Instagram = &handle
 	}
 	for _, amount := range []*int{in.ShippingFee, in.FreeShippingAbove, in.CodTokenAmount} {
-		if amount != nil && *amount < 0 {
-			httpx.Err(w, http.StatusBadRequest, "amounts cannot be negative")
+		if amount != nil && (*amount < 0 || *amount > httpx.MaxMoney) {
+			httpx.Err(w, http.StatusBadRequest, "amounts must be between ₹0 and ₹2 crore")
 			return
 		}
+	}
+	str := func(p *string) string {
+		if p == nil {
+			return ""
+		}
+		return *p
+	}
+	err := shop.CheckProfile(str(in.Name), str(in.OwnerName), str(in.Address), str(in.City), str(in.State))
+	if err != nil {
+		httpx.Err(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if v := str(in.LogoURL); v != "" && (len(v) > 500 || !strings.HasPrefix(v, "https://") && !strings.HasPrefix(v, "http://") && !strings.HasPrefix(v, "/uploads/")) {
+		httpx.Err(w, http.StatusBadRequest, "the logo must be an uploaded image")
+		return
 	}
 	// Razorpay will not open a checkout for less than ₹1
 	if in.CodTokenAmount != nil && *in.CodTokenAmount > 0 && *in.CodTokenAmount < 100 {
@@ -182,7 +201,7 @@ func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 		httpx.Err(w, http.StatusBadRequest, "baseline RTO must be between 0 and 100 percent")
 		return
 	}
-	_, err := h.pool.Exec(ctx, `update businesses set
+	_, err = h.pool.Exec(ctx, `update businesses set
 		name=coalesce($2, name), owner_name=coalesce($3, owner_name), whatsapp=coalesce($4, whatsapp),
 		instagram=coalesce($5, instagram), address=coalesce($6, address), city=coalesce($7, city),
 		state=coalesce($8, state), pincode=coalesce($9, pincode), gstin=coalesce($10, gstin),
@@ -313,12 +332,13 @@ func (h *Handler) UpdatePayments(w http.ResponseWriter, r *http.Request) {
 	if !httpx.Bind(w, r, &in) {
 		return
 	}
-	var keyID, secretEnc, upiID string
-	if err := h.pool.QueryRow(ctx, `select razorpay_key_id, razorpay_key_secret, upi_id from businesses where id=$1`,
-		bizID).Scan(&keyID, &secretEnc, &upiID); err != nil {
+	var keyID, secretEnc, upiID, owner, email string
+	if err := h.pool.QueryRow(ctx, `select razorpay_key_id, razorpay_key_secret, upi_id, owner_name, email from businesses where id=$1`,
+		bizID).Scan(&keyID, &secretEnc, &upiID, &owner, &email); err != nil {
 		httpx.Err(w, http.StatusNotFound, "business not found")
 		return
 	}
+	oldUpi := upiID
 	if in.UpiID != nil {
 		upiID = strings.TrimSpace(*in.UpiID)
 		if upiID != "" && !httpx.ValidUPI(upiID) {
@@ -338,7 +358,7 @@ func (h *Handler) UpdatePayments(w http.ResponseWriter, r *http.Request) {
 	case newKey == "":
 		secretEnc = "" // removing the key disconnects Razorpay completely
 	case h.liveKeysOnly && newKey != keyID && strings.HasPrefix(newKey, "rzp_test_"):
-		httpx.Err(w, http.StatusBadRequest, "these are Razorpay Test Mode keys — switch your Razorpay Dashboard to Live Mode and copy the Live keys")
+		httpx.Err(w, http.StatusBadRequest, "these are Razorpay Test Mode keys. Switch your Razorpay Dashboard to Live Mode and copy the Live keys")
 		return
 	case newKey != keyID || newSecret != "":
 		// a changed pair is checked with Razorpay now, not on a buyer's checkout
@@ -352,10 +372,10 @@ func (h *Handler) UpdatePayments(w http.ResponseWriter, r *http.Request) {
 		}
 		if err := payment.NewClient(newKey, secret).Verify(ctx); err != nil {
 			if errors.Is(err, payment.ErrBadKeys) {
-				httpx.Err(w, http.StatusBadRequest, "Razorpay did not accept these keys — copy the Key ID and Key Secret again from Razorpay Dashboard → API Keys")
+				httpx.Err(w, http.StatusBadRequest, "Razorpay did not accept these keys. Copy the Key ID and Key Secret again from Razorpay Dashboard → API Keys")
 				return
 			}
-			httpx.Err(w, http.StatusBadGateway, "could not reach Razorpay to check the keys — try again")
+			httpx.Err(w, http.StatusBadGateway, "could not reach Razorpay to check the keys. Try again")
 			return
 		}
 		if newSecret != "" {
@@ -371,6 +391,14 @@ func (h *Handler) UpdatePayments(w http.ResponseWriter, r *http.Request) {
 		updated_at=now() where id=$1`, bizID, newKey, secretEnc, upiID); err != nil {
 		httpx.Err(w, http.StatusInternalServerError, "update failed")
 		return
+	}
+	// where buyers' money goes just moved: a hijacked session must not do that quietly
+	if newKey != keyID || upiID != oldUpi {
+		h.notify.Async("payoutChanged", func() error {
+			return h.notify.Email(email, "Your payment details were changed", fmt.Sprintf(
+				"Hi %s,\n\nBuyers of your CartHedge store now pay to:\nUPI ID: %s\nRazorpay key: %s\n\nIf you made this change, there is nothing to do. If you did not, open Settings, change your password (this signs out every other device) and put your own details back.\n\nCartHedge",
+				owner, cmp.Or(upiID, "none"), cmp.Or(newKey, "none")))
+		})
 	}
 	httpx.OK(w, httpx.M{"ok": true})
 }

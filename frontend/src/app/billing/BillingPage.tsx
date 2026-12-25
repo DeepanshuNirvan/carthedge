@@ -155,8 +155,6 @@ function BillingHistory() {
   );
 }
 
-const DAY = 86_400_000;
-
 /** "+ GST" beside a price, only while CartHedge charges GST at all. */
 export const gstNote = (rate: number) => (rate > 0 ? ' + GST' : '');
 
@@ -174,12 +172,10 @@ function PayModal({ plan, sub, addonPrice, onClose, onPay, busy }: {
 }) {
   const [whatsapp, setWhatsapp] = useState(sub.whatsappAddon);
   const { data: q, error, isPlaceholderData } = useQuote(plan.code, whatsapp);
-  const endsAt = new Date(sub.endsAt).getTime();
-  // the server adds 30 days to whatever is left, or to today once it has run out
-  const until = new Date((sub.status !== 'expired' && endsAt > Date.now() ? endsAt : Date.now()) + 30 * DAY);
   const current = sub.planCode === plan.code;
+  const paidDays = sub.status === 'active' || sub.status === 'cancelled' ? daysLeft(sub.endsAt) : 0;
   return (
-    <Modal open onClose={onClose} title={`${current ? 'Renew' : 'Buy'} ${plan.name}`}>
+    <Modal open onClose={onClose} title={`${current && sub.status !== 'trial' ? 'Renew' : 'Buy'} ${plan.name}`}>
       {q && !q.whatsappIncluded && (
         <div className="mb-4 flex items-center gap-3 rounded-xl p-3.5 hairline">
           <MessageCircle className="size-4 shrink-0 text-jade-ink" aria-hidden />
@@ -229,11 +225,20 @@ function PayModal({ plan, sub, addonPrice, onClose, onPay, busy }: {
       ) : (
         <SkeletonRows rows={3} />
       )}
-      <p className="mt-4 text-ui text-mid">
-        Your plan then runs until <span className="font-medium text-hi">{formatDate(until.toISOString())}</span>
-        {sub.status === 'trial' ? ', with your free days left added on.' : '.'}
-        {!current && ` ${plan.name} features and limits start as soon as you pay.`}
-      </p>
+      {q && (
+        <p className="mt-4 text-ui text-mid">
+          Your plan then runs until <span className="font-medium text-hi">{formatDate(q.runsUntil)}</span>
+          {sub.status === 'trial'
+            ? ', with your free days left added on.'
+            : q.carryDays < paidDays - 1
+              ? `: at the new price, your ${paidDays} days left count as ${q.carryDays}.`
+              : '.'}
+          {!current && ` ${plan.name} features and limits start as soon as you pay.`}
+          {paidDays > 1 &&
+            plan.priceMonthly < sub.priceMonthly &&
+            ` To use the ${sub.planName} days you paid for first, switch on ${formatDate(sub.endsAt)}.`}
+        </p>
+      )}
       <div className="mt-5 flex flex-wrap gap-2">
         <Button icon={<Wallet className="size-4" />} disabled={!q || isPlaceholderData || !!q.whatsappBlocked} loading={busy} onClick={() => onPay(whatsapp)}>
           {q ? `Pay ${formatPaise(q.total)}` : 'Pay'}
@@ -408,12 +413,13 @@ export default function BillingPage() {
                   {sub.whatsappIncluded ? '. Own WhatsApp number included.' : sub.whatsappAddon ? ', with your own WhatsApp number.' : '.'}
                 </p>
                 <p className="mt-1 text-note text-low">
-                  {sub.status === 'trial' ? 'Trial ends' : sub.status === 'cancelled' ? 'Access till' : 'Renews by'}{' '}
-                  {formatDate(sub.endsAt)}, {daysLeft(sub.endsAt)} {daysLeft(sub.endsAt) === 1 ? 'day' : 'days'} left
+                  {sub.status === 'expired' ? 'Ended on' : sub.status === 'trial' ? 'Trial ends' : sub.status === 'cancelled' ? 'Access till' : 'Renews by'}{' '}
+                  {formatDate(sub.endsAt)}
+                  {sub.status !== 'expired' && `, ${daysLeft(sub.endsAt)} ${daysLeft(sub.endsAt) === 1 ? 'day' : 'days'} left`}
                 </p>
                 {info?.renewal && sub.status !== 'trial' && (
                   <p className="mt-4 text-ui text-mid">
-                    Next renewal{' '}
+                    {sub.status === 'active' ? 'Next renewal' : 'Price to renew'}{' '}
                     <MoneyText paise={info.renewal.total} className="font-semibold text-hi" />
                     {info.renewal.gst > 0 && (
                       <span className="text-low">
@@ -430,7 +436,7 @@ export default function BillingPage() {
                   </p>
                 )}
                 {sub.status === 'active' && (
-                  <Button variant="ghost" size="sm" className="-ml-2 mt-3 text-danger-ink" onClick={() => setConfirmCancel(true)}>
+                  <Button variant="dangerGhost" size="sm" className="-ml-2 mt-3" onClick={() => setConfirmCancel(true)}>
                     Cancel renewal
                   </Button>
                 )}
@@ -500,7 +506,7 @@ export default function BillingPage() {
                     icon={<Wallet className="size-4" />}
                     onClick={() => setPayFor(plan)}
                   >
-                    {current ? 'Renew' : sub?.status === 'trial' ? 'Subscribe' : 'Switch'}
+                    {sub?.status === 'trial' ? 'Subscribe' : current ? 'Renew' : 'Switch'}
                   </Button>
                 </div>
               );
@@ -508,7 +514,7 @@ export default function BillingPage() {
         </div>
         <p className="mt-2 text-xs text-low">
           {sub?.autopay !== 'active' &&
-            'A new plan starts the moment you pay, with its own features and limits. Days left on your current plan carry over to it.'}
+            'A new plan starts the moment you pay, with its own features and limits. Days left carry over: free days in full, paid days at the new plan’s price when it is higher.'}
           {gstRate > 0 && ' Prices are before GST; every payment comes with a GST invoice.'}
         </p>
 
@@ -581,7 +587,7 @@ export default function BillingPage() {
       <Modal open={customOpen} onClose={() => setCustomOpen(false)} title="Request a custom plan">
         <div className="flex flex-col gap-4">
           <Field label="Expected orders a month">
-            <Input inputMode="numeric" placeholder="2000" value={expectedOrders} onChange={(e) => setExpectedOrders(e.target.value)} />
+            <Input inputMode="numeric" placeholder="2000" value={expectedOrders} onChange={(e) => setExpectedOrders(e.target.value.replace(/\D/g, ''))} />
           </Field>
           <Field label="What do you need?">
             <Textarea

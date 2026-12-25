@@ -36,6 +36,7 @@ var refundMethods = []string{"razorpay", "upi", "bank", "cash", "other"}
 // online or delivered on COD (cash collected), the token on a COD order that
 // never arrived, otherwise nothing. Refunds can never exceed it.
 const paidSQL = `case
+	when o.payment_method = 'cod' and o.status <> 'delivered' and o.payment_status = 'refunded' then o.token_amount
 	when o.payment_status in ('paid','refunded') then o.total
 	when o.payment_method = 'cod' and o.status = 'delivered' then o.total
 	when o.payment_status = 'token_paid' then o.token_amount
@@ -165,7 +166,7 @@ func (s *Service) ProcessRefund(ctx context.Context, bizID, id, method, referenc
 		// an earlier call went unanswered: retry through Razorpay, which is
 		// asked first whether it already holds this refund
 		if method != "razorpay" {
-			return nil, errors.New("this refund was sent to Razorpay — retry it through Razorpay; CartHedge checks first, so it is never paid twice")
+			return nil, errors.New("this refund was sent to Razorpay. Retry it through Razorpay; CartHedge checks first, so it is never paid twice")
 		}
 		tx.Rollback(ctx) // the Razorpay path takes the row lock itself
 		return s.razorpayRefund(ctx, bizID, id, false)
@@ -198,7 +199,7 @@ func (s *Service) ProcessRefund(ctx context.Context, bizID, id, method, referenc
 
 // ErrAlreadyRefunded is a void that found the money already sent through
 // Razorpay; the refund is booked as processed instead.
-var ErrAlreadyRefunded = errors.New("Razorpay had already sent this refund — it is now marked as refunded")
+var ErrAlreadyRefunded = errors.New("Razorpay had already sent this refund. It is now marked as refunded")
 
 // CancelRefund voids a pending refund the seller will not pay (a forfeited
 // COD token, a goodwill refund recorded by mistake). A refund sent to Razorpay
@@ -237,7 +238,7 @@ func (s *Service) gatewayPayment(ctx context.Context, q shop.Querier, bizID, ord
 		from payments p where p.order_id=$1 and p.business_id=$2 and p.status='paid' and p.kind in ('order','token')
 		and p.razorpay_payment_id <> '' order by p.created_at desc limit 1`, orderID, bizID, excluding).Scan(&paymentID, &paidOnIt, &already)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return "", errors.New("this order was not paid through Razorpay — send the money back by UPI or bank and record the reference")
+		return "", errors.New("this order was not paid through Razorpay. Send the money back by UPI or bank and record the reference")
 	}
 	if err != nil {
 		return "", err
@@ -313,7 +314,7 @@ func (s *Service) razorpayRefund(ctx context.Context, bizID, id string, void boo
 			return nil, err
 		}
 		s.log.Error("razorpay refund outcome unknown", "refundId", id, "err", err)
-		return nil, errors.New("Razorpay did not answer — the refund is still pending; retry it and CartHedge checks with Razorpay first, so it is never paid twice")
+		return nil, errors.New("Razorpay did not answer. The refund is still pending; retry it and CartHedge checks with Razorpay first, so it is never paid twice")
 	}
 	if err := finish("processed", rfnd); err != nil {
 		return nil, err
@@ -417,7 +418,7 @@ func (s *Service) BuyerCancel(ctx context.Context, bizID, orderID, reason string
 		return nil, err
 	}
 	if !settings.Policies.BuyerCanCancel(o.Status) {
-		return nil, errors.New("this order can no longer be cancelled here — message the seller")
+		return nil, errors.New("this order can no longer be cancelled here. Message the seller")
 	}
 	note := "cancelled by the buyer"
 	if reason != "" {
@@ -431,7 +432,7 @@ func (s *Service) BuyerCancel(ctx context.Context, bizID, orderID, reason string
 	s.pool.QueryRow(ctx, `select coalesce(sum(amount), 0) from refunds where order_id=$1 and status='pending'`, orderID).Scan(&due)
 	body := fmt.Sprintf("%s cancelled order %s (%s).", o.CustomerName, o.Code, notify.Rupees(o.Total))
 	if due > 0 {
-		body += fmt.Sprintf(" A refund of %s is due — record it on the order once paid.", notify.Rupees(due))
+		body += fmt.Sprintf(" A refund of %s is due. Record it on the order once paid.", notify.Rupees(due))
 	}
 	s.alerts.Seller(bizID, alert.Alert{Kind: "orderCancelled", Title: "Order cancelled by the buyer · " + o.Code,
 		Body: body, Path: "/app/orders?order=" + orderID})

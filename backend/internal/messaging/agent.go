@@ -39,7 +39,7 @@ const (
 
 var (
 	errNotConnected  = errors.New("this chat's account is not connected")
-	errOutsideWindow = errors.New("the buyer's 24-hour messaging window has closed")
+	errOutsideWindow = errors.New("this buyer last wrote more than 24 hours ago, so Instagram and WhatsApp will not take a message from here: reply from the app on your phone")
 )
 
 // errAddonOff: the seller's own WhatsApp number left their plan.
@@ -128,7 +128,7 @@ func (s *Service) capture(ctx context.Context, c dueConv, lead enquiry.Lead) boo
 	if created {
 		s.alerts.Seller(c.biz, alert.Alert{Kind: "newEnquiry",
 			Title: "New enquiry · " + lead.Title(),
-			Body:  fmt.Sprintf("%s (%s) asked on %s. Their details are on your Enquiries page.", lead.Name, lead.Phone, c.channel),
+			Body:  fmt.Sprintf("%s (%s) asked on %s. Their details are on your Enquiries page.", lead.Name, lead.Phone, channelName[c.channel]),
 			Path:  "/app/enquiries"})
 	}
 	return true
@@ -179,7 +179,7 @@ func (s *Service) converse(ctx context.Context, c dueConv, autoOrder, nudge bool
 		// hourly. ponytail: in-process memory, fine for one instance.
 		if last, ok := s.aiDown.Load(c.id); !nudge && (!ok || time.Since(last.(time.Time)) > time.Hour) {
 			s.aiDown.Store(c.id, time.Now())
-			s.alertOwner(ctx, c, "the assistant could not answer just now (the AI service failed), so this buyer is waiting for your reply")
+			s.alertOwner(ctx, c, "the assistant could not answer just now (the AI service failed), so this buyer is waiting for your reply", "Reply from the AI desk.")
 		}
 		return
 	}
@@ -244,14 +244,14 @@ func (s *Service) converse(ctx context.Context, c dueConv, autoOrder, nudge bool
 	case ai.ActLead:
 		if !s.capture(ctx, c, res.Lead) {
 			// the buyer must not be told it is noted when it is not
-			s.handOff(ctx, c, "a buyer's enquiry could not be saved — their details are in the chat")
+			s.handOff(ctx, c, "a buyer's enquiry could not be saved, their details are in the chat")
 			return
 		}
 	case ai.ActHandoff:
 		// stays with the seller until they resume it: a complaint must not be
 		// picked back up by the assistant just because nobody answered
 		s.pool.Exec(ctx, `update conversations set ai_paused_until=now() + interval '100 years' where id=$1`, c.id)
-		s.alertOwner(ctx, c, res.Handoff)
+		s.alertOwner(ctx, c, res.Handoff, pausedNote)
 	default:
 		if res.AskOwner {
 			s.askOwner(ctx, c)
@@ -348,7 +348,7 @@ func (s *Service) channelOf(ctx context.Context, convID string) (chatChannel, er
 // handOff pauses the assistant and tells the seller, without a model call.
 func (s *Service) handOff(ctx context.Context, c dueConv, reason string) {
 	s.pool.Exec(ctx, `update conversations set stage='handoff', ai_paused_until=now() + interval '100 years' where id=$1`, c.id)
-	s.alertOwner(ctx, c, reason)
+	s.alertOwner(ctx, c, reason, pausedNote)
 }
 
 // turnInput loads everything a turn reads: the store, the chat since the last
@@ -560,7 +560,8 @@ func (s *Service) nudgeQuiet(ctx context.Context) {
 	}
 	rows.Close()
 	for _, d := range list {
-		if !s.can(ctx, d.c.biz, "aiReply") || s.sellerAnswering(ctx, d.c.biz) || !s.aiReply(ctx, d.c.biz) {
+		if !s.can(ctx, d.c.biz, "aiReply") || s.sellerAnswering(ctx, d.c.biz) || !s.aiReply(ctx, d.c.biz) ||
+			d.c.channel == "whatsapp" && s.addonOff(ctx, d.c.biz) {
 			continue
 		}
 		s.converse(ctx, d.c, d.autoOrder, true)
@@ -579,6 +580,9 @@ func (s *Service) sellerAnswering(ctx context.Context, bizID string) bool {
 	return p.ReplyWhen == "closed" && p.Hours.OpenAt(time.Now())
 }
 
+// channelName is how a channel is written to people.
+var channelName = map[string]string{"instagram": "Instagram", "whatsapp": "WhatsApp"}
+
 // askOwner tells the seller the assistant promised a buyer the shop would
 // check something it had no answer for. The assistant keeps the chat; only
 // that one answer is the owner's.
@@ -590,14 +594,17 @@ func (s *Service) askOwner(ctx context.Context, c dueConv) {
 	}
 	s.bus.Publish(ctx, c.biz, "chatNeedsSeller", httpx.M{"conversationId": c.id, "reason": "They asked something only you can answer. Open the AI desk to reply."})
 	s.alerts.Seller(c.biz, alert.Alert{Kind: "chatQuestion",
-		Title: "A buyer is waiting for your answer on " + c.channel,
+		Title: "A buyer is waiting for your answer on " + channelName[c.channel],
 		Body:  contact + " asked something your catalog and settings do not cover, and was told you would check. Reply from the AI desk.",
 		Path:  "/app/ai?conversation=" + c.id})
 }
 
+// pausedNote ends an alert about a chat the assistant has stepped out of.
+const pausedNote = "The assistant is paused on that chat. Reply from the AI desk."
+
 // alertOwner tells the seller a chat needs them: the Inbox shows it, and the
 // owner is alerted on their chosen channels so it is not missed.
-func (s *Service) alertOwner(ctx context.Context, c dueConv, reason string) {
+func (s *Service) alertOwner(ctx context.Context, c dueConv, reason, next string) {
 	var contact string
 	if err := s.pool.QueryRow(ctx, `select coalesce(nullif(contact_name,''), contact_id) from conversations where id=$1`,
 		c.id).Scan(&contact); err != nil {
@@ -605,7 +612,7 @@ func (s *Service) alertOwner(ctx context.Context, c dueConv, reason string) {
 	}
 	s.bus.Publish(ctx, c.biz, "chatNeedsSeller", httpx.M{"conversationId": c.id, "reason": reason})
 	s.alerts.Seller(c.biz, alert.Alert{Kind: "chatHandoff",
-		Title: "A buyer needs you on " + c.channel,
-		Body:  fmt.Sprintf("%s: %s. The assistant is paused on that chat — reply from the AI desk.", contact, reason),
+		Title: "A buyer needs you on " + channelName[c.channel],
+		Body:  fmt.Sprintf("%s: %s. %s", contact, reason, next),
 		Path:  "/app/ai?conversation=" + c.id})
 }

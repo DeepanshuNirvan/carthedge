@@ -179,7 +179,7 @@ func (h *Handler) create(ctx context.Context, bizID, bizCode string, in CreateIn
 	}
 	// GST can only be collected under a regular registration
 	if in.GstRate != nil && *in.GstRate > 0 && reg != "regular" {
-		return nil, http.StatusBadRequest, errors.New("GST can be charged only with a regular GST registration — add your GSTIN in Settings → GST, or issue the invoice without GST")
+		return nil, http.StatusBadRequest, errors.New("GST can be charged only with a regular GST registration. Add your GSTIN in Settings → GST, or issue the invoice without GST")
 	}
 	docType := map[string]string{"regular": "tax_invoice", "composition": "bill_of_supply", "unregistered": "invoice"}[reg]
 	seller.Address = joinAddr(seller.Address, sellerCity, sellerPin)
@@ -246,7 +246,7 @@ func (h *Handler) create(ctx context.Context, bizID, bizCode string, in CreateIn
 		if settings.GST.DefaultRate != nil {
 			return *settings.GST.DefaultRate, nil
 		}
-		return 0, errors.New("choose a GST rate — or set a default in Settings → GST")
+		return 0, errors.New("choose a GST rate, or set a default in Settings → GST")
 	}
 
 	doc := Doc{Type: docType, Seller: seller, Buyer: buyer, PlaceOfSupply: pos + " - " + gst.States[pos],
@@ -322,6 +322,24 @@ func (h *Handler) create(ctx context.Context, bizID, bizCode string, in CreateIn
 		if strings.Contains(err.Error(), "invoices_order_id_key") {
 			return nil, http.StatusConflict, errors.New("order already has an invoice")
 		}
+		return nil, http.StatusInternalServerError, errors.New("could not create invoice")
+	}
+	// money refunded before the invoice was made still has to come off it
+	type refund struct {
+		ID     string
+		Amount int
+	}
+	rows, err := tx.Query(ctx, `select id::text, amount from refunds where order_id=$1 and status='processed' order by processed_at`, in.OrderID)
+	if err != nil {
+		return nil, http.StatusInternalServerError, errors.New("could not create invoice")
+	}
+	refunds, err := pgx.CollectRows(rows, pgx.RowToStructByPos[refund])
+	for _, f := range refunds {
+		if err == nil {
+			err = IssueCreditNote(ctx, tx, bizID, in.OrderID, f.ID, f.Amount)
+		}
+	}
+	if err != nil {
 		return nil, http.StatusInternalServerError, errors.New("could not create invoice")
 	}
 	if err := tx.Commit(ctx); err != nil {

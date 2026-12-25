@@ -9,6 +9,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/binary"
+	"encoding/json"
 	"math/big"
 	"strings"
 	"testing"
@@ -73,6 +74,20 @@ func TestVapidTokenVerifies(t *testing.T) {
 	claims, _ := base64.RawURLEncoding.DecodeString(parts[1])
 	if !strings.Contains(string(claims), `"aud":"https://fcm.googleapis.com"`) {
 		t.Fatalf("aud must be the push service origin: %s", claims)
+	}
+}
+
+func TestEachOrderIsItsOwnNotification(t *testing.T) {
+	tag := func(title, path string) string {
+		var m map[string]string
+		json.Unmarshal(pushPayload(Alert{Kind: "x", Title: title, Path: path}), &m)
+		return m["tag"]
+	}
+	if tag("New order CH-1", "/app/orders?order=1") == tag("New order CH-2", "/app/orders?order=2") {
+		t.Error("a second order would replace the first on the owner's phone")
+	}
+	if tag("A buyer needs you on WhatsApp", "/app/ai?conversation=1") == tag("A buyer needs you on WhatsApp", "/app/ai?conversation=2") {
+		t.Error("a second chat would replace the first")
 	}
 }
 

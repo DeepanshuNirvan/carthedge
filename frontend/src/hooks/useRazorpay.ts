@@ -15,7 +15,10 @@ function loadScript() {
     const s = document.createElement('script');
     s.src = 'https://checkout.razorpay.com/v1/checkout.js';
     s.onload = () => resolve();
-    s.onerror = () => reject(new Error('Could not load payment SDK'));
+    s.onerror = () => {
+      scriptPromise = null; // the next tap on Pay tries again
+      reject(new Error('The payment window did not load. Check your internet and try again.'));
+    };
     document.body.appendChild(s);
   });
   return scriptPromise;

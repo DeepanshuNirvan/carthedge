@@ -168,7 +168,7 @@ func (h *Handler) BulkStatus(w http.ResponseWriter, r *http.Request) {
 			if _, err := h.svc.SetStatus(r.Context(), bizID, id, in.Status, in.Note); err != nil {
 				msg := err.Error()
 				if httpx.Internal(err) {
-					msg = "could not update this order — try again"
+					msg = "could not update this order. Try again"
 				}
 				results[i] = result{ID: id, Error: msg}
 				return
@@ -219,7 +219,7 @@ func (h *Handler) Ship(w http.ResponseWriter, r *http.Request) {
 	}
 	if in.CourierName == "" && !middleware.HasFeature(r.Context(), "courier") {
 		httpx.JSON(w, http.StatusForbidden, httpx.M{
-			"error": "courier handoff is not in your plan — add the courier name and tracking id manually",
+			"error": "courier handoff is not in your plan. Add the courier name and tracking id manually",
 			"code":  "featureNotInPlan", "feature": "courier",
 		})
 		return

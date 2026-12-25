@@ -62,7 +62,7 @@ export function useProductMutations() {
     }),
     bulkImport: useMutation({
       mutationFn: (products: ProductInput[]) =>
-        post<{ created: number }>('/api/v1/products/bulk', { products }),
+        post<{ created: number; updated: number }>('/api/v1/products/bulk', { products }),
       onSuccess: invalidate,
     }),
   };

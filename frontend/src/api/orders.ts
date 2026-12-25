@@ -3,13 +3,14 @@ import { get, patch, post } from './http';
 import { PAGE_SIZE, usePaged } from './paged';
 import type { AbandonedCheckout, Address, Order, OrderBoard, OrderCreateInput, OrderStatus } from './types';
 
-type OrderFilters = { status?: string; search?: string; payment?: string; page?: number; limit?: number };
+type OrderFilters = { status?: string; search?: string; payment?: string; risk?: boolean; page?: number; limit?: number };
 
-export const useOrders = (filters: OrderFilters = {}) =>
+export const useOrders = (filters: OrderFilters = {}, enabled = true) =>
   useQuery({
     queryKey: ['orders', filters],
     queryFn: () => get<{ orders: Order[] }>('/api/v1/orders', { ...filters }),
     select: (d) => d.orders,
+    enabled,
   });
 
 /** The list view: every order that matches, a page at a time. */

@@ -38,7 +38,7 @@ export function Toaster() {
             </span>
             <div className="min-w-0 flex-1 py-0.5">
               <p className="text-[14px] font-semibold tracking-snug text-hi">{t.title}</p>
-              {t.message && <p className="mt-0.5 text-[13px] leading-snug text-mid">{t.message}</p>}
+              {t.message && <p className="mt-0.5 text-[13px] leading-snug text-mid first-letter:uppercase">{t.message}</p>}
             </div>
             <button
               aria-label="Dismiss"

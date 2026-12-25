@@ -6,8 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"carthedge/internal/ai"
@@ -63,6 +65,8 @@ type Service struct {
 	// per chat. ponytail: in-process, fine for one instance; a Redis lock if
 	// the service ever runs as several replicas.
 	busy sync.Map
+	// turns counts the chats being answered right now (turnsAtOnce)
+	turns atomic.Int32
 	// aiDown remembers when the owner was last told a chat got no answer
 	// because the model failed
 	aiDown sync.Map
@@ -224,7 +228,7 @@ func (s *Service) ConnectChannel(ctx context.Context, bizID, channel, externalID
 	if channel == "instagram" {
 		if err := s.client.SubscribeInstagram(ctx, token); err != nil {
 			s.log.Error("instagram webhook subscribe failed", "businessId", bizID, "err", err)
-			return errors.New("Instagram would not turn on message delivery — check the account is a Business/Creator account and try again")
+			return errors.New("Instagram would not turn on message delivery. Check the account is a Business/Creator account and try again")
 		}
 	}
 	enc, err := s.cipher.Encrypt(token)
@@ -254,10 +258,20 @@ func (s *Service) ConnectChannel(ctx context.Context, bizID, channel, externalID
 	}
 	if err != nil {
 		s.log.Error("store channel connection failed", "businessId", bizID, "channel", channel, "err", err)
-		return errors.New("could not save the connection — try again")
+		return errors.New("could not save the connection. Try again")
+	}
+	// the store page offers buyers the account just connected, unless the
+	// seller has put another one there (or another store already shows it)
+	if n, ok := httpx.NormalizePhone(phone); channel == "whatsapp" && ok {
+		s.pool.Exec(ctx, `update businesses set whatsapp=$2, updated_at=now() where id=$1 and whatsapp=''`, bizID, n)
+	}
+	if h := httpx.NormalizeHandle(displayName); channel == "instagram" && igHandle.MatchString(h) {
+		s.pool.Exec(ctx, `update businesses set instagram=$2, updated_at=now() where id=$1 and instagram=''`, bizID, h)
 	}
 	return nil
 }
+
+var igHandle = regexp.MustCompile(`^[a-z0-9._]{1,30}$`)
 
 // Taken refuses an account another business already holds, before anything is
 // done with it on Meta's or the partner's side. The unique indexes stay the
@@ -267,7 +281,7 @@ func (s *Service) Taken(ctx context.Context, bizID, channel, externalID, phone s
 	if err := s.pool.QueryRow(ctx, `select exists(select 1 from channel_connections
 		where channel=$1 and business_id<>$2 and (external_id=$3 or ($1='whatsapp' and $4<>'' and phone=$4)))`,
 		channel, bizID, externalID, phone).Scan(&other); err != nil {
-		return errors.New("could not check the account — try again")
+		return errors.New("could not check the account. Try again")
 	}
 	if !other {
 		return nil
@@ -406,6 +420,8 @@ func (s *Service) ReceivePartner(ctx context.Context, body []byte) {
 	s.receive(ctx, keep)
 }
 
+var errSeen = errors.New("message already stored")
+
 func (s *Service) receive(ctx context.Context, ins []Inbound) {
 	for _, in := range ins {
 		// Meta retries until it gets a 200. Without this a retry re-bumps the
@@ -438,17 +454,33 @@ func (s *Service) receive(ctx context.Context, ins []Inbound) {
 		s.pool.Exec(ctx, `update conversations set cutoff_at=now(), stage='open', cart='{}'::jsonb, summary_hash=''
 			where business_id=$1 and channel=$2 and contact_id=$3 and stage in ('open','confirming')
 			and last_message_at < now() - make_interval(secs => $4)`, bizID, in.Channel, in.ContactID, chatSession.Seconds())
+		// one transaction: Meta and the WhatsApp partner both deliver a partner
+		// number's messages, often in the same instant. The chat's row lock
+		// lines the two up, and the second finds the message and changes nothing.
 		var convID, name string
-		err = s.pool.QueryRow(ctx, `insert into conversations
-			(business_id, channel, contact_id, contact_name, last_message_at, last_inbound_at, unread, parse_pending)
-			values ($1,$2,$3,$4,now(),now(),1,$5)
-			on conflict (business_id, channel, contact_id) do update set
-			  last_message_at=now(), last_inbound_at=now(),
-			  unread=conversations.unread+1, parse_pending=conversations.parse_pending or excluded.parse_pending,
-			  contact_name=case when conversations.contact_name='' then excluded.contact_name else conversations.contact_name end
-			returning id, contact_name`, bizID, in.Channel, in.ContactID, in.Name, !keyword).Scan(&convID, &name)
+		err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+			if err := tx.QueryRow(ctx, `insert into conversations
+				(business_id, channel, contact_id, contact_name, last_message_at, last_inbound_at, unread, parse_pending)
+				values ($1,$2,$3,$4,now(),now(),1,$5)
+				on conflict (business_id, channel, contact_id) do update set
+				  last_message_at=now(), last_inbound_at=now(),
+				  unread=conversations.unread+1, parse_pending=conversations.parse_pending or excluded.parse_pending,
+				  contact_name=case when conversations.contact_name='' then excluded.contact_name else conversations.contact_name end
+				returning id, contact_name`, bizID, in.Channel, in.ContactID, in.Name, !keyword).Scan(&convID, &name); err != nil {
+				return err
+			}
+			ct, err := tx.Exec(ctx, `insert into conversation_messages (conversation_id, direction, external_id, body, author)
+				values ($1,'in',$2,$3,'buyer') on conflict do nothing`, convID, in.MessageID, in.Text)
+			if err == nil && ct.RowsAffected() == 0 {
+				return errSeen
+			}
+			return err
+		})
+		if errors.Is(err, errSeen) {
+			continue
+		}
 		if err != nil {
-			s.log.Error("upsert conversation failed", "err", err)
+			s.log.Error("could not store an inbound message", "err", err)
 			continue
 		}
 		// Instagram webhooks carry only an opaque sender id — resolve the handle
@@ -459,11 +491,6 @@ func (s *Service) receive(ctx context.Context, ins []Inbound) {
 					s.pool.Exec(ctx, `update conversations set contact_name=$2 where id=$1 and contact_name=''`, convID, name)
 				}
 			}
-		}
-		if _, err := s.pool.Exec(ctx, `insert into conversation_messages (conversation_id, direction, external_id, body, author)
-			values ($1,'in',$2,$3,'buyer') on conflict do nothing`, convID, in.MessageID, in.Text); err != nil {
-			s.log.Error("insert message failed", "err", err)
-			continue
 		}
 		s.bus.Publish(ctx, bizID, "messageReceived", httpx.M{
 			"conversationId": convID, "channel": in.Channel, "contact": name, "preview": preview(in.Text)})
@@ -499,19 +526,38 @@ func (s *Service) answerKeyword(ctx context.Context, bizID, convID, name string,
 	}
 }
 
+// turnsAtOnce is how many chats are answered at the same time, all shops
+// together: enough that slow model calls hold nobody up, few enough for the
+// model's rate limit and the database pool.
+const turnsAtOnce = 16
+
+// turnLimit bounds one answer, model timeouts and retries included, so a chat
+// still marked as being answered after it was cut off by a crash.
+const turnLimit = 4 * time.Minute
+
+// Idle says no chat is being answered right now, so stopping cuts nobody off.
+func (s *Service) Idle() bool { return s.turns.Load() == 0 }
+
 // ingestDue handles every quiet conversation with new messages exactly once:
 // the DM assistant answers it, or (auto-reply off / chat paused) it becomes a
-// draft for the seller as before. A few run at once so one slow model call
-// does not hold up every other buyer.
+// draft for the seller as before. It never waits for a turn to end: one slow
+// model call must not hold up every other buyer.
 func (s *Service) ingestDue(ctx context.Context) {
+	free := turnsAtOnce - s.turns.Load()
+	if free <= 0 {
+		return
+	}
+	// a turn that never ended and never said anything: its buyer still waits
+	s.pool.Exec(ctx, `update conversations set parse_pending=true, turn_at=null
+		where turn_at < now() - make_interval(secs => $1) and last_message_at <= last_inbound_at`, (turnLimit + time.Minute).Seconds())
 	// claim and clear in one statement: with two instances up (a deploy
 	// overlap) select-then-update let both answer the same buyer. Clearing
 	// before the turn also means a failing turn (no LLM key) never loops.
-	rows, err := s.pool.Query(ctx, `update conversations set parse_pending=false
+	rows, err := s.pool.Query(ctx, `update conversations set parse_pending=false, turn_at=now()
 		where id in (select id from conversations
 			where parse_pending and last_inbound_at < now() - make_interval(secs => $1)
-			limit 20 for update skip locked)
-		returning id, business_id, channel`, lull.Seconds())
+			order by last_inbound_at limit $2 for update skip locked)
+		returning id, business_id, channel`, lull.Seconds(), free)
 	if err != nil {
 		return
 	}
@@ -524,28 +570,28 @@ func (s *Service) ingestDue(ctx context.Context) {
 	}
 	rows.Close()
 
-	sem := make(chan struct{}, 4)
-	var wg sync.WaitGroup
 	for _, c := range due {
-		wg.Add(1)
-		sem <- struct{}{}
+		s.turns.Add(1)
 		go func(c dueConv) {
-			defer func() { <-sem; wg.Done() }()
+			defer s.turns.Add(-1)
 			if _, running := s.busy.LoadOrStore(c.id, true); running {
 				// still answering the previous burst: look again next tick
 				s.pool.Exec(ctx, `update conversations set parse_pending=true where id=$1`, c.id)
 				return
 			}
 			defer s.busy.Delete(c.id)
+			ctx := context.WithoutCancel(ctx) // a stopping server lets this answer finish
 			defer func() {
 				if r := recover(); r != nil {
 					s.log.Error("dm turn panicked", "conversationId", c.id, "err", r)
 				}
+				s.pool.Exec(ctx, `update conversations set turn_at=null where id=$1`, c.id)
 			}()
-			s.handle(ctx, c)
+			turn, cancel := context.WithTimeout(ctx, turnLimit)
+			defer cancel()
+			s.handle(turn, c)
 		}(c)
 	}
-	wg.Wait()
 }
 
 type dueConv struct{ id, biz, channel string }
@@ -622,7 +668,7 @@ func (s *Service) ListConversations(ctx context.Context, bizID string, limit, of
 		c.stage, coalesce(c.ai_paused_until > now(), false),
 		coalesce((select o.order_code from orders o where o.conversation_id=c.id order by o.created_at desc limit 1),''),
 		coalesce((select o.status from orders o where o.conversation_id=c.id order by o.created_at desc limit 1),'')
-		from conversations c where c.business_id=$1 order by c.last_message_at desc limit $2 offset $3`, bizID, limit, offset)
+		from conversations c where c.business_id=$1 order by c.last_message_at desc, c.id limit $2 offset $3`, bizID, limit, offset)
 	if err != nil {
 		return nil, err
 	}
@@ -688,16 +734,19 @@ func (s *Service) Reply(ctx context.Context, bizID, convID, text string) error {
 	if strings.TrimSpace(text) == "" {
 		return errors.New("message is empty")
 	}
-	var found bool
-	s.pool.QueryRow(ctx, `select exists(select 1 from conversations where id=$1 and business_id=$2)`, convID, bizID).Scan(&found)
-	if !found {
+	var late bool
+	if err := s.pool.QueryRow(ctx, `select coalesce(last_inbound_at < now() - interval '24 hours', true) from conversations
+		where id=$1 and business_id=$2`, convID, bizID).Scan(&late); err != nil {
 		return errors.New("conversation not found")
 	}
 	if err := s.send(ctx, convID, "seller", text); err != nil {
-		if errors.Is(err, errNotConnected) {
+		if errors.Is(err, errNotConnected) || errors.Is(err, errAddonOff) {
 			return err
 		}
-		return errors.New("could not send right now — reconnect the account or try again")
+		if late {
+			return errOutsideWindow
+		}
+		return errors.New("could not send right now. Reconnect the account or try again")
 	}
 	s.pool.Exec(ctx, `update conversations set ai_paused_until = greatest(coalesce(ai_paused_until, now()), now() + make_interval(secs => $2))
 		where id=$1`, convID, sellerPause.Seconds())

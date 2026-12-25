@@ -41,7 +41,12 @@ type Service struct {
 	// creditNote reverses tax on a GST-invoiced order when money goes back;
 	// set by the invoice package at boot
 	creditNote func(ctx context.Context, q pgx.Tx, bizID, orderID, refundID string, amount int) error
+	// fileURL is where our own uploads are served from
+	fileURL func(key string) string
 }
+
+// SetFileURL tells return requests which photo addresses are our own uploads.
+func (s *Service) SetFileURL(fn func(key string) string) { s.fileURL = fn }
 
 func New(pool *pgxpool.Pool, orders *order.Service, alerts *alert.Service, n *notify.Notifier, cipher *secure.Cipher,
 	bus *events.Bus, log *slog.Logger, baseURL string) *Service {
@@ -170,7 +175,7 @@ func (s *Service) Request(ctx context.Context, bizID, orderID, bizCode, source s
 	}
 	for _, url := range in.Photos {
 		// only what our own upload endpoint handed out for this store
-		if !strings.HasPrefix(url, "http") || !strings.Contains(url, "/"+bizCode+"/") {
+		if !strings.HasPrefix(url, s.fileURL(bizCode+"/")) {
 			return nil, errors.New("photos must be uploaded from this page")
 		}
 	}
@@ -193,7 +198,7 @@ func (s *Service) Request(ctx context.Context, bizID, orderID, bizCode, source s
 			return nil, errors.New("returns open once the order is delivered")
 		}
 		if !policy.Accepts(in.Kind, in.Reason) {
-			return nil, errors.New("this store does not accept that request — check the return policy or message the seller")
+			return nil, errors.New("this store does not accept that request. Check the return policy or message the seller")
 		}
 		delivered := s.deliveredAt(ctx, orderID)
 		if delivered == nil || time.Since(*delivered) > time.Duration(policy.WindowDays)*24*time.Hour {
@@ -270,7 +275,7 @@ func (s *Service) Request(ctx context.Context, bizID, orderID, bizCode, source s
 	if source == "buyer" {
 		s.alerts.Seller(bizID, alert.Alert{Kind: "returnRequested",
 			Title: fmt.Sprintf("%s request · %s", strings.ToUpper(what[:1])+what[1:], o.Code),
-			Body:  fmt.Sprintf("%s asked to %s %s — %s. Review it on the order.", o.CustomerName, what, itemNames(items), reasonLabel(in.Reason)),
+			Body:  fmt.Sprintf("%s asked to %s %s (%s). Review it on the order.", o.CustomerName, what, itemNames(items), reasonLabel(in.Reason)),
 			Path:  "/app/orders?order=" + orderID})
 	}
 	r, err := s.Get(ctx, bizID, id)
@@ -476,7 +481,7 @@ func (s *Service) CreateReplacement(ctx context.Context, bizID, id string, in Re
 		credit += it.Price * it.Qty
 		if len(in.Items) == 0 {
 			if it.ProductID == "" {
-				return nil, errors.New("pick the items to send for custom lines")
+				return nil, errors.New("this order was for a custom item that is not in your catalog. Send the buyer a custom link for the exchange instead")
 			}
 			variant := it.VariantID
 			if it.ExchangeVariantID != "" {
@@ -528,7 +533,8 @@ const returnSelect = `select r.id, r.code, r.order_id, o.order_code, r.kind, r.r
 	r.status, r.resolution, r.source, r.seller_note, r.pickup_courier, r.pickup_tracking,
 	coalesce(r.replacement_order_id::text, ''), coalesce(ro.order_code, ''), c.name, c.phone,
 	(select coalesce(sum(amount), 0) from refunds f where f.return_id = r.id and f.status <> 'failed'),
-	to_char(r.created_at, 'YYYY-MM-DD"T"HH24:MI:SS"Z"'), to_char(r.updated_at, 'YYYY-MM-DD"T"HH24:MI:SS"Z"')
+	to_char(r.created_at, 'YYYY-MM-DD"T"HH24:MI:SS"Z"'), to_char(r.updated_at, 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
+	o.subtotal, case when o.replacement_of is null then o.discount + o.prepaid_discount else 0 end
 	from return_requests r join orders o on o.id = r.order_id join customers c on c.id = o.customer_id
 	left join orders ro on ro.id = r.replacement_order_id`
 
@@ -538,10 +544,11 @@ func (s *Service) scan(rows pgx.Rows) ([]Return, error) {
 	for rows.Next() {
 		var r Return
 		var photos, items []byte
+		var subtotal, off int
 		if err := rows.Scan(&r.ID, &r.Code, &r.OrderID, &r.OrderCode, &r.Kind, &r.Reason, &r.Note, &photos, &items,
 			&r.Status, &r.Resolution, &r.Source, &r.SellerNote, &r.PickupCourier, &r.PickupTracking,
 			&r.ReplacementID, &r.ReplacementCode, &r.CustomerName, &r.CustomerPhone, &r.Refunded,
-			&r.CreatedAt, &r.UpdatedAt); err != nil {
+			&r.CreatedAt, &r.UpdatedAt, &subtotal, &off); err != nil {
 			return nil, err
 		}
 		json.Unmarshal(photos, &r.Photos)
@@ -549,6 +556,10 @@ func (s *Service) scan(rows pgx.Rows) ([]Return, error) {
 		r.Photos = orEmpty(r.Photos)
 		for _, it := range r.Items {
 			r.Value += it.Price * it.Qty
+		}
+		if subtotal > 0 {
+			// each item carries its share of the coupon and the online discount
+			r.Value = (r.Value*(subtotal-off) + subtotal/2) / subtotal
 		}
 		r.NextStatuses = orEmpty(returnFlow[r.Status])
 		out = append(out, r)

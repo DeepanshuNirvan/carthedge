@@ -135,7 +135,7 @@ func TestLiveCatalog(t *testing.T) {
 			"name":"Priya","phone":"9876543210","address":{"line":"45 Civil Lines","city":"Delhi","pincode":"110054"},"payment":"cod"}}`, id)
 		buyer = "b" + secure.Digits(9)
 		conv, got := say(buyer, "rose kurti M chahiye, Priya 9876543210, 45 Civil Lines Delhi 110054, cod")
-		if !strings.Contains(got, "Total — ₹1,499") {
+		if !strings.Contains(got, "Total: ₹1,499") {
 			t.Fatalf("no summary to confirm: %q", got)
 		}
 		return buyer, conv, id
@@ -157,7 +157,7 @@ func TestLiveCatalog(t *testing.T) {
 				raise(id)()
 			}
 			_, got := say(buyer, "haan confirm")
-			if c, _ := placed(conv); c != 0 || !strings.Contains(got, "Total — ₹1,699") {
+			if c, _ := placed(conv); c != 0 || !strings.Contains(got, "Total: ₹1,699") {
 				t.Fatalf("placed %d orders at a price never shown; buyer got %q", c, got)
 			}
 			say(buyer, "haan confirm")

@@ -1,5 +1,6 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { get, patch, post, put } from './http';
+import { PAGE_SIZE, usePaged } from './paged';
 import type {
   AdminBusinessDetail,
   AdminBusinessRow,
@@ -40,6 +41,8 @@ export const useAdminBusinesses = (filters: { search?: string; status?: string; 
     queryKey: ['admin', 'businesses', filters],
     queryFn: () =>
       get<{ businesses: AdminBusinessRow[]; total: number }>('/api/v1/admin/businesses', { ...filters }, 'admin'),
+    // typing or paging keeps the old rows until the new ones arrive
+    placeholderData: keepPreviousData,
   });
 
 export const useAdminBusiness = (id: string | undefined) =>
@@ -49,9 +52,14 @@ export const useAdminBusiness = (id: string | undefined) =>
     enabled: !!id,
   });
 
-export function useAdminBusinessMutations() {
+/** One change shows on several screens: the overview counts, the lists and the plans' subscriber counts. */
+function useRefreshAdmin() {
   const qc = useQueryClient();
-  const invalidate = () => qc.invalidateQueries({ queryKey: ['admin', 'businesses'] });
+  return () => qc.invalidateQueries({ queryKey: ['admin'] });
+}
+
+export function useAdminBusinessMutations() {
+  const invalidate = useRefreshAdmin();
   return {
     setStatus: useMutation({
       mutationFn: ({ id, status }: { id: string; status: 'active' | 'suspended' }) =>
@@ -85,8 +93,7 @@ export const useAdminPlans = () =>
   });
 
 export function useAdminPlanMutations() {
-  const qc = useQueryClient();
-  const invalidate = () => qc.invalidateQueries({ queryKey: ['admin', 'plans'] });
+  const invalidate = useRefreshAdmin();
   return {
     create: useMutation({
       mutationFn: (input: Partial<Plan>) => post<{ ok: boolean }>('/api/v1/admin/plans', input, 'admin'),
@@ -100,44 +107,48 @@ export function useAdminPlanMutations() {
   };
 }
 
-export const useAdminPlanRequests = (status?: string) =>
-  useQuery({
-    queryKey: ['admin', 'planRequests', status],
-    queryFn: () => get<{ requests: PlanRequest[] }>('/api/v1/admin/plan-requests', { status }, 'admin'),
-    select: (d) => d.requests ?? [],
-  });
+export const useAdminPlanRequests = (status: string, enabled: boolean) =>
+  usePaged(
+    ['admin', 'planRequests', status],
+    (page) =>
+      get<{ requests: PlanRequest[] }>('/api/v1/admin/plan-requests', { status, page, limit: PAGE_SIZE }, 'admin').then(
+        (d) => d.requests ?? [],
+      ),
+    enabled,
+  );
 
 export function useUpdatePlanRequest() {
-  const qc = useQueryClient();
+  const invalidate = useRefreshAdmin();
   return useMutation({
     mutationFn: ({ id, status, adminNote }: { id: string; status: string; adminNote: string }) =>
       patch<{ ok: boolean }>(`/api/v1/admin/plan-requests/${id}`, { status, adminNote }, 'admin'),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['admin', 'planRequests'] }),
+    onSuccess: invalidate,
   });
 }
 
-export const useAdminEnquiries = (status?: string) =>
-  useQuery({
-    queryKey: ['admin', 'enquiries', status],
-    queryFn: () => get<{ messages: ContactMessage[] }>('/api/v1/admin/enquiries', { status }, 'admin'),
-    select: (d) => d.messages ?? [],
-  });
+export const useAdminEnquiries = (status: string, enabled: boolean) =>
+  usePaged(
+    ['admin', 'enquiries', status],
+    (page) =>
+      get<{ messages: ContactMessage[] }>('/api/v1/admin/enquiries', { status, page, limit: PAGE_SIZE }, 'admin').then(
+        (d) => d.messages ?? [],
+      ),
+    enabled,
+  );
 
 export function useUpdateEnquiry() {
-  const qc = useQueryClient();
+  const invalidate = useRefreshAdmin();
   return useMutation({
     mutationFn: ({ id, status, adminNote }: { id: string; status: string; adminNote: string }) =>
       patch<{ ok: boolean }>(`/api/v1/admin/enquiries/${id}`, { status, adminNote }, 'admin'),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['admin', 'enquiries'] }),
+    onSuccess: invalidate,
   });
 }
 
-export const useAdminPayments = (page = 1) =>
-  useQuery({
-    queryKey: ['admin', 'payments', page],
-    queryFn: () => get<{ payments: AdminPayment[] }>('/api/v1/admin/payments', { page }, 'admin'),
-    select: (d) => d.payments ?? [],
-  });
+export const useAdminPayments = () =>
+  usePaged(['admin', 'payments'], (page) =>
+    get<{ payments: AdminPayment[] }>('/api/v1/admin/payments', { page, limit: PAGE_SIZE }, 'admin').then((d) => d.payments ?? []),
+  );
 
 export const useAdminSettings = () =>
   useQuery({

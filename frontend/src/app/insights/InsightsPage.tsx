@@ -58,7 +58,7 @@ export default function InsightsPage() {
   if (isLoading) {
     return (
       <>
-        <PageHeader title="AI insights" subtitle="What your numbers are telling you" />
+        <PageHeader title="Insights" subtitle="What your numbers are telling you" />
         <div className="panel grid overflow-hidden rounded-xl xl:grid-cols-2">
           {Array.from({ length: 6 }, (_, i) => (
             <div key={i} className="flex gap-4 border-b px-6 py-5 last:border-b-0 xl:odd:border-r">
@@ -76,7 +76,7 @@ export default function InsightsPage() {
 
   return (
     <>
-      <PageHeader title="AI insights" subtitle="What your numbers are telling you, read from your own orders" />
+      <PageHeader title="Insights" subtitle="What your numbers are telling you, read from your own orders" />
       <ol className="panel grid overflow-hidden rounded-xl xl:grid-cols-2">
         <InsightCard icon={<TrendingUp className="size-5" />} tone="jade" title="Best seller this month" action={{ to: '/app/products', label: 'Manage products' }}>
           {bestSeller ? (
@@ -151,7 +151,7 @@ export default function InsightsPage() {
                 </>
               )}
               {dash.repeatRatePercent >= 30
-                ? 'That is strong, a reseller tier could compound it.'
+                ? 'That is strong. A coupon for returning buyers keeps it going.'
                 : 'A broadcast to past buyers is the cheapest revenue you can get this week.'}
             </>
           ) : (
@@ -163,11 +163,13 @@ export default function InsightsPage() {
           {window ? (
             <>
               Your buyers order most between <span className="font-medium text-hi">{window.label}</span>.{' '}
-              {window.orders} order{window.orders !== 1 && 's'} in the last 90 days landed in that hour. Schedule
-              your next collection broadcast just before it.
+              {window.orders} order{window.orders !== 1 && 's'} in the last 90 days landed in that hour.{' '}
+              {window.hour >= 10 && window.hour < 21
+                ? 'Schedule your next collection broadcast just before it.'
+                : 'Buyers mute shops that message late, so send your next broadcast around 8 pm.'}
             </>
           ) : (
-            'Once you have a few months of orders, the hour your own buyers actually order in shows up here.'
+            'Once 10 orders have come in, the hour your buyers order in most shows up here.'
           )}
         </InsightCard>
 
@@ -175,7 +177,7 @@ export default function InsightsPage() {
           {dash && dash.pendingOrders > 0 ? (
             <>
               <span className="font-medium text-hi">{dash.pendingOrders}</span> order
-              {dash.pendingOrders !== 1 && 's'} sit in new/confirmed. Every day an order waits, RTO odds climb, pack
+              {dash.pendingOrders !== 1 && 's'} sit in new/confirmed. Every day an order waits, RTO odds climb. Pack
               and ship the oldest first.
             </>
           ) : (

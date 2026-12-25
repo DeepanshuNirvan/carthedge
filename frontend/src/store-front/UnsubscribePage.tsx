@@ -13,14 +13,16 @@ import { BuyerNotice } from './BuyerNotice';
  */
 export default function UnsubscribePage() {
   const { token = '' } = useParams();
-  const { data, isLoading, isError } = useMarketingLink(token);
+  const link = useMarketingLink(token);
+  const { data, isLoading } = link;
   const [optedIn, setOptedIn] = useState<boolean | null>(null);
   const [busy, setBusy] = useState(false);
 
   if (isLoading) return <PageLoader />;
-  if (isError || !data) {
+  if (!data) {
     return (
       <BuyerNotice
+        failed={link}
         icon={<Link2Off className="size-5" />}
         title="This link is not valid"
         message="It may have been cut short. Open it again from the message, or reply STOP to the shop on WhatsApp."

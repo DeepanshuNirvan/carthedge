@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { AlertTriangle, FileUp, Flame, Package, Pencil, Plus, Search, Share2, Trash2 } from 'lucide-react';
 import type { Product } from '@/api/types';
 import { useLowStock, useProductMutations, useProducts } from '@/api/products';
@@ -8,10 +9,11 @@ import { PageHeader } from '../shell/PageHeader';
 import { ShareActions, productUrl } from '../shell/ShareActions';
 import { ProductForm } from './ProductForm';
 import { isPlainList } from '@/lib/options';
-import { catalogWords, priceParts } from '@/lib/catalog';
+import { catalogWords, priceParts, takesEnquiries } from '@/lib/catalog';
 import { BulkImportModal } from './BulkImportModal';
 import { OffersPanel } from './OffersPanel';
 import { Button, IconButton } from '@/ui/Button';
+import { buttonLink } from '@/ui/buttonLink';
 import { Input } from '@/ui/Input';
 import { MoneyText } from '@/ui/MoneyText';
 import { Switch } from '@/ui/Switch';
@@ -48,9 +50,12 @@ function ProductCard({
           <NoPhoto name={product.name} />
         )}
         {product.trending && (
-          <Badge tone="gold" className="absolute left-2.5 top-2.5 bg-[rgb(var(--surface)/0.85)] backdrop-blur-md">
-            <Flame className="size-3" /> Trending
-          </Badge>
+          // the plate under the badge keeps its tint readable over a dark photo
+          <span className="absolute left-2.5 top-2.5 flex rounded-full bg-[rgb(var(--surface)/0.85)] backdrop-blur-md">
+            <Badge tone="gold">
+              <Flame className="size-3" /> Trending
+            </Badge>
+          </span>
         )}
         {!product.inStock && (
           <span className="absolute inset-x-2.5 bottom-2.5 rounded-full bg-ink-950/70 py-1.5 text-center text-xs font-semibold text-white backdrop-blur-md">
@@ -108,7 +113,9 @@ function ProductCard({
             <Switch
               checked={product.inStock}
               label={`${isService ? 'Bookings' : 'Stock'} for ${product.name}`}
-              onChange={(inStock) => setStock.mutate({ id: product.id, inStock })}
+              onChange={(inStock) =>
+                setStock.mutate({ id: product.id, inStock }, { onError: (e) => toast('error', 'Not switched', e.message) })
+              }
             />
             {isService ? 'Open' : 'Stock'}
           </span>
@@ -116,7 +123,9 @@ function ProductCard({
             <Switch
               checked={product.trending}
               label={`Trending for ${product.name}`}
-              onChange={(trending) => setTrending.mutate({ id: product.id, trending })}
+              onChange={(trending) =>
+                setTrending.mutate({ id: product.id, trending }, { onError: (e) => toast('error', 'Not switched', e.message) })
+              }
             />
             Trend
           </span>
@@ -171,11 +180,14 @@ export default function ProductsPage() {
   const [editing, setEditing] = useState<Product | null>(null);
   const [deleting, setDeleting] = useState<Product | null>(null);
 
-  const { data: products, isLoading } = useProducts({ search, category, trending: trendingOnly });
+  // the category is picked here, not asked for, so choosing one keeps the others on offer
+  const { data: found, isLoading } = useProducts({ search, trending: trendingOnly });
+  const products = category ? found?.filter((p) => p.category === category) : found;
+  const filtering = !!search || !!category || trendingOnly;
   const { data: business } = useBusiness();
   const { remove } = useProductMutations();
 
-  const categories = [...new Set((products ?? []).map((p) => p.category).filter(Boolean))];
+  const categories = [...new Set([...(found ?? []).map((p) => p.category), category])].filter(Boolean);
   const words = catalogWords(business?.sells);
   const openNew = () => {
     setEditing(null);
@@ -186,7 +198,7 @@ export default function ProductsPage() {
     <>
       <PageHeader
         title={words.title}
-        subtitle={products ? `${products.length} in catalog` : undefined}
+        subtitle={products ? `${products.length} ${filtering ? 'found' : 'in catalog'}` : undefined}
         actions={
           <>
             {/* the import sheet is a stock sheet: it has nothing to say about a service */}
@@ -201,6 +213,19 @@ export default function ProductsPage() {
           </>
         }
       />
+
+      {/* a service has no checkout: without a contact its page leaves buyers nothing to tap */}
+      {takesEnquiries(business?.sells) && !business?.whatsapp && !business?.instagram && (
+        <div className="mb-5 flex flex-wrap items-center gap-x-4 gap-y-3 rounded-xl bg-gold-400/10 p-4 ring-1 ring-inset ring-gold-400/22">
+          <p className="min-w-0 flex-1 basis-60 text-sm text-hi">
+            Buyers have no way to ask about your services yet. Add your WhatsApp number or Instagram handle and every
+            service gets an Ask button.
+          </p>
+          <Link to="/app/settings" className={buttonLink('secondary')}>
+            Add a contact
+          </Link>
+        </div>
+      )}
 
       <div className="mb-5 flex flex-wrap items-center gap-2">
         <div className="relative basis-full sm:basis-auto">
@@ -269,10 +294,10 @@ export default function ProductsPage() {
       ) : (
         <EmptyState
           icon={<Package className="size-5" />}
-          title={search || category ? 'Nothing matches' : 'Your catalog is empty'}
+          title={filtering ? 'Nothing matches' : 'Your catalog is empty'}
           message={
-            search || category
-              ? 'Try a different search or category.'
+            filtering
+              ? 'Try a different search or filter.'
               : business?.sells === 'services'
                 ? 'Add your first service with its details. The assistant answers from it, and it shows on your page.'
                 : `Add your first ${words.one}. It goes live on your storefront instantly.`

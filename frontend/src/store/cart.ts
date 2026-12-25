@@ -60,5 +60,9 @@ export const useCart = create<CartState>()(
   ),
 );
 
+const empty: CartItem[] = [];
+/** The cart for one shop. A buyer may still hold another shop's cart, and none of that is sold here. */
+export const useCartItems = (businessCode: string) => useCart((s) => (s.businessCode === businessCode ? s.items : empty));
+
 export const cartTotal = (items: CartItem[]) => items.reduce((sum, i) => sum + i.price * i.qty, 0);
 export const cartCount = (items: CartItem[]) => items.reduce((sum, i) => sum + i.qty, 0);

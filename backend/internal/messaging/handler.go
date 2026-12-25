@@ -55,7 +55,7 @@ func NewHandler(d HandlerDeps) *Handler {
 }
 
 // errSlotsFull: every CartHedge-pays WhatsApp slot on the partner plan is taken.
-var errSlotsFull = errors.New("WhatsApp connections are full right now. We have been told and will open more soon — your store and Instagram keep working")
+var errSlotsFull = errors.New("WhatsApp connections are full right now. We have been told and will open more soon. Your store and Instagram keep working")
 
 const ycloudCountKey = "ycloud:numbers"
 
@@ -185,14 +185,18 @@ func (h *Handler) forget(w http.ResponseWriter, r *http.Request, purge bool) boo
 // --- seller (authed) ---
 
 func (h *Handler) ListChannels(w http.ResponseWriter, r *http.Request) {
-	items, err := h.svc.ListChannels(r.Context(), middleware.BusinessID(r.Context()))
+	ctx, bizID := r.Context(), middleware.BusinessID(r.Context())
+	items, err := h.svc.ListChannels(ctx, bizID)
 	if err != nil {
 		httpx.Err(w, http.StatusInternalServerError, "could not load channels")
 		return
 	}
 	signup := h.signup()
+	if signup != nil && !h.svc.can(ctx, bizID, "ai") {
+		signup = nil // lapsed: Connect asks them to renew before Meta's popup, not after it
+	}
 	if signup != nil {
-		signup["full"] = h.slotsFull(r.Context(), middleware.BusinessID(r.Context()))
+		signup["full"] = h.slotsFull(ctx, bizID)
 	}
 	httpx.OK(w, httpx.M{"channels": items,
 		// the UI offers manual entry when a channel has no app credentials yet
@@ -249,7 +253,7 @@ func (h *Handler) EmbeddedConnect(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if in.Code == "" {
-		httpx.Err(w, http.StatusBadRequest, "the WhatsApp signup did not finish — try again")
+		httpx.Err(w, http.StatusBadRequest, "the WhatsApp signup did not finish. Try again")
 		return
 	}
 	oldPhone := ""
@@ -277,7 +281,7 @@ func (h *Handler) EmbeddedConnect(w http.ResponseWriter, r *http.Request) {
 	}
 	if errors.Is(err, errPartner) {
 		h.svc.log.Error("whatsapp partner onboarding failed", "businessId", middleware.BusinessID(ctx), "err", err)
-		err = errors.New("our WhatsApp partner did not accept the connection — try again in a minute")
+		err = errors.New("our WhatsApp partner did not accept the connection. Try again in a minute")
 	}
 	if err != nil {
 		httpx.Err(w, http.StatusBadRequest, err.Error())
@@ -342,7 +346,7 @@ func (h *Handler) OAuthCallback(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	bizID, channel, err := h.readState(r, q.Get("state"))
 	if err != nil {
-		http.Redirect(w, r, h.settingsURL("", "That connection link expired — start again from Settings."), http.StatusFound)
+		http.Redirect(w, r, h.settingsURL("", "That connection link expired. Start again from Settings."), http.StatusFound)
 		return
 	}
 	if q.Get("code") == "" {

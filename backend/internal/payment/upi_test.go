@@ -14,6 +14,9 @@ func TestUpiIntent(t *testing.T) {
 	if !strings.HasPrefix(raw, "upi://pay?") {
 		t.Fatalf("not a UPI intent: %q", raw)
 	}
+	if strings.Contains(raw, "+") {
+		t.Errorf("a space must be %%20 here, some apps show the plus sign: %q", raw)
+	}
 	q, err := url.ParseQuery(strings.TrimPrefix(raw, "upi://pay?"))
 	if err != nil {
 		t.Fatalf("unparseable query: %v", err)

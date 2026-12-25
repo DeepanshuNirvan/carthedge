@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { del, get, post, put } from './http';
+import { usePaged } from './paged';
 import type { Channel, ConversationDetail, ConversationSummary } from './types';
 
 /** Meta's WhatsApp Embedded Signup; solutionId is empty unless "CartHedge pays" is offered. */
@@ -35,13 +36,17 @@ export const useChannels = () => {
 export const getChannelConnectUrl = (channel: string) =>
   get<{ url: string }>(`/api/v1/channels/${channel}/connect-url`);
 
+const CHATS = 20; // a page of the inbox: the desk's other tools sit below it on phones
+
 export const useConversations = () =>
-  useQuery({
-    queryKey: ['conversations'],
-    queryFn: () => get<{ conversations: ConversationSummary[] }>('/api/v1/conversations'),
-    select: (d) => d.conversations ?? [],
-    refetchInterval: 10_000, // new DMs land without SSE
-  });
+  usePaged(
+    ['conversations'],
+    (page) =>
+      get<{ conversations: ConversationSummary[] }>('/api/v1/conversations', { page, limit: CHATS }).then((d) => d.conversations),
+    true,
+    () => 10_000, // new DMs land without SSE
+    CHATS,
+  );
 
 export const useConversation = (id: string | null) =>
   useQuery({
@@ -54,7 +59,10 @@ type ConnectInput = { channel: string; externalId: string; accessToken: string; 
 
 export function useChannelMutations() {
   const qc = useQueryClient();
-  const invalidate = () => qc.invalidateQueries({ queryKey: ['channels'] });
+  const invalidate = () => {
+    qc.invalidateQueries({ queryKey: ['channels'] });
+    qc.invalidateQueries({ queryKey: ['business'] }); // the store page's contact is filled from the account
+  };
   return {
     connect: useMutation({
       mutationFn: (input: ConnectInput) => post<{ ok: boolean }>('/api/v1/channels', input),

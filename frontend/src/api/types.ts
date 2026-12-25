@@ -177,6 +177,9 @@ export type PlanQuote = {
   lines: { description: string; gross: number }[];
   /** why the WhatsApp add-on cannot be bought right now; absent when it can */
   whatsappBlocked?: string;
+  /** how long the plan runs once this is paid, and what the days left now count for on it */
+  runsUntil: string;
+  carryDays: number;
 };
 export type Subscription = {
   planCode: string;
@@ -187,6 +190,8 @@ export type Subscription = {
   perOrderFee: number;
   startsAt: string;
   endsAt: string;
+  /** when the order and AI counts start again: monthly, however far ahead the plan is paid */
+  resetsAt: string;
   capabilities: Capability[];
   ordersUsed: number;
   /** this period's AI allowance (0 = no cap; capped during the trial), what it used, and bought replies left */
@@ -292,7 +297,8 @@ export type ProductInput = {
   sku: string;
   images?: string[];
   inStock?: boolean;
-  trending: boolean;
+  /** omitted keeps what is stored */
+  trending?: boolean;
   options?: ProductOption[];
   variants?: Variant[];
   /** omitted keeps the counted stock on an edit; -1 = untracked */
@@ -890,7 +896,8 @@ export type AdminPayment = {
   amount: number;
   status: string;
   razorpayOrderId: string;
-  planCode: string;
+  /** the plan or the top-up, in words */
+  paidFor: string;
   createdAt: string;
   invoiceNumber: string;
   autopay: boolean;
@@ -955,7 +962,11 @@ export type StoreHome = {
   categories: string[];
   trending: PublicProduct[];
   offers: Offer[];
+  /** the dearest item's price, in paise */
+  maxPrice: number;
   paused: boolean;
+  /** the seller's plan sends back-in-stock alerts */
+  waitlist: boolean;
 };
 export type ResolvedLink = {
   business: {
@@ -965,6 +976,7 @@ export type ResolvedLink = {
     whatsapp: string;
     codEnabled: boolean;
     shippingFee: number;
+    freeShippingAbove: number;
     verified: boolean;
     onlinePayment: OnlinePayment;
   };
@@ -1026,6 +1038,15 @@ export type TrackedOrder = {
   events: OrderEvent[];
   createdAt: string;
 };
+/** What a COD buyer is asked to accept, from the link in their WhatsApp message. */
+export type CodSummary = {
+  businessName: string;
+  status: OrderStatus;
+  confirmed: boolean;
+  items: OrderLine[];
+  due: number;
+  address: Address;
+};
 export type StorePolicyPage = {
   business: {
     code: string;
@@ -1039,6 +1060,7 @@ export type StorePolicyPage = {
     instagram: string;
     gstin: string;
     legalName: string;
+    sells: Sells;
   };
   policies: StorePolicies;
   hours: string;

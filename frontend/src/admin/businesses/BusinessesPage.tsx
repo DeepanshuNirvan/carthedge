@@ -10,37 +10,47 @@ import { Skeleton } from '@/ui/Skeleton';
 import { EmptyState } from '@/ui/EmptyState';
 import { Button } from '@/ui/Button';
 import { formatDate } from '@/lib/date';
+import { useDebounced } from '@/hooks/useDebounced';
 
 export default function BusinessesPage() {
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('');
   const [page, setPage] = useState(1);
-  const { data, isLoading } = useAdminBusinesses({ search, status, page });
+  const { data, isLoading } = useAdminBusinesses({ search: useDebounced(search.trim()), status, page });
 
   return (
     <>
       <PageHeader
         title="Businesses"
-        subtitle={data ? `${data.total} on the platform` : undefined}
+        subtitle={data && `${data.total.toLocaleString('en-IN')} ${search || status ? 'found' : 'on the platform'}`}
         actions={
           <>
             <div className="relative basis-full sm:basis-auto">
               <Search className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-low" />
               <Input
-                placeholder="Name, code, email…"
+                placeholder="Name, code, email, phone…"
                 value={search}
                 onChange={(e) => {
                   setSearch(e.target.value);
                   setPage(1);
                 }}
-                className="h-11 rounded-full pl-10 sm:h-10 sm:w-56"
+                className="h-11 rounded-full pl-10 sm:h-10 sm:w-64"
                 aria-label="Search businesses"
               />
             </div>
-            <Select value={status} onChange={(e) => setStatus(e.target.value)} className="h-11 rounded-full sm:h-10 sm:w-36" aria-label="Status filter">
+            <Select
+              value={status}
+              onChange={(e) => {
+                setStatus(e.target.value);
+                setPage(1);
+              }}
+              className="h-11 rounded-full sm:h-10 sm:w-36"
+              aria-label="Status filter"
+            >
               <option value="">All statuses</option>
               <option value="active">Active</option>
               <option value="suspended">Suspended</option>
+              <option value="deleted">Deleted</option>
             </Select>
           </>
         }
@@ -54,7 +64,7 @@ export default function BusinessesPage() {
             <thead>
               <tr>
                 <Th>Business</Th>
-                <Th className="hidden md:table-cell">Owner</Th>
+                <Th className="hidden xl:table-cell">Owner</Th>
                 <Th className="hidden sm:table-cell">Plan</Th>
                 <Th>Subscription</Th>
                 <Th className="hidden md:table-cell">Ends</Th>
@@ -71,7 +81,7 @@ export default function BusinessesPage() {
                     </Link>
                     <p className="font-mono text-xs text-low">/{b.code}</p>
                   </Td>
-                  <Td className="hidden md:table-cell">
+                  <Td className="hidden xl:table-cell">
                     <p className="text-mid">{b.ownerName}</p>
                     <p className="text-xs text-low">{b.email}</p>
                   </Td>
@@ -79,8 +89,8 @@ export default function BusinessesPage() {
                   <Td>
                     <StatusChip status={b.subscriptionStatus || 'none'} />
                   </Td>
-                  <Td className="hidden text-xs text-low md:table-cell">{formatDate(b.subscriptionEndsAt)}</Td>
-                  <Td className="hidden text-right tnum sm:table-cell">{b.ordersCount}</Td>
+                  <Td className="hidden whitespace-nowrap text-xs text-low md:table-cell">{formatDate(b.subscriptionEndsAt)}</Td>
+                  <Td className="hidden text-right tnum sm:table-cell">{b.ordersCount.toLocaleString('en-IN')}</Td>
                   <Td>
                     <StatusChip status={b.status} />
                   </Td>

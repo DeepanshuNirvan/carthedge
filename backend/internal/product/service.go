@@ -191,8 +191,8 @@ type Input struct {
 	Sku           string `json:"sku"`
 	InStock       *bool  `json:"inStock"`
 	StockQty      *int   `json:"stockQty"` // omitted = untracked
-	Trending      bool   `json:"trending"`
 	// omitted (nil) keeps what is stored: a CSV re-import must not wipe them
+	Trending      *bool     `json:"trending"`
 	Images        []string  `json:"images"`
 	Options       []Option  `json:"options"` // omitted with variants = one group of the variant names
 	Variants      []Variant `json:"variants"`
@@ -240,6 +240,9 @@ func (in *Input) stocked() bool {
 
 // maxStock is the most pieces one product or option can hold.
 const maxStock = 1_000_000
+
+// maxImport is the most rows one stock sheet can carry.
+const maxImport = 2000
 
 func variantPrices(vs []Variant) []int {
 	out := make([]int, len(vs))
@@ -382,7 +385,7 @@ func (s *Service) Create(ctx context.Context, bizID string, in Input) (*Product,
 	err = tx.QueryRow(ctx, `insert into products
 		(business_id, name, description, category, price, reseller_price, compare_price, sku, images, in_stock, stock_qty, trending,
 		 details, size_chart, hsn, gst_rate, options, mrp, origin_country, manufacturer, kind, price_kind, price_unit, ask)
-		values ($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10,$11,$12,coalesce($13::jsonb,'[]'),coalesce($14,''),coalesce($15,''),coalesce($16,-1),
+		values ($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10,$11,coalesce($12,false),coalesce($13::jsonb,'[]'),coalesce($14,''),coalesce($15,''),coalesce($16,-1),
 		 coalesce($17::jsonb,'[]'),coalesce($18,0),coalesce($19,''),coalesce($20,''),$21,$22,coalesce($23,''),coalesce($24::jsonb,'[]'))
 		returning id`,
 		bizID, in.Name, in.Description, in.Category, in.Price, in.ResellerPrice, in.ComparePrice, in.Sku,
@@ -408,7 +411,7 @@ func (s *Service) Update(ctx context.Context, bizID, id string, in Input) (*Prod
 	var wasInStock bool
 	var storedMRP int
 	var kind, priceKind string
-	if err := s.pool.QueryRow(ctx, `select in_stock, mrp, kind, price_kind from products where id=$1 and business_id=$2 and active`,
+	if err := s.pool.QueryRow(ctx, `select `+SellableSQL+`, mrp, kind, price_kind from products p where id=$1 and business_id=$2 and active`,
 		id, bizID).Scan(&wasInStock, &storedMRP, &kind, &priceKind); err != nil {
 		return nil, ErrNotFound
 	}
@@ -433,22 +436,21 @@ func (s *Service) Update(ctx context.Context, bizID, id string, in Input) (*Prod
 	defer tx.Rollback(ctx)
 
 	// an explicit toggle wins; a given count decides (0 = out); neither keeps it
-	var inStock bool
-	err = tx.QueryRow(ctx, `update products set name=$3, description=$4, category=$5, price=$6, reseller_price=$7,
+	_, err = tx.Exec(ctx, `update products set name=$3, description=$4, category=$5, price=$6, reseller_price=$7,
 		compare_price=$8, sku=$9, images=coalesce($10::jsonb, images),
 		in_stock = coalesce($11, case when $12::int is null then in_stock else $12::int <> 0 end),
 		stock_qty = case when $22 = 'service' then -1 else coalesce($12::int, stock_qty) end,
-		trending=$13, details=coalesce($14::jsonb, details), size_chart=coalesce($15, size_chart),
+		trending=coalesce($13, trending), details=coalesce($14::jsonb, details), size_chart=coalesce($15, size_chart),
 		hsn=coalesce($16, hsn), gst_rate=coalesce($17, gst_rate), options=coalesce($18::jsonb, options),
 		mrp=coalesce($19, mrp), origin_country=coalesce($20, origin_country), manufacturer=coalesce($21, manufacturer),
 		kind=$22, price_kind=$23, price_unit=coalesce($24, price_unit), ask=coalesce($25::jsonb, ask),
 		updated_at=now()
-		where id=$1 and business_id=$2 returning in_stock`,
+		where id=$1 and business_id=$2`,
 		id, bizID, in.Name, in.Description, in.Category, in.Price, in.ResellerPrice, in.ComparePrice, in.Sku,
 		jsonParam(in.Images), in.InStock, qtyParam(in.StockQty), in.Trending,
 		jsonParam(in.Details), in.SizeChart, in.HSN, in.GstRate, jsonParam(in.Options),
 		in.MRP, in.OriginCountry, in.Manufacturer,
-		in.Kind, in.PriceKind, in.PriceUnit, jsonParam(in.Ask)).Scan(&inStock)
+		in.Kind, in.PriceKind, in.PriceUnit, jsonParam(in.Ask))
 	if err != nil {
 		return nil, err
 	}
@@ -463,38 +465,42 @@ func (s *Service) Update(ctx context.Context, bizID, id string, in Input) (*Prod
 	if err := tx.Commit(ctx); err != nil {
 		return nil, err
 	}
-	if !wasInStock && inStock {
+	p, err := s.Get(ctx, bizID, id)
+	if err == nil && !wasInStock && p.InStock {
 		s.notifyWaitlist(bizID, id)
 	}
-	return s.Get(ctx, bizID, id)
+	return p, err
 }
 
 // SetStock updates the in-stock toggle and, when qty is given, the counted
 // quantity. Restocking from zero releases the back-in-stock waitlist.
 func (s *Service) SetStock(ctx context.Context, bizID, id string, inStock *bool, qty *int) error {
 	var wasInStock bool
-	err := s.pool.QueryRow(ctx, `select in_stock from products where id=$1 and business_id=$2 and active`, id, bizID).Scan(&wasInStock)
+	err := s.pool.QueryRow(ctx, `select `+SellableSQL+` from products p where id=$1 and business_id=$2 and active`, id, bizID).Scan(&wasInStock)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrNotFound
 	}
 	if err != nil {
 		return err
 	}
-	if qty != nil && *qty < Untracked {
-		return errors.New("stockQty must be -1 (untracked) or a count")
+	if qty != nil && (*qty < Untracked || *qty > maxStock) {
+		return errors.New("stock can be up to 10 lakh pieces")
 	}
 	var nowInStock bool
 	// switching a sold-out counted product back on without a count means the
 	// seller manages it by the toggle now; a count of 0 would refuse every order
-	err = s.pool.QueryRow(ctx, `update products set
+	err = s.pool.QueryRow(ctx, `update products p set
 		stock_qty = case when $4 is true and $3::int is null and stock_qty = 0 then -1 else coalesce($3, stock_qty) end,
 		in_stock = coalesce($4, case when coalesce($3, stock_qty) = 0 then false
 			when $3 > 0 and stock_qty = 0 then true -- sold out and restocked
 			else in_stock end),
 		updated_at = now()
-		where id=$1 and business_id=$2 returning in_stock`, id, bizID, qty, inStock).Scan(&nowInStock)
+		where id=$1 and business_id=$2 returning `+SellableSQL, id, bizID, qty, inStock).Scan(&nowInStock)
 	if err != nil {
 		return err
+	}
+	if inStock != nil && *inStock && !nowInStock {
+		return errors.New("every option is sold out: open the product and add stock to one of them")
 	}
 	if !wasInStock && nowInStock {
 		s.notifyWaitlist(bizID, id)
@@ -542,6 +548,11 @@ func (s *Service) Get(ctx context.Context, bizID, id string) (*Product, error) {
 	return &products[0], nil
 }
 
+// SellableSQL is whether a buyer can order p: the seller has it switched on
+// and, when it comes in options, at least one of them is left.
+const SellableSQL = `(p.in_stock and not coalesce((select bool_and(not v.in_stock)
+	from product_variants v where v.product_id = p.id), false))`
+
 // Filter drives both the seller catalog and the public storefront grid.
 type Filter struct {
 	Search      string
@@ -561,7 +572,7 @@ type Filter struct {
 func FilterFrom(q url.Values) Filter {
 	rupees := func(key string) int {
 		n, _ := strconv.Atoi(q.Get(key))
-		return n * 100
+		return min(max(n, 0), httpx.MaxMoney/100) * 100
 	}
 	return Filter{
 		Search:      q.Get("search"),
@@ -575,11 +586,14 @@ func FilterFrom(q url.Values) Filter {
 	}
 }
 
+// the id settles ties: without it, products at the same price move between
+// pages, so a buyer sees one twice and never sees another
 var sortOrders = map[string]string{
-	"priceAsc":  "p.price asc",
-	"priceDesc": "p.price desc",
-	"name":      "p.name asc",
-	"newest":    "p.created_at desc",
+	"priceAsc":  "p.price asc, p.id",
+	"priceDesc": "p.price desc, p.id",
+	"name":      "p.name asc, p.id",
+	"newest":    "p.created_at desc, p.id",
+	"featured":  "p.trending desc, p.created_at desc, p.id",
 }
 
 func (f Filter) where(bizID string) (string, []any) {
@@ -609,7 +623,7 @@ func (f Filter) where(bizID string) (string, []any) {
 		where += " and p.trending"
 	}
 	if f.InStockOnly {
-		where += " and p.in_stock"
+		where += " and " + SellableSQL
 	}
 	return where, args
 }
@@ -637,7 +651,7 @@ func (s *Service) Count(ctx context.Context, bizID string, f Filter) (int, error
 
 func (s *Service) query(ctx context.Context, where, order string, args ...any) ([]Product, error) {
 	rows, err := s.pool.Query(ctx, `select p.id, p.name, p.description, p.category, p.price, p.reseller_price,
-		p.compare_price, p.sku, p.images, p.in_stock, p.stock_qty, p.trending, p.active, p.created_at,
+		p.compare_price, p.sku, p.images, `+SellableSQL+`, p.stock_qty, p.trending, p.active, p.created_at,
 		p.details, p.size_chart, p.hsn, p.gst_rate, p.options, p.mrp, p.origin_country, p.manufacturer,
 		p.kind, p.price_kind, p.price_unit, p.ask,
 		coalesce(jsonb_agg(jsonb_build_object('id', v.id, 'name', v.name, 'options', v.options, 'price', v.price,
@@ -686,10 +700,19 @@ type BulkResult struct {
 // inventory sheet a stock update rather than a mess.
 func (s *Service) Bulk(ctx context.Context, bizID string, inputs []Input) (BulkResult, error) {
 	var res BulkResult
+	if len(inputs) > maxImport {
+		return res, fmt.Errorf("import up to %d products at a time", maxImport)
+	}
 	// every row is validated before any row is written: a 200-row sheet with a
 	// typo on row 150 must be rejected whole, not half-imported
 	for i, in := range inputs {
-		if err := in.validate(); err != nil {
+		err := in.validate()
+		if err == nil && in.Sku != "" && in.MRP == nil {
+			var mrp int // of the product this row will update, if any
+			s.pool.QueryRow(ctx, `select mrp from products where business_id=$1 and sku=$2 and active`, bizID, in.Sku).Scan(&mrp)
+			err = in.checkMRP(mrp)
+		}
+		if err != nil {
 			return res, fmt.Errorf("row %d: %w", i+1, err)
 		}
 	}
@@ -787,24 +810,33 @@ func (s *Service) ResolveLine(ctx context.Context, q DB, bizID, productID, varia
 		return l, errors.New("variant not found")
 	}
 	var price, resellerPrice int
-	var inStock bool
+	var active, inStock, hasOptions bool
 	var kind string
-	err := q.QueryRow(ctx, `select name, price, reseller_price, in_stock, kind from products
-		where id=$1 and business_id=$2 and active`, productID, bizID).Scan(&l.Name, &price, &resellerPrice, &inStock, &kind)
+	err := q.QueryRow(ctx, `select name, price, reseller_price, active, in_stock, kind,
+		exists(select 1 from product_variants v where v.product_id = p.id) from products p
+		where id=$1 and business_id=$2`, productID, bizID).Scan(&l.Name, &price, &resellerPrice, &active, &inStock, &kind, &hasOptions)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return l, ErrNotFound
 	}
 	if err != nil {
 		return l, err
 	}
+	if !active { // deleted while it sat in a cart: named, so the buyer knows what to take out
+		return l, fmt.Errorf("%s is no longer sold", l.Name)
+	}
 	// every catalog line on its way into an order passes through here
 	// (storefront, link, manual order, draft, chat): a service has no fixed
 	// bill and nothing to ship, so it stops here whatever sent it
 	if kind == KindService {
-		return l, fmt.Errorf("%s is a service — it is booked by enquiry, not ordered", l.Name)
+		return l, fmt.Errorf("%s is a service. It is booked by enquiry, not ordered", l.Name)
 	}
 	if !inStock {
 		return l, fmt.Errorf("%s is out of stock", l.Name)
+	}
+	// without one the parcel has no size on it, and it would be billed at the
+	// base price even when every option costs more
+	if hasOptions && variantID == "" {
+		return l, fmt.Errorf("choose a size or option for %s", l.Name)
 	}
 	variantPrice := 0
 	if variantID != "" {
@@ -882,8 +914,38 @@ func Reserve(ctx context.Context, conn DB, lines []Line) error {
 			return err
 		}
 		if ct.RowsAffected() == 0 {
+			if err := Short(ctx, conn, []Line{l}); err != nil {
+				return err
+			}
 			return fmt.Errorf("%s is out of stock", l.Name)
 		}
+	}
+	return nil
+}
+
+// Short names the first line counted stock cannot cover, and how many are
+// left of it: someone asking for 5 of the last 3 can still buy 3.
+func Short(ctx context.Context, conn DB, lines []Line) error {
+	for _, l := range lines {
+		if l.ProductID == "" {
+			continue
+		}
+		table, id := stockTarget(ctx, conn, l)
+		var left int
+		if err := conn.QueryRow(ctx, `select stock_qty from `+table+` where id=$1`, id).Scan(&left); err != nil {
+			return err
+		}
+		if left < 0 || left >= l.Qty {
+			continue
+		}
+		name := l.Name
+		if l.Variant != "" {
+			name += " (" + l.Variant + ")"
+		}
+		if left == 0 {
+			return fmt.Errorf("%s is out of stock", name)
+		}
+		return fmt.Errorf("only %d of %s left", left, name)
 	}
 	return nil
 }
@@ -897,7 +959,7 @@ func Release(ctx context.Context, conn DB, lines []Line) error {
 		table, id := stockTarget(ctx, conn, l)
 		if _, err := conn.Exec(ctx, `update `+table+` set
 			stock_qty = case when stock_qty < 0 then stock_qty else stock_qty + $2 end,
-			in_stock = case when stock_qty >= 0 then true else in_stock end
+			in_stock = case when stock_qty = 0 then true else in_stock end -- more were left: the seller switched it off
 			where id = $1`, id, l.Qty); err != nil {
 			return err
 		}
@@ -905,55 +967,16 @@ func Release(ctx context.Context, conn DB, lines []Line) error {
 	return nil
 }
 
-// Catalog returns a compact listing used as AI context.
-// Catalog renders the live catalog for the AI order parser, in paise — the draft
-// JSON the parser returns is in paise, so the two must agree.
-func (s *Service) Catalog(ctx context.Context, bizID string) (string, error) {
-	return s.catalog(ctx, bizID, func(p Product) string { return fmt.Sprintf("price %d paise", p.Price) }, false)
-}
-
-// CatalogForBuyer renders the same catalog in rupees, for prompts whose output is
-// read by a buyer. Formatting here instead of asking the model to divide by 100
-// is what stops "₹50 (5000 paise)" ending up in a customer's chat.
-func (s *Service) CatalogForBuyer(ctx context.Context, bizID string) (string, error) {
-	return s.catalog(ctx, bizID, func(p Product) string { return "price " + p.PriceLabel() }, true)
-}
-
-// catalog lists what is on offer, one line each. The order parser reads only
-// what can be ordered, so it never drafts an order for a service.
-func (s *Service) catalog(ctx context.Context, bizID string, price func(Product) string, services bool) (string, error) {
-	products, err := s.List(ctx, bizID, Filter{InStockOnly: true})
-	if err != nil {
-		return "", err
-	}
-	var sb strings.Builder
-	for _, p := range products {
-		if p.IsService() && !services {
-			continue
-		}
-		names := make([]string, len(p.Variants))
-		for i, v := range p.Variants {
-			names[i] = v.Name
-		}
-		fmt.Fprintf(&sb, "%s | %s | %s | %s | variants: %s\n", p.ID, p.Name, p.Category, price(p), strings.Join(names, ", "))
-	}
-	return sb.String(), nil
-}
-
 func (s *Service) AddWaitlist(ctx context.Context, bizID, productID, phone string) error {
+	// a buyer told about an earlier restock who asks again waits again
 	ct, err := s.pool.Exec(ctx, `insert into waitlist (business_id, product_id, phone)
 		select $1, id, $3 from products where id=$2 and business_id=$1 and active
-		on conflict (product_id, phone) do nothing`, bizID, productID, phone)
+		on conflict (product_id, phone) do update set notified_at = null`, bizID, productID, phone)
 	if err != nil {
 		return err
 	}
 	if ct.RowsAffected() == 0 {
-		// duplicate signup is fine; missing product is not
-		var exists bool
-		s.pool.QueryRow(ctx, `select exists(select 1 from products where id=$1 and business_id=$2)`, productID, bizID).Scan(&exists)
-		if !exists {
-			return ErrNotFound
-		}
+		return ErrNotFound
 	}
 	return nil
 }

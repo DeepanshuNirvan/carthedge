@@ -28,7 +28,12 @@ export function useUpdateCustomer() {
   return useMutation({
     mutationFn: ({ id, segment, riskFlagged }: { id: string; segment?: string; riskFlagged?: boolean }) =>
       patch<{ ok: boolean }>(`/api/v1/customers/${id}`, { segment, riskFlagged }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['customers'] }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['customers'] });
+      // the risk mark also sits on the buyer's open COD orders
+      qc.invalidateQueries({ queryKey: ['orders'] });
+      qc.invalidateQueries({ queryKey: ['dashboard'] });
+    },
   });
 }
 

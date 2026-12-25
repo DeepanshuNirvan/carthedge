@@ -80,6 +80,7 @@ type Subscription struct {
 	PerOrderFee  int      `json:"perOrderFee"`
 	StartsAt     string   `json:"startsAt"`
 	EndsAt       string   `json:"endsAt"`
+	ResetsAt     string   `json:"resetsAt"`     // when the counts start again
 	Capabilities []string `json:"capabilities"` // what the UI may show unlocked
 	// OrdersUsed counts orders since StartsAt, the period overage is billed on
 	OrdersUsed int `json:"ordersUsed"`
@@ -128,18 +129,19 @@ func (s *Service) List(ctx context.Context) ([]Plan, error) {
 
 func (s *Service) Current(ctx context.Context, bizID string) (*Subscription, error) {
 	var sub Subscription
-	var startsAt, endsAt time.Time
+	var startsAt, endsAt, resetsAt time.Time
 	var customPrice *int
 	var caps []byte
 	var live bool
 	var planReplies, used, over int
 	err := s.pool.QueryRow(ctx, `select p.code, p.name, s.status, p.price_monthly, s.custom_price, p.order_quota, p.per_order_fee, s.starts_at, s.ends_at,
+		case when `+longPeriodSQL+` then s.starts_at + interval '30 days' else s.ends_at end,
 		`+capsSQL+`, p.capabilities ? 'waManaged', s.wa_addon, s.wa_credits, s.autopay, s.autopay_plan,
 		(select count(*) from orders o where o.business_id = s.business_id
 			and o.created_at >= s.starts_at and o.status <> 'cancelled' and o.replacement_of is null),
 		p.ai_replies, s.ai_used, s.ai_extra, s.ai_over, `+LiveSQL+`
 		from subscriptions s join plans p on p.id = s.plan_id where s.business_id = $1`, bizID).Scan(
-		&sub.PlanCode, &sub.PlanName, &sub.Status, &sub.PriceMonthly, &customPrice, &sub.OrderQuota, &sub.PerOrderFee, &startsAt, &endsAt,
+		&sub.PlanCode, &sub.PlanName, &sub.Status, &sub.PriceMonthly, &customPrice, &sub.OrderQuota, &sub.PerOrderFee, &startsAt, &endsAt, &resetsAt,
 		&caps, &sub.WhatsAppIncluded, &sub.WhatsAppAddon, &sub.WACredits, &sub.Autopay, &sub.AutopayPlan, &sub.OrdersUsed,
 		&planReplies, &used, &sub.AIExtra, &over, &live)
 	if err != nil {
@@ -163,6 +165,7 @@ func (s *Service) Current(ctx context.Context, bizID string) (*Subscription, err
 	}
 	sub.StartsAt = startsAt.Format(time.RFC3339)
 	sub.EndsAt = endsAt.Format(time.RFC3339)
+	sub.ResetsAt = resetsAt.Format(time.RFC3339)
 	return &sub, nil
 }
 
@@ -187,7 +190,7 @@ func (s *Service) Checkout(ctx context.Context, bizID, planCode string, whatsapp
 		return nil, errors.New("no subscription found")
 	}
 	if autopay == "active" {
-		return nil, errors.New("autopay renews your plan by itself — turn it off first to change plan or add-ons")
+		return nil, errors.New("autopay renews your plan by itself. Turn it off first to change plan or add-ons")
 	}
 	q, err := s.quote(ctx, bizID, planCode, whatsapp, true)
 	if err != nil {
@@ -227,7 +230,7 @@ func (s *Service) Quote(ctx context.Context, bizID, planCode string, whatsapp bo
 // message: database and gateway errors carry hosts and payloads.
 func (s *Service) tryAgain(step string, err error) error {
 	s.log.Error("billing step failed", "step", step, "err", err)
-	return errors.New("could not start the payment just now — try again in a moment")
+	return errors.New("could not start the payment just now. Try again in a moment")
 }
 
 // VerifyCheckout confirms a Razorpay payment for a plan or a top-up and
@@ -291,7 +294,8 @@ func (s *Service) Cancel(ctx context.Context, bizID string) error {
 	if err := s.CancelAutopay(ctx, bizID); err != nil {
 		return err
 	}
-	_, err := s.pool.Exec(ctx, `update subscriptions set status='cancelled', updated_at=now() where business_id=$1`, bizID)
+	// a trial has nothing to renew and stays a trial, with a trial's AI cap
+	_, err := s.pool.Exec(ctx, `update subscriptions set status='cancelled', updated_at=now() where business_id=$1 and status='active'`, bizID)
 	s.invalidate(ctx, bizID)
 	return err
 }

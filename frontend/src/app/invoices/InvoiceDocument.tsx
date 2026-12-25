@@ -1,5 +1,6 @@
 import type { BusinessProfile, Invoice, Order } from '@/api/types';
 import { formatDate } from '@/lib/date';
+import { initials } from '@/lib/initials';
 import { LogoMark } from '@/marketing/Wordmark';
 import { MoneyText } from '@/ui/MoneyText';
 import { Skeleton } from '@/ui/Skeleton';
@@ -65,7 +66,7 @@ export function InvoiceDocument({
             <img src={business.logoUrl} alt="" className="size-12 rounded-md object-cover" />
           ) : (
             <span className="flex size-12 items-center justify-center rounded-md bg-jade-500/12 text-lg font-semibold text-jade-ink">
-              {business?.name?.[0] ?? '?'}
+              {initials(business?.name ?? '') || '?'}
             </span>
           )}
           <div>

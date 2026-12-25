@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"slices"
+	"strings"
 
 	"carthedge/internal/httpx"
 	"carthedge/internal/middleware"
@@ -54,6 +55,13 @@ func (h *Handler) used(ctx context.Context, bizID string) {
 	}
 }
 
+// failed answers a desk tool the model could not serve. The reason is for the
+// log: "openai api error (500)" tells a seller nothing.
+func (h *Handler) failed(w http.ResponseWriter, err error) {
+	h.svc.log.Error("ai desk tool failed", "err", err)
+	httpx.Err(w, http.StatusBadGateway, "the assistant could not answer just now. Try again")
+}
+
 // Parse drafts an order card from a pasted DM conversation.
 func (h *Handler) Parse(w http.ResponseWriter, r *http.Request) {
 	var in struct {
@@ -64,8 +72,12 @@ func (h *Handler) Parse(w http.ResponseWriter, r *http.Request) {
 	}
 	// every character is paid for at the model; a chat this long is a paste of
 	// the whole history, and the order is in the last part of it
+	if strings.TrimSpace(in.Conversation) == "" {
+		httpx.Err(w, http.StatusBadRequest, "paste the chat first")
+		return
+	}
 	if len([]rune(in.Conversation)) > maxPaste {
-		httpx.Err(w, http.StatusBadRequest, "that chat is too long — paste just the part with the order (12,000 characters max)")
+		httpx.Err(w, http.StatusBadRequest, "that chat is too long. Paste just the part with the order (12,000 characters max)")
 		return
 	}
 	ctx, bizID := r.Context(), middleware.BusinessID(r.Context())
@@ -74,7 +86,7 @@ func (h *Handler) Parse(w http.ResponseWriter, r *http.Request) {
 	}
 	draft, err := h.svc.ParseOrder(ctx, bizID, in.Conversation)
 	if err != nil {
-		httpx.Err(w, http.StatusBadRequest, err.Error())
+		h.failed(w, err)
 		return
 	}
 	h.used(ctx, bizID)
@@ -161,7 +173,7 @@ func (h *Handler) Practice(w http.ResponseWriter, r *http.Request) {
 	}
 	res, err := h.svc.Practice(ctx, bizID, p)
 	if err != nil {
-		httpx.Err(w, http.StatusBadGateway, "the assistant could not answer just now — try again")
+		h.failed(w, err)
 		return
 	}
 	// a practice answer is a real one at the model: it counts like a reply
@@ -202,6 +214,10 @@ func (h *Handler) Reply(w http.ResponseWriter, r *http.Request) {
 	if !httpx.Bind(w, r, &in) {
 		return
 	}
+	if strings.TrimSpace(in.Question) == "" {
+		httpx.Err(w, http.StatusBadRequest, "type the buyer's question first")
+		return
+	}
 	if len([]rune(in.Question)) > maxQuestion {
 		httpx.Err(w, http.StatusBadRequest, "keep the question under 1,000 characters")
 		return
@@ -212,7 +228,7 @@ func (h *Handler) Reply(w http.ResponseWriter, r *http.Request) {
 	}
 	reply, err := h.svc.Reply(ctx, bizID, in.Question)
 	if err != nil {
-		httpx.Err(w, http.StatusBadRequest, err.Error())
+		h.failed(w, err)
 		return
 	}
 	h.used(ctx, bizID)

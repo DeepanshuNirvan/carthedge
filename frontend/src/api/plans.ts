@@ -53,8 +53,9 @@ export const useSubscription = () => {
  * never keeps its own copy of who gets what.
  */
 export const useCan = (capability: Capability) => {
-  const { data: sub, isLoading } = useSubscription();
-  return { allowed: !!sub?.capabilities?.includes(capability), planName: sub?.planName ?? '', isLoading };
+  const { data: sub } = useSubscription();
+  // a plan that did not load is unknown, not missing the feature
+  return { allowed: !!sub?.capabilities?.includes(capability), planName: sub?.planName ?? '', isLoading: !sub };
 };
 
 export const subscriptionCheckout = (planCode: string, whatsapp = false) =>

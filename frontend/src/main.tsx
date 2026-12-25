@@ -15,14 +15,28 @@ import './index.css';
 
 const queryClient = new QueryClient({
   defaultOptions: {
+    // without a signal, fail and say so: by default a request made offline waits
+    // unseen, so lists look empty and buttons spin until the signal is back
+    mutations: { networkMode: 'always' },
     queries: {
+      networkMode: 'always',
+      refetchOnReconnect: true,
       staleTime: 30_000,
       retry: (failureCount, error) => {
-        if (error instanceof ApiError && error.status < 500) return false;
+        if (error instanceof ApiError && error.status > 0 && error.status < 500) return false;
         return failureCount < 2;
       },
     },
   },
+});
+
+// a tab left open while a new version goes out asks for a script that is gone:
+// load the new version, once, and never when the signal is what failed
+window.addEventListener('vite:preloadError', () => {
+  const last = Number(sessionStorage.getItem('carthedge-reloaded'));
+  if (!navigator.onLine || Date.now() - last < 60_000) return;
+  sessionStorage.setItem('carthedge-reloaded', String(Date.now()));
+  location.reload();
 });
 
 const subscribe = router.subscribe.bind(router);

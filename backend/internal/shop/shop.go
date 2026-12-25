@@ -145,23 +145,23 @@ func (p *Policies) Validate() error {
 		if f.Q == "" || f.A == "" {
 			return errors.New("every FAQ needs a question and an answer")
 		}
-		if err := maxLen(map[string]string{"FAQ question": f.Q}, 200); err != nil {
+		if err := MaxLen(map[string]string{"FAQ question": f.Q}, 200); err != nil {
 			return err
 		}
-		if err := maxLen(map[string]string{"FAQ answer": f.A}, 600); err != nil {
+		if err := MaxLen(map[string]string{"FAQ answer": f.A}, 600); err != nil {
 			return err
 		}
 		faqs = append(faqs, f)
 	}
 	p.FAQs = faqs
-	if err := maxLen(map[string]string{"return conditions": r.Conditions, "warranty": p.Warranty,
+	if err := MaxLen(map[string]string{"return conditions": r.Conditions, "warranty": p.Warranty,
 		"delivery note": p.Delivery.Note}, 500); err != nil {
 		return err
 	}
-	if err := maxLen(map[string]string{"metro delivery time": p.Delivery.Metro, "delivery time": p.Delivery.Rest}, 40); err != nil {
+	if err := MaxLen(map[string]string{"metro delivery time": p.Delivery.Metro, "delivery time": p.Delivery.Rest}, 40); err != nil {
 		return err
 	}
-	return maxLen(map[string]string{"terms": p.Terms}, 4000)
+	return MaxLen(map[string]string{"terms": p.Terms}, 4000)
 }
 
 // AIProfile is how the DM assistant behaves for this seller. Zero values are
@@ -292,7 +292,7 @@ func (p *AIProfile) Validate() error {
 		return errors.New("handoff amount cannot be negative")
 	}
 	p.Away = strings.TrimSpace(p.Away)
-	return maxLen(map[string]string{"away message": p.Away}, 500)
+	return MaxLen(map[string]string{"away message": p.Away}, 500)
 }
 
 // Fee is a charge on cash-on-delivery orders.
@@ -461,7 +461,7 @@ func (g *GST) Validate(gstin string) error {
 		return errors.New("invoice prefix must be 1 to 4 letters or digits")
 	}
 	g.LegalName = strings.TrimSpace(g.LegalName)
-	return maxLen(map[string]string{"legal name": g.LegalName, "invoice note": g.Note}, 300)
+	return MaxLen(map[string]string{"legal name": g.LegalName, "invoice note": g.Note}, 300)
 }
 
 // Alerts says how the owner wants to hear about orders, returns and chats.
@@ -478,7 +478,17 @@ func (a Alerts) EmailOn() bool    { return on(a.Email) }
 func (a Alerts) WhatsAppOn() bool { return on(a.WhatsApp) }
 func (a Alerts) PushOn() bool     { return on(a.Push) }
 
-func maxLen(fields map[string]string, n int) error {
+// CheckProfile holds a store's name and address to lengths that fit a bill,
+// a parcel label and a chat message.
+func CheckProfile(name, owner, address, city, state string) error {
+	if err := MaxLen(map[string]string{"business name": name, "your name": owner, "city": city, "state": state}, 80); err != nil {
+		return err
+	}
+	return MaxLen(map[string]string{"address": address}, 300)
+}
+
+// MaxLen refuses the first of these fields that is over n characters.
+func MaxLen(fields map[string]string, n int) error {
 	for name, v := range fields {
 		if len([]rune(v)) > n {
 			return fmt.Errorf("%s can be at most %d characters", name, n)

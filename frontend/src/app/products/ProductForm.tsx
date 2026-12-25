@@ -62,6 +62,11 @@ const productSchema = z
     message: 'Two questions are the same',
   })
   // selling above the printed maximum retail price is not allowed
+  // buyers never see an old price that is not higher
+  .refine((v) => v.kind === 'service' || !rupeesToPaise(v.comparePrice) || (rupeesToPaise(v.price) ?? 0) < (rupeesToPaise(v.comparePrice) ?? 0), {
+    path: ['comparePrice'],
+    message: 'Must be more than the price',
+  })
   .refine((v) => v.kind === 'service' || !v.mrp || (rupeesToPaise(v.price) ?? 0) <= (rupeesToPaise(v.mrp) ?? 0), {
     path: ['mrp'],
     message: "The price can't be more than the MRP",
@@ -128,6 +133,7 @@ export function ProductForm({ open, onClose, editing }: { open: boolean; onClose
     control,
     watch,
     setValue,
+    reset,
     formState: { errors, dirtyFields },
   } = useForm<ProductFormValues>({
     resolver: zodResolver(productSchema),
@@ -193,16 +199,17 @@ export function ProductForm({ open, onClose, editing }: { open: boolean; onClose
   const trending = watch('trending');
   const sizeChart = watch('sizeChart');
   const [uploadingChart, setUploadingChart] = useState(false);
+  // photos on their way: saving now would leave them out
+  const [uploads, setUploads] = useState(0);
+  const onBusy = (busy: boolean) => setUploads((n) => n + (busy ? 1 : -1));
   const [options, setOptions] = useState<OptionsState>(emptyOptions);
   const [optionsError, setOptionsError] = useState<string | null>(null);
 
-  // the option editor starts from the product being edited, fresh each time the form opens
+  // like the fields, options typed and not saved survive a stray tap outside
   useEffect(() => {
-    if (open) {
-      setOptions(optionsFrom(editing));
-      setOptionsError(null);
-    }
-  }, [open, editing]);
+    setOptions(optionsFrom(editing));
+    setOptionsError(null);
+  }, [editing]);
 
   const onChart = async (file: File) => {
     setUploadingChart(true);
@@ -233,6 +240,11 @@ export function ProductForm({ open, onClose, editing }: { open: boolean; onClose
       onSuccess: () => {
         toast('success', `${isService ? 'Service' : 'Product'} ${editing ? 'updated' : 'added'}`);
         onClose();
+        if (!editing) {
+          // the next new one starts empty
+          reset();
+          setOptions(emptyOptions);
+        }
       },
       onError: (e: Error) => toast('error', `Could not save the ${noun}`, e.message),
     });
@@ -329,7 +341,7 @@ export function ProductForm({ open, onClose, editing }: { open: boolean; onClose
           <p className="mb-1.5 text-sm font-medium text-hi">
             Images<span className="ml-1.5 text-xs font-normal text-low">Optional</span>
           </p>
-          <FileDropzone images={images} max={MAX_PHOTOS} onChange={(imgs) => setValue('images', imgs, { shouldDirty: true })} />
+          <FileDropzone images={images} max={MAX_PHOTOS} onBusy={onBusy} onChange={(imgs) => setValue('images', imgs, { shouldDirty: true })} />
         </div>
 
         <OptionsEditor
@@ -340,6 +352,7 @@ export function ProductForm({ open, onClose, editing }: { open: boolean; onClose
           }}
           gallery={images}
           onGallery={(imgs) => setValue('images', imgs, { shouldDirty: true })}
+          onBusy={onBusy}
           maxGallery={MAX_PHOTOS}
           basePrice={watch('price')}
           error={optionsError}
@@ -490,9 +503,19 @@ export function ProductForm({ open, onClose, editing }: { open: boolean; onClose
               </Button>
             </div>
           ) : (
-            <label className="inline-flex w-fit cursor-pointer items-center gap-2 rounded-full px-4 py-2 text-[13px] font-medium text-jade-ink neu">
+            <label className="relative inline-flex w-fit cursor-pointer items-center gap-2 rounded-full px-4 py-2 text-[13px] font-medium text-jade-ink neu">
               <ImagePlus className="size-4" /> {uploadingChart ? 'Uploading…' : 'Upload a size chart image'}
-              <input type="file" accept="image/*" hidden disabled={uploadingChart} onChange={(e) => e.target.files?.[0] && onChart(e.target.files[0])} />
+              <input
+                type="file"
+                accept="image/*"
+                className="sr-only"
+                disabled={uploadingChart}
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = ''; // after a failed try the same photo can be picked again
+                  if (file) onChart(file);
+                }}
+              />
             </label>
           )}
         </div>
@@ -548,7 +571,7 @@ export function ProductForm({ open, onClose, editing }: { open: boolean; onClose
         </Field>
 
         <div className="flex gap-3 sm:col-span-2">
-          <Button type="submit" loading={create.isPending || update.isPending}>
+          <Button type="submit" loading={create.isPending || update.isPending || uploadingChart || uploads > 0}>
             {editing ? 'Save changes' : `Add ${noun}`}
           </Button>
           <Button type="button" variant="ghost" onClick={onClose}>

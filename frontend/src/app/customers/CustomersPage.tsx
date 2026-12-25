@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { AlertTriangle, Search, UserX, Users } from 'lucide-react';
 import type { ConsentSource, Customer } from '@/api/types';
 import {
@@ -91,10 +92,11 @@ function OffersRecord({ customer }: { customer: Customer }) {
 
 function CustomerDrawer({ customerId, onClose }: { customerId: string | null; onClose: () => void }) {
   const { data: customer } = useCustomer(customerId ?? undefined);
-  const { data: orders } = useOrders(customer ? { search: customer.phone, limit: 20 } : { limit: 0 });
+  const { data: orders } = useOrders({ search: customer?.phone, limit: 20 }, !!customer);
   const update = useUpdateCustomer();
   const erase = useEraseCustomer();
   const [confirmErase, setConfirmErase] = useState(false);
+  const notSaved = (e: Error) => toast('error', 'Not saved', e.message);
 
   return (
     <Sheet open={!!customerId} onClose={onClose} title={customer?.name ?? 'Customer'}>
@@ -103,7 +105,7 @@ function CustomerDrawer({ customerId, onClose }: { customerId: string | null; on
       ) : (
         <div className="flex flex-col gap-6">
           <div className="flex items-center gap-4">
-            <Avatar name={customer.name} className="size-12" />
+            <Avatar name={customer.name} className="size-12 text-base" />
             <div>
               <p className="font-mono text-sm text-mid">{customer.phone}</p>
               {customer.email && <p className="text-xs text-low">{customer.email}</p>}
@@ -123,7 +125,7 @@ function CustomerDrawer({ customerId, onClose }: { customerId: string | null; on
             </div>
             <div className="p-3.5">
               <MoneyText paise={customer.totalSpent} compact className="text-xl font-semibold tracking-tight text-jade-ink" />
-              <p className="text-xs text-low">lifetime value</p>
+              <p className="text-xs text-low">spent</p>
             </div>
             <div className="p-3.5">
               <p className={`text-xl font-semibold tracking-tight tnum ${customer.codRefusals > 0 ? 'text-danger-ink' : 'text-hi'}`}>
@@ -144,7 +146,7 @@ function CustomerDrawer({ customerId, onClose }: { customerId: string | null; on
                 onChange={(e) =>
                   update.mutate(
                     { id: customer.id, segment: e.target.value },
-                    { onSuccess: () => toast('success', 'Segment updated') },
+                    { onSuccess: () => toast('success', 'Segment updated'), onError: notSaved },
                   )
                 }
               >
@@ -160,7 +162,7 @@ function CustomerDrawer({ customerId, onClose }: { customerId: string | null; on
                   onChange={(riskFlagged) =>
                     update.mutate(
                       { id: customer.id, riskFlagged },
-                      { onSuccess: () => toast('success', riskFlagged ? 'Flagged as risk' : 'Risk flag removed') },
+                      { onSuccess: () => toast('success', riskFlagged ? 'Flagged as risk' : 'Risk flag removed'), onError: notSaved },
                     )
                   }
                 />
@@ -180,14 +182,18 @@ function CustomerDrawer({ customerId, onClose }: { customerId: string | null; on
 
           <section>
             <h3 className="mb-2 text-[13px] font-semibold text-mid">Order history</h3>
-            {orders && orders.length > 0 ? (
+            {!orders ? (
+              <SkeletonRows rows={2} />
+            ) : orders.length > 0 ? (
               <ul className="divide-y">
                 {orders.map((o) => (
-                  <li key={o.id} className="flex items-center gap-3 py-2.5 text-sm">
-                    <span className="font-mono text-xs text-low">#{o.code}</span>
-                    <StatusChip status={o.status} />
-                    <span className="ml-auto text-xs text-low">{timeAgo(o.createdAt)}</span>
-                    <MoneyText paise={o.total} className="w-20 text-right" />
+                  <li key={o.id}>
+                    <Link to={`/app/orders?order=${o.id}`} className="flex items-center gap-3 py-2.5 text-sm transition-colors hover:bg-field/5">
+                      <span className="font-mono text-xs text-low">#{o.code}</span>
+                      <StatusChip status={o.status} />
+                      <span className="ml-auto text-xs text-low">{timeAgo(o.createdAt)}</span>
+                      <MoneyText paise={o.total} className="w-20 text-right" />
+                    </Link>
                   </li>
                 ))}
               </ul>
@@ -197,7 +203,7 @@ function CustomerDrawer({ customerId, onClose }: { customerId: string | null; on
           </section>
 
           <section className="border-t pt-4">
-            <Button variant="ghost" size="sm" className="text-danger-ink" icon={<UserX className="size-4" />} onClick={() => setConfirmErase(true)}>
+            <Button variant="dangerGhost" size="sm" icon={<UserX className="size-4" />} onClick={() => setConfirmErase(true)}>
               Erase this buyer's personal data
             </Button>
           </section>
@@ -206,7 +212,7 @@ function CustomerDrawer({ customerId, onClose }: { customerId: string | null; on
             <p className="text-sm leading-relaxed text-mid">
               Use this when <span className="font-medium text-hi">{customer.name}</span> asks you to delete their data. Their name,
               phone, email, addresses and chats are removed for good. Orders stay in your records without their details, so your
-              sales and tax figures do not change.
+              sales figures do not change. GST invoices you already issued keep the buyer's name, as tax law requires.
             </p>
             <div className="mt-5 flex gap-3">
               <Button
@@ -284,28 +290,32 @@ export default function CustomersPage() {
               <Th>Customer</Th>
               <Th className="hidden sm:table-cell">Segment</Th>
               <Th className="text-right">Orders</Th>
-              <Th className="text-right">LTV</Th>
+              <Th className="text-right">Spent</Th>
               <Th className="hidden text-right sm:table-cell">Refusals</Th>
-              <Th>Risk</Th>
+              <Th className="hidden sm:table-cell">Risk</Th>
               <Th className="hidden sm:table-cell">Last order</Th>
             </tr>
           </thead>
           <tbody>
             {customers.map((c: Customer) => (
               <Tr key={c.id} onClick={() => setOpenId(c.id)} className="cursor-pointer">
-                <Td>
-                  <p className="font-medium text-hi">{c.name}</p>
+                {/* on a phone a long name breaks rather than push the money out */}
+                <Td className="w-full max-w-0 sm:w-auto sm:max-w-none">
+                  <p className="break-words font-medium text-hi">
+                    {c.name}
+                    {c.riskFlagged && <AlertTriangle className="ml-1.5 inline size-4 text-danger-ink sm:hidden" aria-label="Risk flagged" />}
+                  </p>
                   <p className="font-mono text-xs text-low">{c.phone}</p>
                 </Td>
                 <Td className="hidden sm:table-cell">
-                  <Badge tone={c.segment === 'reseller' ? 'gold' : 'neutral'}>{c.segment}</Badge>
+                  <Badge tone={c.segment === 'reseller' ? 'gold' : 'neutral'} className="capitalize">{c.segment}</Badge>
                 </Td>
                 <Td className="text-right tnum">{c.ordersCount}</Td>
                 <Td className="text-right">
                   <MoneyText paise={c.totalSpent} compact />
                 </Td>
                 <Td className="hidden text-right tnum sm:table-cell">{c.codRefusals}</Td>
-                <Td>{c.riskFlagged && <AlertTriangle className="size-4 text-danger-ink" aria-label="Risk flagged" />}</Td>
+                <Td className="hidden sm:table-cell">{c.riskFlagged && <AlertTriangle className="size-4 text-danger-ink" aria-label="Risk flagged" />}</Td>
                 <Td className="hidden text-xs text-low sm:table-cell">{c.lastOrderAt ? timeAgo(c.lastOrderAt) : '-'}</Td>
               </Tr>
             ))}

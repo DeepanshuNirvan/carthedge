@@ -25,7 +25,7 @@ export function OffersPanel() {
         <CardHeader title="Offers" subtitle={capabilityLabels.offers.blurb} />
         <div className="flex flex-wrap items-center gap-3 p-5 pt-4">
           <Lock className="size-4 shrink-0 text-gold-ink" aria-hidden />
-          <p className="flex-1 text-sm text-mid">Discount codes and reseller pricing are not on your plan.</p>
+          <p className="flex-1 text-sm text-mid">Discount codes are not on your plan. Any you made earlier are switched off.</p>
           <Link to="/app/billing" className="text-sm font-medium text-jade-ink hover:underline">
             See plans
           </Link>
@@ -118,12 +118,19 @@ function OffersList() {
       toast('error', 'Offer needs a code and a value');
       return;
     }
+    // a mistyped limit saved as 0 would mean no limit at all
+    const minAmount = rupeesToPaise(form.minAmount);
+    const maxDiscount = form.kind === 'percent' ? rupeesToPaise(form.maxDiscount) : 0;
+    if (minAmount === null || maxDiscount === null) {
+      toast('error', maxDiscount === null ? 'Check the largest discount' : 'Check the minimum order', 'Use numbers only, like 500.');
+      return;
+    }
     const input = {
       code: form.code.trim().toUpperCase(),
       kind: form.kind,
       value,
-      minAmount: rupeesToPaise(form.minAmount) ?? 0,
-      maxDiscount: form.kind === 'percent' ? (rupeesToPaise(form.maxDiscount) ?? 0) : 0,
+      minAmount,
+      maxDiscount,
       maxUses: Number(form.maxUses) || 0,
       maxPerCustomer: Number(form.maxPerCustomer) || 0,
       firstOrderOnly: form.firstOrderOnly,
@@ -158,11 +165,11 @@ function OffersList() {
         ) : offers && offers.length > 0 ? (
           <ul className="divide-y">
             {offers.map((o) => (
-              <li key={o.id} className="flex items-center gap-3 py-3">
+              <li key={o.id} className="flex items-center gap-1 py-3 sm:gap-3">
                 <div className="min-w-0 flex-1">
-                  <p className="flex items-baseline gap-2">
+                  <p className="flex flex-wrap items-baseline gap-x-2">
                     <span className="font-mono text-sm font-semibold text-hi">{o.code}</span>
-                    <span className="text-xs text-low tnum">
+                    <span className="whitespace-nowrap text-xs text-low tnum">
                       {o.maxUses ? `${o.uses ?? 0} of ${o.maxUses} used` : `${o.uses ?? 0} used`}
                     </span>
                   </p>
@@ -174,7 +181,7 @@ function OffersList() {
                 <IconButton label={`Delete ${o.code}`} onClick={() => setDeleting(o)}>
                   <Trash2 className="size-4" />
                 </IconButton>
-                <Switch checked={o.active} label={`Toggle ${o.code}`} onChange={(active) => setActive.mutate({ id: o.id, active })} />
+                <Switch checked={o.active} label={`Toggle ${o.code}`} onChange={(active) => setActive.mutate({ id: o.id, active }, { onError: (e) => toast('error', 'Not switched', e.message) })} />
               </li>
             ))}
           </ul>

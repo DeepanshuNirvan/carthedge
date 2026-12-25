@@ -4,20 +4,13 @@ import { motion, useInView, useReducedMotion } from 'framer-motion';
 import { ArrowRight, Instagram } from 'lucide-react';
 import { services } from '@/strings/marketing';
 import { cn } from '@/lib/cn';
+import { initials } from '@/lib/initials';
 import { Tabs } from '@/ui/Tabs';
 import { Badge } from '@/ui/Badge';
 import { Reveal, SectionHead } from '../Section';
 
 const { demo } = services;
 type Trade = (typeof demo.trades)[number]['value'];
-
-const initials = (name: string) =>
-  name
-    .split(/\s+/)
-    .filter((w) => /^[A-Za-z]/.test(w))
-    .slice(0, 2)
-    .map((w) => w[0].toUpperCase())
-    .join('');
 
 /**
  * A service enquiry, played out: pick a trade and the same assistant holds that

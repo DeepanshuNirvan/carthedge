@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -80,7 +81,8 @@ func UpiIntent(vpa, payeeName, orderCode string, paise int) string {
 		"tn": {"Order " + orderCode},
 		"tr": {orderCode},
 	}
-	return "upi://pay?" + q.Encode()
+	// %20, not Encode's "+": iPhone payment apps show the plus sign as it is
+	return "upi://pay?" + strings.ReplaceAll(q.Encode(), "+", "%20")
 }
 
 // BuyerCheckout starts a payment for either the full amount or the COD token.
@@ -105,14 +107,17 @@ func (s *Service) BuyerCheckout(ctx context.Context, orderCode, kind string) (*C
 	if n, _ := s.SettlePending(ctx, orderID); n > 0 {
 		return nil, errors.New("order is already paid")
 	}
-	if closedStatuses[status] {
+	if paymentStatus == "refunded" {
+		status = "refunded" // the money went back: nothing to pay again
+	}
+	if closedStatuses[status] || status == "refunded" {
 		return nil, errors.New("this order is " + status + " and can no longer be paid")
 	}
 	amount := total
 	// a COD bill carries the COD fee and is settled at the door; online it
 	// takes only its token
 	if kind == "order" && paymentMethod == "cod" {
-		return nil, errors.New("this is a cash on delivery order — pay when it arrives")
+		return nil, errors.New("this is a cash on delivery order. Pay when it arrives")
 	}
 	if kind == "token" {
 		if paymentMethod != "cod" || tokenAmount <= 0 {
@@ -154,17 +159,27 @@ func (s *Service) ClaimUpiPayment(ctx context.Context, orderCode, ref string) er
 	if len(ref) < 6 || len(ref) > 40 {
 		return errors.New("enter the UPI reference / UTR number from your payment app")
 	}
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
 	// one bank transfer pays one order: a reference already on another of this
 	// seller's orders is a copy, and the seller would see two matching claims.
-	// ponytail: check-then-write, two simultaneous claims with one UTR both pass; the seller still verifies each
+	// The lock makes two claims sent at the same moment take turns.
+	if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock(hashtext('upi:' || $1))`, ref); err != nil {
+		return err
+	}
 	var used bool
-	s.pool.QueryRow(ctx, `select exists(select 1 from orders o join orders me on me.business_id = o.business_id
-		where me.order_code = $1 and o.order_code <> $1 and o.payment_ref = $2)`, orderCode, ref).Scan(&used)
+	if err := tx.QueryRow(ctx, `select exists(select 1 from orders o join orders me on me.business_id = o.business_id
+		where me.order_code = $1 and o.order_code <> $1 and o.payment_ref = $2)`, orderCode, ref).Scan(&used); err != nil {
+		return err
+	}
 	if used {
-		return errors.New("this UPI reference is already used on another order — enter the reference of this payment")
+		return errors.New("this UPI reference is already used on another order. Enter the reference of this payment")
 	}
 	var orderID, bizID string
-	err := s.pool.QueryRow(ctx, `update orders set payment_ref=$2, payment_status='claimed', updated_at=now()
+	err = tx.QueryRow(ctx, `update orders set payment_ref=$2, payment_status='claimed', updated_at=now()
 		where order_code=$1 and payment_status in ('pending','failed','claimed')
 		and (payment_method = 'prepaid' or token_amount > 0)
 		and status not in ('cancelled','rto','delivered')
@@ -172,8 +187,13 @@ func (s *Service) ClaimUpiPayment(ctx context.Context, orderCode, ref string) er
 	if err != nil {
 		return errors.New("order not found, already paid, or no longer open")
 	}
-	s.pool.Exec(ctx, `insert into order_events (order_id, status, note) values ($1,'new',$2)`,
-		orderID, "buyer reported a UPI payment, ref "+ref)
+	if _, err := tx.Exec(ctx, `insert into order_events (order_id, status, note) values ($1,'payment',$2)`,
+		orderID, "UPI payment reported by the buyer, reference "+ref); err != nil {
+		return err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return err
+	}
 	return s.orders.NotifyUpiClaim(ctx, bizID, orderID, ref)
 }
 
@@ -182,14 +202,18 @@ func (s *Service) ClaimUpiPayment(ctx context.Context, orderCode, ref string) er
 // signature, and nothing else may be talked into "paid" from the order card.
 func (s *Service) ConfirmUpiPayment(ctx context.Context, bizID, orderID string, approved bool) error {
 	var status, method string
-	if err := s.pool.QueryRow(ctx, `select payment_status, payment_method from orders where id=$1 and business_id=$2`,
-		orderID, bizID).Scan(&status, &method); err != nil {
+	var owed bool // an open order with something to pay before delivery
+	if err := s.pool.QueryRow(ctx, `select payment_status, payment_method, status in ('new','confirmed','packed','shipped')
+		and (payment_method='prepaid' or token_amount > 0) from orders where id=$1 and business_id=$2`,
+		orderID, bizID).Scan(&status, &method, &owed); err != nil {
 		return errors.New("order not found")
 	}
 	if status == "paid" || status == "token_paid" {
 		return nil // already settled, by this route or the gateway
 	}
-	if status != "claimed" {
+	// money that reached the seller outside CartHedge (cash, a bank transfer,
+	// UPI the buyer never reported) is theirs to record too
+	if status != "claimed" && !(approved && owed) {
 		return errors.New("no reported payment to verify on this order")
 	}
 	if !approved {
@@ -197,7 +221,7 @@ func (s *Service) ConfirmUpiPayment(ctx context.Context, bizID, orderID string, 
 			where id=$1 and business_id=$2 and payment_status='claimed'`, orderID, bizID)
 		if err == nil {
 			s.pool.Exec(ctx, `insert into order_events (order_id, status, note)
-				values ($1,'new','seller could not find this UPI payment')`, orderID)
+				values ($1,'payment','the seller could not find this UPI payment')`, orderID)
 		}
 		return err
 	}
@@ -469,9 +493,26 @@ func (s *Service) Webhook(w http.ResponseWriter, r *http.Request) {
 	httpx.OK(w, httpx.M{"ok": true})
 }
 
+// WhatsAppAddon is the seller's own WhatsApp number on Starter and Growth, a
+// month: CartHedge pays Meta (through YCloud) for its replies and updates. Pro
+// includes it (capability waManaged). Paise, before GST.
+const WhatsAppAddon = 59900
+
+// CarrySQL is the time left that a payment adds its 30 days to, over the
+// subscription s, its plan o and the plan n being paid for ($3 is the WhatsApp
+// add-on, null keeps it as it is). Free trial days carry over whole. Paid days
+// are worth what was paid for them: a dearer plan takes them at its own price,
+// or months of Starter and one Pro payment would be months of Pro. They never
+// grow, so a cheaper plan keeps the day count.
+var CarrySQL = fmt.Sprintf(`greatest(s.ends_at - now(), interval '0') * case when s.status = 'trial' then 1 else least(1,
+	(coalesce(s.custom_price, o.price_monthly)
+		+ case when s.wa_addon and not o.capabilities ? 'waManaged' then %[1]d else 0 end)::float8
+	/ nullif(case when o.id = n.id then coalesce(s.custom_price, n.price_monthly) else n.price_monthly end
+		+ case when coalesce($3::boolean, s.wa_addon) and not n.capabilities ? 'waManaged' then %[1]d else 0 end, 0)) end`, WhatsAppAddon)
+
 // ActivateSubscription switches the plan, starts a fresh usage period and
-// extends by 30 days from now or the current expiry, whichever is later. A
-// negotiated price only survives renewing the same plan.
+// adds 30 days to the time still left (see CarrySQL). A negotiated price only
+// survives renewing the same plan.
 //
 // The period starts where the payment's overage count stopped (notes
 // "periodFrom"), so every order lands in exactly one period: counted in the
@@ -492,16 +533,17 @@ func ActivateSubscription(ctx context.Context, tx pgx.Tx, bizID, planCode, payme
 		WhatsApp   *bool      `json:"whatsapp"`
 	}
 	json.Unmarshal(raw, &notes)
-	ct, err := tx.Exec(ctx, `update subscriptions set
-		plan_id = (select id from plans where code = $2),
-		custom_price = case when plan_id = (select id from plans where code = $2) then custom_price end,
+	ct, err := tx.Exec(ctx, `update subscriptions s set
+		plan_id = n.id,
+		custom_price = case when o.id = n.id then s.custom_price end,
 		status = 'active',
-		starts_at = greatest(starts_at, least(now(), coalesce($3, now()))),
-		ends_at = greatest(ends_at, now()) + interval '30 days',
-		ai_used = 0, ai_over = 0,
-		wa_addon = coalesce($4, wa_addon),
+		starts_at = greatest(s.starts_at, least(now(), coalesce($4, now()))),
+		ends_at = now() + `+CarrySQL+` + interval '30 days',
+		ai_used = 0, ai_over = 0, past_over_orders = 0, past_over_fee = 0,
+		wa_addon = coalesce($3, s.wa_addon),
 		updated_at = now()
-		where business_id = $1`, bizID, planCode, notes.PeriodFrom, notes.WhatsApp)
+		from plans o, plans n
+		where s.business_id = $1 and o.id = s.plan_id and n.code = $2`, bizID, planCode, notes.WhatsApp, notes.PeriodFrom)
 	if err != nil {
 		return err
 	}

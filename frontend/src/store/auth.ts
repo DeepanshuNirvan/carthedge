@@ -56,3 +56,9 @@ export const useAuth = create<AuthState>()(
     },
   ),
 );
+
+// signed out in one tab means signed out in every tab of this browser
+window.addEventListener('storage', (e) => {
+  if (e.key !== 'carthedge-auth' || !useAuth.getState().refreshToken) return;
+  if (!JSON.parse(e.newValue ?? 'null')?.state?.refreshToken) useAuth.getState().clear();
+});

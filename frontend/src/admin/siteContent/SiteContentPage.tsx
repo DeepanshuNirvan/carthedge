@@ -47,11 +47,11 @@ function ListEditor({
             </Field>
           ))}
           <Button
-            variant="ghost"
+            variant="dangerGhost"
             size="sm"
             icon={<Trash2 className="size-4" />}
             onClick={() => onChange(items.filter((_, j) => j !== i))}
-            className="justify-self-start text-danger-ink sm:col-span-2"
+            className="justify-self-start sm:col-span-2"
           >
             Remove
           </Button>
@@ -96,11 +96,28 @@ export default function SiteContentPage() {
     );
   }
 
-  const save = () =>
-    update.mutate(form, {
+  const save = () => {
+    // a row added and left blank is not content, and half an FAQ would show as a gap on the live page
+    const next = {
+      ...form,
+      stats: form.stats.filter((s) => s.label.trim()),
+      testimonials: form.testimonials.filter((t) => t.quote.trim()),
+      faqs: form.faqs.filter((f) => f.q.trim() || f.a.trim()),
+    };
+    if (next.faqs.some((f) => !f.q.trim() || !f.a.trim())) {
+      toast('error', 'Every FAQ needs a question and an answer');
+      return;
+    }
+    if (Object.values(next.social).some((u) => u && !u.startsWith('https://'))) {
+      toast('error', 'Social links must start with https://'); // anything else opens a page of this site
+      return;
+    }
+    setForm(next);
+    update.mutate(next, {
       onSuccess: () => toast('success', 'Site content published', 'The marketing site reads it live.'),
       onError: (e) => toast('error', 'Save failed', e.message),
     });
+  };
 
   return (
     <>
@@ -185,7 +202,7 @@ export default function SiteContentPage() {
                   />
                 </Field>
               ))}
-              <Field label="GST rate on plans" hint="Plan prices include it">
+              <Field label="GST rate on plans" hint="Added on top of plan prices once the GSTIN is set. Sellers already on autopay keep paying the old amount until they set it up again">
                 <Select value={String(form.billing.rate)} onChange={(e) => setForm({ ...form, billing: { ...form.billing!, rate: Number(e.target.value) } })}>
                   {[0, 5, 12, 18, 28].map((r) => (
                     <option key={r} value={r}>
@@ -214,7 +231,7 @@ export default function SiteContentPage() {
         </Card>
 
         <Card className="lg:col-span-2">
-          <CardHeader title="Problem stats" subtitle="The three loss numbers on the landing page" />
+          <CardHeader title="Problem stats" subtitle="Numbers you have measured. The landing page hides this part while the list is empty." />
           <ListEditor
             items={form.stats}
             fields={[
@@ -229,12 +246,12 @@ export default function SiteContentPage() {
         </Card>
 
         <Card className="lg:col-span-2">
-          <CardHeader title="Testimonials" subtitle="Seller stories on the landing page" />
+          <CardHeader title="Testimonials" subtitle="Real sellers only. The landing page hides this part while the list is empty." />
           <ListEditor
             items={form.testimonials}
             fields={[
               { key: 'quote', label: 'Quote', type: 'textarea' },
-              { key: 'metric', label: 'Highlight metric' },
+              { key: 'metric', label: 'Highlight metric', optional: true },
               { key: 'name', label: 'Name' },
               { key: 'business', label: 'Business' },
             ]}
@@ -258,6 +275,10 @@ export default function SiteContentPage() {
           />
         </Card>
       </div>
+      {/* the page is long: publish from where the editing ended too */}
+      <Button className="mt-5" onClick={save} loading={update.isPending}>
+        Publish changes
+      </Button>
     </>
   );
 }

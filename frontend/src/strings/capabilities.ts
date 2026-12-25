@@ -6,7 +6,7 @@ export const capabilityLabels: Record<Capability, { label: string; blurb: string
   ai: { label: 'AI order capture', blurb: 'Turn Instagram and WhatsApp DMs into ready order drafts' },
   aiReply: { label: 'AI reply assistant', blurb: 'Drafted answers to price, stock and delivery questions' },
   broadcasts: { label: 'Broadcast drops', blurb: 'Collection blasts to past buyers, segmented' },
-  offers: { label: 'Offers & reseller pricing', blurb: 'Discount codes and a second price list for resellers' },
+  offers: { label: 'Coupon codes', blurb: 'Discount codes buyers enter at checkout, with limits' },
   invoices: { label: 'GST invoices', blurb: 'Tax invoices with HSN, CGST/SGST or IGST, and credit notes on refunds' },
   courier: { label: 'Courier handoff', blurb: 'Push shipments to your courier and track them back' },
   waitlist: { label: 'Back-in-stock waitlist', blurb: 'Buyers leave their number on sold-out items' },

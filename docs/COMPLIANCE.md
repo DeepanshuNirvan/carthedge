@@ -35,7 +35,7 @@ How CartHedge handles money and personal data, what the code guarantees, and wha
 
 - **Notice at collection:** checkout says what the details are for (delivering the order, messages about it, one reminder if checkout is not finished) and links the privacy policy. The privacy policy, terms and data-deletion page were updated on 3 Oct 2026 to match what the app collects.
 - **Limits:** dropped-checkout records are deleted after 30 days; device push addresses are removed when notifications are turned off or rejected; AI usage is stored as counts, not message text.
-- **Rights:** sellers export everything and delete their account themselves (30-day grace, then a purge job); sellers erase a buyer's personal details from the customer page while keeping the order for their books; contact `privacy@carthedge.in`.
+- **Rights:** sellers export everything and delete their account themselves (30-day grace, then a purge job); sellers erase a buyer's personal details from the customer page while keeping the order for their books; contact: the address in Admin → Site content (the legal pages show the same one).
 - **Security:** AES-GCM for secrets and channel tokens; HTTPS; signed Meta and Razorpay webhooks; password change ends other sessions; staff support views are read-only and recorded; rate limits on login, OTP, orders, refunds and order tracking.
 - **Logs:** while no WhatsApp/SMS/email provider is configured (OPS-1), outgoing messages — including OTPs — are written to the server log so they can be read during testing. Once a provider is set, message text is no longer logged. Configure providers and limit log access before real buyers use it.
 

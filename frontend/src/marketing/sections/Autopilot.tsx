@@ -42,7 +42,7 @@ function ReplyPreview({ on }: { on: boolean }) {
             className="w-fit max-w-[85%] self-end rounded-2xl rounded-br-md bg-jade-500/16 px-3.5 py-2 text-ui text-hi ring-1 ring-inset ring-jade-500/20"
           >
             {autopilot.sampleReply}
-            <span className="mt-1 block text-nano font-medium text-jade-ink">Sent in 4s</span>
+            <span className="mt-1 block text-nano font-medium text-jade-ink">Sent in seconds</span>
           </motion.span>
         ) : (
           <motion.span
@@ -87,7 +87,7 @@ function CapturePreview({ on }: { on: boolean }) {
 
 export function Autopilot() {
   const [state, setState] = useState<Record<string, boolean>>(() =>
-    Object.fromEntries(autopilot.items.map((i) => [i.key, i.defaultOn])),
+    Object.fromEntries(autopilot.items.map((i) => [i.key, i.defaultOn !== false])),
   );
 
   return (
@@ -119,14 +119,13 @@ export function Autopilot() {
                     >
                       <Icon className="size-4.5" aria-hidden />
                     </span>
-                    <span>
-                      <Switch
-                        checked={on}
-                        disabled={item.locked}
-                        label={item.title}
-                        onChange={(v) => setState((s) => ({ ...s, [item.key]: v }))}
-                      />
-                    </span>
+                    {item.off ? (
+                      <span>
+                        <Switch checked={on} label={item.title} onChange={(v) => setState((s) => ({ ...s, [item.key]: v }))} />
+                      </span>
+                    ) : (
+                      <span className="self-center text-note font-medium text-jade-ink">{autopilot.alwaysOn}</span>
+                    )}
                   </div>
                   <h3 className={cn('mt-4 font-semibold tracking-snug text-hi', item.key === 'reply' ? 'text-xl' : 'text-title')}>
                     {item.title}

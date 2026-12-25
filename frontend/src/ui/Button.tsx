@@ -2,7 +2,7 @@ import { forwardRef, type ButtonHTMLAttributes, type ReactNode } from 'react';
 import { cn } from '@/lib/cn';
 import { Spinner } from './Spinner';
 
-type Variant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'gold' | 'glass';
+type Variant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'dangerGhost' | 'gold' | 'glass';
 type Size = 'sm' | 'md' | 'lg';
 
 // Controls are capsules everywhere (the shape lock); cards and sheets carry
@@ -15,6 +15,8 @@ export const buttonVariants: Record<Variant, string> = {
   glass: 'glass sheen text-hi hover:bg-[rgb(var(--glass-bg)/0.8)]',
   ghost: 'text-mid hover:bg-[rgb(var(--field)/0.07)] hover:text-hi',
   danger: 'bg-[rgb(var(--danger-fill))] text-white shadow-soft hover:brightness-110',
+  // a destructive action offered quietly; the confirm step carries the solid one
+  dangerGhost: 'text-danger-ink hover:bg-danger/12',
 };
 
 export const buttonSizes: Record<Size, string> = {

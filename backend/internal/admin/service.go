@@ -15,6 +15,7 @@ import (
 	"carthedge/internal/invoice"
 	"carthedge/internal/middleware"
 	"carthedge/internal/notify"
+	"carthedge/internal/payment"
 
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/jackc/pgx/v5"
@@ -51,10 +52,10 @@ type Session struct {
 }
 
 var (
-	ErrLoginLocked = errors.New("too many wrong passwords for this email — wait 15 minutes")
+	ErrLoginLocked = errors.New("too many wrong passwords for this email. Wait 15 minutes")
 	// ErrDefaultPassword: the seeded admin login (0006_admin.sql) is public, so
 	// production refuses it until it is changed
-	ErrDefaultPassword = errors.New("the default admin password is disabled in production — set a new one first (docs/GO-LIVE.md, step 1)")
+	ErrDefaultPassword = errors.New("the default admin password is disabled in production. Set a new one first (docs/GO-LIVE.md, step 1)")
 )
 
 const seedAdminEmail, seedAdminPassword = "admin@carthedge.in", "Admin@123"
@@ -62,15 +63,15 @@ const seedAdminEmail, seedAdminPassword = "admin@carthedge.in", "Admin@123"
 func (s *Service) Login(ctx context.Context, email, password string) (*Session, error) {
 	email = strings.ToLower(strings.TrimSpace(email))
 	failKey := "auth:adminFails:" + email
-	if cache.LoginLocked(ctx, s.rdb, failKey) {
+	if !cache.LoginTry(ctx, s.rdb, failKey) {
 		return nil, ErrLoginLocked
 	}
 	var id, name, hash string
 	err := s.pool.QueryRow(ctx, `select id, name, password_hash from admins where lower(email)=$1`, email).Scan(&id, &name, &hash)
 	if err != nil || bcrypt.CompareHashAndPassword([]byte(hash), []byte(password)) != nil {
-		cache.LoginFailed(ctx, s.rdb, failKey)
 		return nil, ErrBadLogin
 	}
+	s.rdb.Del(ctx, failKey)
 	if s.cfg.Env == "production" && email == seedAdminEmail && password == seedAdminPassword {
 		return nil, ErrDefaultPassword
 	}
@@ -122,16 +123,19 @@ func (s *Service) Overview(ctx context.Context) (httpx.M, error) {
 		count(*),
 		count(*) filter (where status = 'suspended'),
 		count(*) filter (where created_at > now() - interval '30 days')
-		from businesses`).Scan(ptr(out, "totalBusinesses"), ptr(out, "suspended"), ptr(out, "newLast30Days"))
+		from businesses where status not in ('deleted','purged')`).Scan(ptr(out, "totalBusinesses"), ptr(out, "suspended"), ptr(out, "newLast30Days"))
 	if err != nil {
 		return nil, err
 	}
 	err = s.pool.QueryRow(ctx, `select
-		count(*) filter (where status = 'trial' and ends_at > now()),
-		count(*) filter (where status in ('active','cancelled') and ends_at > now()),
+		count(*) filter (where s.status = 'trial' and ends_at > now()),
+		count(*) filter (where s.status in ('active','cancelled') and ends_at > now()),
 		count(*) filter (where ends_at <= now()),
-		coalesce(sum(coalesce(custom_price, p.price_monthly)) filter (where s.status = 'active' and ends_at > now()), 0)
-		from subscriptions s join plans p on p.id = s.plan_id`).Scan(
+		coalesce(sum(coalesce(custom_price, p.price_monthly)
+			+ case when s.wa_addon and s.custom_price is null and not p.capabilities ? 'waManaged' then $1 else 0 end)
+			filter (where s.status = 'active' and ends_at > now()), 0)
+		from subscriptions s join plans p on p.id = s.plan_id
+		join businesses b on b.id = s.business_id and b.status not in ('deleted','purged')`, payment.WhatsAppAddon).Scan(
 		ptr(out, "trials"), ptr(out, "paying"), ptr(out, "expired"), ptr(out, "mrr"))
 	if err != nil {
 		return nil, err
@@ -146,7 +150,7 @@ func (s *Service) Overview(ctx context.Context) (httpx.M, error) {
 	}
 	err = s.pool.QueryRow(ctx, `select coalesce(sum(amount), 0),
 		coalesce(sum(amount) filter (where created_at > date_trunc('month', now() at time zone 'Asia/Kolkata') at time zone 'Asia/Kolkata'), 0)
-		from payments where kind = 'subscription' and status = 'paid'`).Scan(
+		from payments where kind in ('subscription','topup') and status = 'paid'`).Scan(
 		ptr(out, "revenueTotal"), ptr(out, "revenueThisMonth"))
 	if err != nil {
 		return nil, err
@@ -192,11 +196,13 @@ func (s *Service) Businesses(ctx context.Context, search, status string, limit, 
 	args := []any{}
 	if search != "" {
 		args = append(args, httpx.Contains(search))
-		where += fmt.Sprintf(" and (b.name ilike $%d or b.email ilike $%d or b.code ilike $%d)", len(args), len(args), len(args))
+		where += " and (b.name ilike $1 or b.email ilike $1 or b.code ilike $1 or b.phone ilike $1 or b.instagram ilike $1)"
 	}
 	if status != "" {
 		args = append(args, status)
 		where += fmt.Sprintf(" and b.status = $%d", len(args))
+	} else if search == "" {
+		where += " and b.status not in ('deleted','purged')" // the same businesses the overview counts
 	}
 	var total int
 	if err := s.pool.QueryRow(ctx, `select count(*) from businesses b where `+where, args...).Scan(&total); err != nil {
@@ -209,12 +215,12 @@ func (s *Service) Businesses(ctx context.Context, search, status string, limit, 
 		from businesses b
 		left join subscriptions s on s.business_id = b.id
 		left join plans p on p.id = s.plan_id
-		where `+where+` order by b.created_at desc limit $%d offset $%d`, len(args)-1, len(args)), args...)
+		where `+where+` order by b.created_at desc, b.id limit $%d offset $%d`, len(args)-1, len(args)), args...)
 	if err != nil {
 		return nil, 0, err
 	}
 	defer rows.Close()
-	var out []BusinessRow
+	out := []BusinessRow{}
 	for rows.Next() {
 		var b BusinessRow
 		var createdAt time.Time
@@ -283,17 +289,25 @@ func (s *Service) SetBusinessStatus(ctx context.Context, id, status string) erro
 	if status != "active" && status != "suspended" {
 		return errors.New("status must be active or suspended")
 	}
-	// "active" on a seller-deleted account restores it; a purged one is gone
+	// "active" on a seller-deleted account restores it; a purged one is gone.
+	// A deleted one cannot be suspended: it is closed already, and only
+	// "deleted" is erased when its grace period ends
 	ct, err := s.pool.Exec(ctx, `update businesses set status=$2,
 		deleted_at = case when $2 = 'active' then null else deleted_at end, updated_at=now()
-		where id=$1 and status <> 'purged'`, id, status)
+		where id=$1 and status <> 'purged' and (status <> 'deleted' or $2 = 'active')`, id, status)
 	if err != nil {
 		return err
 	}
 	if ct.RowsAffected() == 0 {
-		return errors.New("business not found")
+		return errors.New("business not found, or its owner has deleted it")
 	}
 	s.rdb.Del(ctx, "sub:"+id) // suspension takes effect immediately, not after cache TTL
+	// nobody is charged every month for a store they cannot open
+	if status == "suspended" && s.cancelAutopay != nil {
+		if err := s.cancelAutopay(ctx, id); err != nil {
+			return errors.New("suspended, but their autopay is still on: Razorpay did not answer. Suspend again in a minute")
+		}
+	}
 	return nil
 }
 
@@ -303,14 +317,33 @@ func (s *Service) AssignPlan(ctx context.Context, bizID, planCode string, custom
 	if extendDays < 0 || extendDays > 730 {
 		return errors.New("extendDays must be between 0 and 730")
 	}
+	if customPrice != nil && (*customPrice < 0 || *customPrice > httpx.MaxMoney) {
+		return errors.New("the monthly price must be between ₹0 and ₹2 crore")
+	}
 	var current string
-	s.pool.QueryRow(ctx, `select p.code from subscriptions s join plans p on p.id = s.plan_id where s.business_id=$1`, bizID).Scan(&current)
+	var price int
+	err := s.pool.QueryRow(ctx, `select o.code, coalesce(s.custom_price, o.price_monthly) from subscriptions s join plans o on o.id = s.plan_id
+		where s.business_id=$1 and exists (select 1 from plans where code=$2 and active)`, bizID, planCode).Scan(&current, &price)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return err
+	}
+	// an autopay mandate goes on charging the plan and the price it was made
+	// for, so it stops first: if Razorpay does not answer, nothing has changed
+	if err == nil && s.cancelAutopay != nil && (current != planCode || customPrice != nil && *customPrice != price) {
+		if err := s.cancelAutopay(ctx, bizID); err != nil {
+			return err
+		}
+	}
 	// a different plan is a new quota period; extending the same one is not.
 	// Extending the same plan (a free month) keeps its negotiated price unless
 	// a new one is given, and keeps a trial a trial.
 	ct, err := s.pool.Exec(ctx, `update subscriptions set
 		plan_id = (select id from plans where code=$2 and active),
 		starts_at = case when plan_id = (select id from plans where code=$2) then starts_at else now() end,
+		ai_used = case when plan_id = (select id from plans where code=$2) then ai_used else 0 end,
+		ai_over = case when plan_id = (select id from plans where code=$2) then ai_over else 0 end,
+		past_over_orders = case when plan_id = (select id from plans where code=$2) then past_over_orders else 0 end,
+		past_over_fee = case when plan_id = (select id from plans where code=$2) then past_over_fee else 0 end,
 		custom_price = case when $3::int is not null then $3::int
 			when plan_id = (select id from plans where code=$2) then custom_price end,
 		status = case when status = 'trial' and plan_id = (select id from plans where code=$2) then 'trial' else 'active' end,
@@ -324,10 +357,6 @@ func (s *Service) AssignPlan(ctx context.Context, bizID, planCode string, custom
 		return errors.New("subscription not found")
 	}
 	s.rdb.Del(ctx, "sub:"+bizID)
-	// an autopay mandate on the old plan would switch them back on its next charge
-	if current != planCode && s.cancelAutopay != nil {
-		s.cancelAutopay(ctx, bizID)
-	}
 	return nil
 }
 
@@ -353,11 +382,15 @@ type PlanInput struct {
 }
 
 func (in *PlanInput) validate() error {
+	in.Code, in.Name = strings.TrimSpace(in.Code), strings.TrimSpace(in.Name)
 	if in.Code == "" || in.Name == "" {
 		return errors.New("code and name are required")
 	}
 	if in.PriceMonthly < 0 || in.OrderQuota < 0 || in.PerOrderFee < 0 || (in.AIReplies != nil && *in.AIReplies < 0) {
 		return errors.New("amounts cannot be negative")
+	}
+	if max(in.PriceMonthly, in.OrderQuota, in.PerOrderFee) > httpx.MaxMoney || (in.AIReplies != nil && *in.AIReplies > httpx.MaxMoney) {
+		return errors.New("that amount is too large")
 	}
 	for _, c := range in.Capabilities {
 		if !slices.Contains(Capabilities, c) {
@@ -376,7 +409,7 @@ func (s *Service) Plans(ctx context.Context) ([]httpx.M, error) {
 		return nil, err
 	}
 	defer rows.Close()
-	var out []httpx.M
+	out := []httpx.M{}
 	for rows.Next() {
 		var id, code, name string
 		var price, quota, fee, aiReplies, subs int
@@ -405,9 +438,9 @@ func (s *Service) CreatePlan(ctx context.Context, in PlanInput) error {
 	if in.AIReplies != nil {
 		aiReplies = *in.AIReplies
 	}
-	_, err := s.pool.Exec(ctx, `insert into plans (code, name, price_monthly, order_quota, per_order_fee, features, capabilities, is_custom, ai_replies)
-		values ($1,$2,$3,$4,$5,$6::jsonb,$7::jsonb,$8,$9)`, in.Code, in.Name, in.PriceMonthly, in.OrderQuota,
-		in.PerOrderFee, string(features), string(caps), in.IsCustom, aiReplies)
+	_, err := s.pool.Exec(ctx, `insert into plans (code, name, price_monthly, order_quota, per_order_fee, features, capabilities, is_custom, ai_replies, active)
+		values ($1,$2,$3,$4,$5,$6::jsonb,$7::jsonb,$8,$9,$10)`, in.Code, in.Name, in.PriceMonthly, in.OrderQuota,
+		in.PerOrderFee, string(features), string(caps), in.IsCustom, aiReplies, in.Active == nil || *in.Active)
 	if err != nil {
 		return errors.New("plan code already exists")
 	}
@@ -463,12 +496,12 @@ func (s *Service) PlanRequests(ctx context.Context, status string, limit, offset
 	rows, err := s.pool.Query(ctx, fmt.Sprintf(`select r.id, r.business_id, b.name, b.email, b.phone,
 		r.message, r.expected_orders, r.status, r.admin_note, r.created_at
 		from plan_requests r join businesses b on b.id = r.business_id
-		where `+where+` order by r.created_at desc limit $%d offset $%d`, len(args)-1, len(args)), args...)
+		where `+where+` order by r.created_at desc, r.id limit $%d offset $%d`, len(args)-1, len(args)), args...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var out []httpx.M
+	out := []httpx.M{}
 	for rows.Next() {
 		var id, bizID, name, email, phone, message, reqStatus, note string
 		var expected int
@@ -499,25 +532,26 @@ func (s *Service) UpdatePlanRequest(ctx context.Context, id, status, note string
 
 func (s *Service) Payments(ctx context.Context, limit, offset int) ([]httpx.M, error) {
 	rows, err := s.pool.Query(ctx, `select p.id, b.name, b.code, p.amount, p.status, p.razorpay_order_id,
-		coalesce(p.notes->>'planCode', ''), p.created_at, coalesce(i.number, ''), coalesce((p.notes->>'autopay')::boolean, false)
+		coalesce(pl.name || ' plan', p.notes->'lines'->0->>'description', p.notes->>'planCode', ''), p.created_at, coalesce(i.number, ''), coalesce((p.notes->>'autopay')::boolean, false)
 		from payments p join businesses b on b.id = p.business_id
 		left join platform_invoices i on i.payment_id = p.id
-		where p.kind = 'subscription' order by p.created_at desc limit $1 offset $2`, limit, offset)
+		left join plans pl on pl.code = p.notes->>'planCode'
+		where p.kind in ('subscription','topup') order by p.created_at desc, p.id limit $1 offset $2`, limit, offset)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	out := []httpx.M{}
 	for rows.Next() {
-		var id, name, code, status, rzpID, planCode, invoiceNumber string
+		var id, name, code, status, rzpID, paidFor, invoiceNumber string
 		var amount int
 		var createdAt time.Time
 		var autopay bool
-		if err := rows.Scan(&id, &name, &code, &amount, &status, &rzpID, &planCode, &createdAt, &invoiceNumber, &autopay); err != nil {
+		if err := rows.Scan(&id, &name, &code, &amount, &status, &rzpID, &paidFor, &createdAt, &invoiceNumber, &autopay); err != nil {
 			return nil, err
 		}
 		out = append(out, httpx.M{"id": id, "businessName": name, "businessCode": code, "amount": amount,
-			"status": status, "razorpayOrderId": rzpID, "planCode": planCode, "createdAt": createdAt.Format(time.RFC3339),
+			"status": status, "razorpayOrderId": rzpID, "paidFor": paidFor, "createdAt": createdAt.Format(time.RFC3339),
 			"invoiceNumber": invoiceNumber, "autopay": autopay})
 	}
 	return out, rows.Err()
@@ -538,6 +572,10 @@ func (s *Service) CreateContactMessage(ctx context.Context, in ContactInput) err
 	if len(in.Name) < 2 || len(in.Message) < 10 {
 		return errors.New("name and a short message are required")
 	}
+	in.Business = strings.TrimSpace(in.Business)
+	if len([]rune(in.Name)) > 100 || len([]rune(in.Business)) > 120 || len([]rune(in.Message)) > 3000 || len(in.Email) > 254 {
+		return errors.New("that is too long: keep the name under 100 letters and the message under 3,000")
+	}
 	if !httpx.ValidEmail(in.Email) {
 		return errors.New("a valid email is required")
 	}
@@ -549,7 +587,7 @@ func (s *Service) CreateContactMessage(ctx context.Context, in ContactInput) err
 		in.Phone = phone
 	}
 	if _, err := s.pool.Exec(ctx, `insert into contact_messages (name, business, email, phone, message)
-		values ($1,$2,$3,$4,$5)`, in.Name, strings.TrimSpace(in.Business), in.Email, in.Phone, in.Message); err != nil {
+		values ($1,$2,$3,$4,$5)`, in.Name, in.Business, in.Email, in.Phone, in.Message); err != nil {
 		return err
 	}
 	// a lead is worth an inbox ping, but the row is the source of truth
@@ -572,7 +610,7 @@ func (s *Service) ContactMessages(ctx context.Context, status string, limit, off
 	}
 	args = append(args, limit, offset)
 	rows, err := s.pool.Query(ctx, fmt.Sprintf(`select id, name, business, email, phone, message, status, admin_note, created_at
-		from contact_messages where `+where+` order by created_at desc limit $%d offset $%d`, len(args)-1, len(args)), args...)
+		from contact_messages where `+where+` order by created_at desc, id limit $%d offset $%d`, len(args)-1, len(args)), args...)
 	if err != nil {
 		return nil, err
 	}
@@ -625,26 +663,26 @@ func (s *Service) Settings(ctx context.Context) (httpx.M, error) {
 }
 
 func (s *Service) UpdateSettings(ctx context.Context, settings map[string]json.RawMessage) error {
-	for key, value := range settings {
-		if !json.Valid(value) {
-			return fmt.Errorf("invalid value for %q", key)
+	// CartHedge's own invoice identity must be right before invoices use it.
+	// Checked first: a save that is refused publishes nothing
+	if value, ok := settings["billing"]; ok {
+		var b invoice.BillingProfile
+		if err := json.Unmarshal(value, &b); err != nil {
+			return errors.New("billing profile has the wrong shape")
 		}
-		// CartHedge's own invoice identity must be right before invoices use it
-		if key == "billing" {
-			var b invoice.BillingProfile
-			if err := json.Unmarshal(value, &b); err != nil {
-				return errors.New("billing profile has the wrong shape")
-			}
-			if err := b.Validate(); err != nil {
-				return err
-			}
-		}
-		if _, err := s.pool.Exec(ctx, `insert into site_settings (key, value) values ($1, $2::jsonb)
-			on conflict (key) do update set value = $2::jsonb, updated_at = now()`, key, string(value)); err != nil {
+		if err := b.Validate(); err != nil {
 			return err
 		}
 	}
-	return nil
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		for key, value := range settings {
+			if _, err := tx.Exec(ctx, `insert into site_settings (key, value) values ($1, $2::jsonb)
+				on conflict (key) do update set value = $2::jsonb, updated_at = now()`, key, string(value)); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }
 
 func orEmpty(s []string) []string {

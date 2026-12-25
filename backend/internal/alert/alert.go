@@ -56,7 +56,7 @@ func (s *Service) Seller(bizID string, a Alert) {
 			errs = append(errs, s.notify.WhatsApp(phone, notify.SellerAlert(a.Title, a.Body, link)))
 		}
 		if prefs.EmailOn() && email != "" {
-			errs = append(errs, s.notify.Email(email, a.Title, "Hi "+owner+",\n\n"+a.Body+"\n\nOpen it here: "+link+"\n\n— CartHedge"))
+			errs = append(errs, s.notify.Email(email, a.Title, "Hi "+owner+",\n\n"+a.Body+"\n\nOpen it here: "+link+"\n\nCartHedge"))
 		}
 		if prefs.PushOn() {
 			s.pushAll(ctx, bizID, a)
@@ -83,7 +83,7 @@ func (s *Service) pushAll(ctx context.Context, bizID string, a Alert) int {
 		}
 	}
 	rows.Close()
-	payload, _ := json.Marshal(map[string]string{"title": a.Title, "body": a.Body, "url": a.Path, "tag": a.Kind})
+	payload := pushPayload(a)
 	sent := 0
 	for _, e := range subs {
 		err := s.push.Send(ctx, e.sub, payload)
@@ -97,6 +97,14 @@ func (s *Service) pushAll(ctx context.Context, bizID string, a Alert) int {
 		}
 	}
 	return sent
+}
+
+// pushPayload is what the service worker shows. A notification replaces an older
+// one with the same tag, so the tag is the thing itself, not its kind: two new
+// orders stay two notifications, the same chat asking again stays one.
+func pushPayload(a Alert) []byte {
+	b, _ := json.Marshal(map[string]string{"title": a.Title, "body": a.Body, "url": a.Path, "tag": a.Path + " " + a.Title})
+	return b
 }
 
 // PushKey hands the browser the VAPID public key to subscribe with.
@@ -123,9 +131,10 @@ func (s *Service) Subscribe(w http.ResponseWriter, r *http.Request) {
 	}
 	bizID := middleware.BusinessID(r.Context())
 	var count int
-	s.pool.QueryRow(r.Context(), `select count(*) from push_subscriptions where business_id=$1`, bizID).Scan(&count)
+	s.pool.QueryRow(r.Context(), `select count(*) from push_subscriptions where business_id=$1 and endpoint<>$2`,
+		bizID, in.Endpoint).Scan(&count)
 	if count >= 20 {
-		httpx.Err(w, http.StatusBadRequest, "notifications are on for 20 devices already — turn one off first")
+		httpx.Err(w, http.StatusBadRequest, "notifications are on for 20 devices already. Turn one off first")
 		return
 	}
 	if _, err := s.pool.Exec(r.Context(), `insert into push_subscriptions (business_id, endpoint, p256dh, auth)

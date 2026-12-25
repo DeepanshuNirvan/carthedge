@@ -7,7 +7,8 @@ import { cn } from '@/lib/cn';
  * The page's strand of lights, hung down the left margin on wide screens.
  * One bulb per stop of the story; a bulb lights once you have reached its
  * section and the current one carries the warm light. The wire fills with
- * scroll. It is navigation, not decoration: every bulb is a link.
+ * scroll. It is navigation, not decoration: every bulb is a link. Only the
+ * bulbs take the pointer: the labels lie over the page's left column on a laptop.
  */
 export function Strand() {
   const reduced = useReducedMotion();
@@ -35,7 +36,7 @@ export function Strand() {
   return (
     <nav
       aria-label="Page sections"
-      className="fixed left-4 top-1/2 z-30 hidden -translate-y-1/2 xl:block 2xl:left-6"
+      className="pointer-events-none fixed left-4 top-1/2 z-30 hidden -translate-y-1/2 xl:block 2xl:left-6"
     >
       <div className="relative flex flex-col items-start gap-7 py-1">
         {/* the wire: a dim strand, and the lit length riding on top of it */}
@@ -51,7 +52,7 @@ export function Strand() {
           return (
             <a key={s.id} href={`#${s.id}`} className="group relative flex items-center gap-3" aria-current={now ? 'location' : undefined}>
               <span
-                className={cn('bulb relative size-2.5', now && 'scale-125')}
+                className={cn('bulb pointer-events-auto relative size-2.5 before:absolute before:-inset-2', now && 'scale-125')}
                 data-lit={lit}
                 style={{ transition: 'transform 300ms var(--ease-spring), background-color 520ms, box-shadow 520ms' }}
               />
