@@ -243,6 +243,7 @@ Everything below is fixed and tested in the working tree, uncommitted and not de
 - **BUG-159** Turning a tablet with the menu open left the page locked; the contact form sent only spaces and longer texts than the server takes; legal page titles lay under the phone header. `MarketingNav.tsx`, `ContactPage.tsx`, `LegalPage.tsx`
 - **BUG-160** Privacy, Terms and Data deletion named `privacy@carthedge.in`, which bounces (the domain has no MX record). They now show the contact email from Admin → Site content. The Terms sentence on plan changes now says what billing does. `strings/legal.ts`, `LegalPage.tsx`
 - **BUG-161** The sample QR led to a dead link, the QR window could not save the QR, and UPI names showed "+" for spaces on iPhone. `DeskPreviews.tsx`, `ShareActions.tsx`, `payment/service.go`
+- **BUG-190** Every page logged a browser warning about an outdated header value (`interest-cohort`). With no filter, the console is now clean on every page; a missing page still logs its own 404. `middleware/middleware.go`
 - **BUG-162** `www.carthedge.in` served a second copy of the site; now one permanent redirect. `web/web.go`
 
 **Admin**

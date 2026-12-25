@@ -258,7 +258,7 @@ func SecurityHeaders(production bool) Middleware {
 			h.Set("X-Content-Type-Options", "nosniff")
 			h.Set("X-Frame-Options", "DENY")
 			h.Set("Referrer-Policy", "strict-origin-when-cross-origin")
-			h.Set("Permissions-Policy", "camera=(), microphone=(), geolocation=(), interest-cohort=()")
+			h.Set("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
 			// allow-popups: Meta's signup popup must be able to message this page back
 			h.Set("Cross-Origin-Opener-Policy", "same-origin-allow-popups")
 			h.Set("Content-Security-Policy", csp)
