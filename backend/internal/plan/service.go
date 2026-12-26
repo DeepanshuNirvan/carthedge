@@ -12,6 +12,7 @@ import (
 
 	"carthedge/internal/alert"
 	"carthedge/internal/config"
+	"carthedge/internal/credits"
 	"carthedge/internal/events"
 	"carthedge/internal/httpx"
 	"carthedge/internal/middleware"
@@ -67,7 +68,7 @@ type Plan struct {
 	Features     []string `json:"features"`
 	Capabilities []string `json:"capabilities"`
 	IsCustom     bool     `json:"isCustom"`
-	AIReplies    int      `json:"aiReplies"` // a period; 0 = no cap
+	AIChats      int      `json:"aiChats"` // buyer chats a period; 0 = no cap
 }
 
 type Subscription struct {
@@ -84,13 +85,13 @@ type Subscription struct {
 	Capabilities []string `json:"capabilities"` // what the UI may show unlocked
 	// OrdersUsed counts orders since StartsAt, the period overage is billed on
 	OrdersUsed int `json:"ordersUsed"`
-	// AIReplies is this period's allowance (0 = no cap; trial-capped);
-	// AIRepliesUsed what the period used (half-replies rounded down);
-	// AIExtra the bought top-up replies still left
-	AIReplies     int `json:"aiReplies"`
-	AIRepliesUsed int `json:"aiRepliesUsed"`
-	AIExtra       int `json:"aiExtra"`
-	// AIStopped: no replies left, so the assistant has stopped answering;
+	// AIChats is the buyer chats this period includes (0 = no cap), the
+	// add-on's included; AIChatsUsed what the period used; AIChatsExtra the
+	// bought ones still left
+	AIChats      int `json:"aiChats"`
+	AIChatsUsed  int `json:"aiChatsUsed"`
+	AIChatsExtra int `json:"aiChatsExtra"`
+	// AIStopped: no chats left, so the assistant answers nobody new;
 	// AIDraftsStopped: the draft grace is spent too
 	AIStopped       bool `json:"aiStopped"`
 	AIDraftsStopped bool `json:"aiDraftsStopped"`
@@ -106,7 +107,7 @@ type Subscription struct {
 
 func (s *Service) List(ctx context.Context) ([]Plan, error) {
 	rows, err := s.pool.Query(ctx, `select id, code, name, price_monthly, order_quota, per_order_fee,
-		features, capabilities, is_custom, ai_replies
+		features, capabilities, is_custom, ai_chats
 		from plans where active and not is_custom order by price_monthly`)
 	if err != nil {
 		return nil, err
@@ -117,11 +118,16 @@ func (s *Service) List(ctx context.Context) ([]Plan, error) {
 		var p Plan
 		var features, caps []byte
 		if err := rows.Scan(&p.ID, &p.Code, &p.Name, &p.PriceMonthly, &p.OrderQuota, &p.PerOrderFee,
-			&features, &caps, &p.IsCustom, &p.AIReplies); err != nil {
+			&features, &caps, &p.IsCustom, &p.AIChats); err != nil {
 			return nil, err
 		}
 		json.Unmarshal(features, &p.Features)
 		json.Unmarshal(caps, &p.Capabilities)
+		// the first plan up with offers says so, once they can be sent
+		if s.cfg.OffersEnabled && slices.Contains(p.Capabilities, "broadcasts") &&
+			!slices.ContainsFunc(plans, func(o Plan) bool { return slices.Contains(o.Capabilities, "broadcasts") }) {
+			p.Features = append(p.Features, "Broadcasts, cart reminders and back-in-stock alerts from your own WhatsApp number")
+		}
 		plans = append(plans, p)
 	}
 	return plans, rows.Err()
@@ -133,17 +139,17 @@ func (s *Service) Current(ctx context.Context, bizID string) (*Subscription, err
 	var customPrice *int
 	var caps []byte
 	var live bool
-	var planReplies, used, over int
-	err := s.pool.QueryRow(ctx, `select p.code, p.name, s.status, p.price_monthly, s.custom_price, p.order_quota, p.per_order_fee, s.starts_at, s.ends_at,
+	var m chatMeter
+	err := s.pool.QueryRow(ctx, `select p.code, p.name, s.status, p.price_monthly, s.custom_price, `+quotaSQL+`, p.per_order_fee, s.starts_at, s.ends_at,
 		case when `+longPeriodSQL+` then s.starts_at + interval '30 days' else s.ends_at end,
-		`+capsSQL+`, p.capabilities ? 'waManaged', s.wa_addon, s.wa_credits, s.autopay, s.autopay_plan,
+		`+capsSQL+`, p.capabilities ? 'waManaged', s.wa_addon, `+credits.LeftSQL(credits.Offers)+`, s.autopay, s.autopay_plan,
 		(select count(*) from orders o where o.business_id = s.business_id
 			and o.created_at >= s.starts_at and o.status <> 'cancelled' and o.replacement_of is null),
-		p.ai_replies, s.ai_used, s.ai_extra, s.ai_over, `+LiveSQL+`
+		`+chatsSQL+`, s.chats_used, `+credits.LeftSQL(credits.Chats)+`, s.chats_over, `+LiveSQL+`
 		from subscriptions s join plans p on p.id = s.plan_id where s.business_id = $1`, bizID).Scan(
 		&sub.PlanCode, &sub.PlanName, &sub.Status, &sub.PriceMonthly, &customPrice, &sub.OrderQuota, &sub.PerOrderFee, &startsAt, &endsAt, &resetsAt,
 		&caps, &sub.WhatsAppIncluded, &sub.WhatsAppAddon, &sub.WACredits, &sub.Autopay, &sub.AutopayPlan, &sub.OrdersUsed,
-		&planReplies, &used, &sub.AIExtra, &over, &live)
+		&m.allowance, &m.used, &m.packs, &m.over, &live)
 	if err != nil {
 		return nil, err
 	}
@@ -154,12 +160,8 @@ func (s *Service) Current(ctx context.Context, bizID string) (*Subscription, err
 	if customPrice != nil {
 		sub.PriceMonthly = *customPrice
 	}
-	m := aiMeter{used: used, extra: sub.AIExtra, over: over, allowance: s.aiAllowance(planReplies, sub.Status)}
-	sub.AIReplies, sub.AIRepliesUsed, sub.AIExtra = m.allowance, used/2, sub.AIExtra/2
-	if m.allowance > 0 && m.left() == 0 {
-		sub.AIStopped = true
-		sub.AIDraftsStopped = m.over >= 2*m.allowance*draftGrace/100
-	}
+	sub.AIChats, sub.AIChatsUsed, sub.AIChatsExtra = m.allowance, m.used, m.packs
+	sub.AIStopped, sub.AIDraftsStopped = m.stopped(), m.draftsStopped()
 	if sub.Status != "expired" && !live {
 		sub.Status = "expired"
 	}
@@ -294,7 +296,7 @@ func (s *Service) Cancel(ctx context.Context, bizID string) error {
 	if err := s.CancelAutopay(ctx, bizID); err != nil {
 		return err
 	}
-	// a trial has nothing to renew and stays a trial, with a trial's AI cap
+	// a trial has nothing to renew and stays a trial, with a trial's caps
 	_, err := s.pool.Exec(ctx, `update subscriptions set status='cancelled', updated_at=now() where business_id=$1 and status='active'`, bizID)
 	s.invalidate(ctx, bizID)
 	return err

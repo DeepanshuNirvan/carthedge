@@ -247,7 +247,7 @@ export default function DashboardPage() {
 
       {sub && (
         <Card className="mt-4 p-5">
-          {/* live: refetched every minute and on every order or AI reply event */}
+          {/* live: refetched every minute and on every order or chat counted */}
           <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
             <Link to="/app/billing" className="-my-3 flex items-center gap-2 py-3 text-sm font-medium text-hi hover:text-jade-ink">
               <span className="bulb size-1.5" data-lit="true" aria-hidden />

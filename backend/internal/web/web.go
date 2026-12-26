@@ -182,7 +182,7 @@ const (
 	siteName = "CartHedge"
 	// what people search for comes first: auto-reply, the DM, the order
 	defaultTitle   = "CartHedge | AI DM Auto-Reply for Instagram & WhatsApp Sellers"
-	defaultDesc    = "CartHedge replies to your Instagram and WhatsApp DMs in the buyer's own language, closes the order in the chat, and runs your store link, UPI and COD checkout and order updates. 30 days free."
+	defaultDesc    = "CartHedge replies to your Instagram and WhatsApp DMs in the buyer's own language, closes the order in the chat, and runs your store link, UPI and COD checkout and order updates. 14 days free."
 	descLimit      = 200
 	sitemapMaxURLs = 5000
 )
@@ -364,7 +364,7 @@ func (h *Handler) servicesMeta() meta {
 			"acceptedAnswer": map[string]any{"@type": "Answer", "text": f.A}})
 		b.WriteString("<dt>" + html.EscapeString(f.Q) + "</dt><dd>" + html.EscapeString(f.A) + "</dd>")
 	}
-	b.WriteString(`</dl><p><a href="/app/register?sells=services">Start the 30-day free trial</a> · <a href="/">CartHedge for product sellers</a> · <a href="/contact">Contact</a></p></main>`)
+	b.WriteString(`</dl><p><a href="/app/register?sells=services">Start the 14-day free trial</a> · <a href="/">CartHedge for product sellers</a> · <a href="/contact">Contact</a></p></main>`)
 	page := h.baseURL + "/services"
 	return meta{Title: servicesTitle, Description: servicesDesc, Fallback: b.String(),
 		JSONLD: map[string]any{"@context": "https://schema.org", "@graph": []any{
@@ -415,7 +415,7 @@ func (h *Handler) solutionMeta(s *solution) meta {
 			"acceptedAnswer": map[string]any{"@type": "Answer", "text": f.A}})
 		b.WriteString("<dt>" + esc(f.Q) + "</dt><dd>" + esc(f.A) + "</dd>")
 	}
-	b.WriteString(`</dl><p><a href="/app/register">Start the 30-day free trial</a>`)
+	b.WriteString(`</dl><p><a href="/app/register">Start the 14-day free trial</a>`)
 	for _, o := range h.solutions {
 		if o.Slug != s.Slug {
 			b.WriteString(` · <a href="/` + esc(o.Slug) + `">` + esc(o.Label) + `</a>`)
@@ -467,7 +467,7 @@ func homeFallback(faqs []siteFAQ, solutions []solution) string {
 		}
 		b.WriteString(`</ul>`)
 	}
-	b.WriteString(`<p><a href="/app/register">Start the 30-day free trial</a> · <a href="/contact">Contact</a> · ` +
+	b.WriteString(`<p><a href="/app/register">Start the 14-day free trial</a> · <a href="/contact">Contact</a> · ` +
 		`<a href="/privacy">Privacy</a> · <a href="/terms">Terms</a></p></main>`)
 	return b.String()
 }

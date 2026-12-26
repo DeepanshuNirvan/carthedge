@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"carthedge/internal/config"
+	"carthedge/internal/credits"
 	"carthedge/internal/httpx"
 	"carthedge/internal/invoice"
 	"carthedge/internal/middleware"
@@ -494,9 +495,10 @@ func (s *Service) Webhook(w http.ResponseWriter, r *http.Request) {
 }
 
 // WhatsAppAddon is the seller's own WhatsApp number on Starter and Growth, a
-// month: CartHedge pays Meta (through YCloud) for its replies and updates. Pro
-// includes it (capability waManaged). Paise, before GST.
-const WhatsAppAddon = 59900
+// month: CartHedge pays Meta (through YCloud) for its replies and updates. It
+// brings plan.WhatsAppAddonChats more chats. Scale and Pro include the number
+// (capability waManaged). Paise, before GST.
+const WhatsAppAddon = 69900
 
 // CarrySQL is the time left that a payment adds its 30 days to, over the
 // subscription s, its plan o and the plan n being paid for ($3 is the WhatsApp
@@ -517,7 +519,8 @@ var CarrySQL = fmt.Sprintf(`greatest(s.ends_at - now(), interval '0') * case whe
 // The period starts where the payment's overage count stopped (notes
 // "periodFrom"), so every order lands in exactly one period: counted in the
 // overage just paid, or in the new period, never both and never neither. AI
-// use starts again at zero; bought top-ups carry over. The WhatsApp add-on
+// use starts again at zero; bought packs carry over. A trial's caps and an older
+// plan's allowance (order_quota, ai_chats) end here. The WhatsApp add-on
 // follows the payment ("whatsapp") when it says, and stays as it was when not.
 //
 // Shared by the client verify, the webhook and autopay charges, inside the
@@ -539,7 +542,7 @@ func ActivateSubscription(ctx context.Context, tx pgx.Tx, bizID, planCode, payme
 		status = 'active',
 		starts_at = greatest(s.starts_at, least(now(), coalesce($4, now()))),
 		ends_at = now() + `+CarrySQL+` + interval '30 days',
-		ai_used = 0, ai_over = 0, past_over_orders = 0, past_over_fee = 0,
+		chats_used = 0, chats_over = 0, order_quota = null, ai_chats = null, past_over_orders = 0, past_over_fee = 0,
 		wa_addon = coalesce($3, s.wa_addon),
 		updated_at = now()
 		from plans o, plans n
@@ -553,9 +556,9 @@ func ActivateSubscription(ctx context.Context, tx pgx.Tx, bizID, planCode, payme
 	return invoice.IssuePlatformInvoice(ctx, tx, paymentID)
 }
 
-// ApplyTopup adds what a paid top-up bought (notes "pack": ai | wa, "qty")
-// to the subscription and invoices it, inside the transaction that flips the
-// payment to paid. AI replies are kept in half-replies, like ai_used.
+// ApplyTopup books the pack a paid top-up bought (notes "pack": chats | offers,
+// "qty", "days" it lasts) and invoices it, inside the transaction that flips
+// the payment to paid.
 func ApplyTopup(ctx context.Context, tx pgx.Tx, bizID, paymentID string) error {
 	var raw []byte
 	if err := tx.QueryRow(ctx, `select notes from payments where id=$1 and kind='topup'`, paymentID).Scan(&raw); err != nil {
@@ -564,26 +567,23 @@ func ApplyTopup(ctx context.Context, tx pgx.Tx, bizID, paymentID string) error {
 	var notes struct {
 		Pack string `json:"pack"`
 		Qty  int    `json:"qty"`
+		Days int    `json:"days"`
 	}
 	json.Unmarshal(raw, &notes)
 	if notes.Qty <= 0 {
 		return errors.New("top-up has nothing to add")
 	}
-	var q string
 	switch notes.Pack {
-	case "ai":
-		q = `update subscriptions set ai_extra = ai_extra + $2 * 2, updated_at = now() where business_id = $1`
+	case credits.Chats, credits.Offers:
+	case "ai": // started before chats were counted: 8 AI replies are one chat, and never end
+		notes.Pack, notes.Qty = credits.Chats, (notes.Qty+7)/8
 	case "wa":
-		q = `update subscriptions set wa_credits = wa_credits + $2, updated_at = now() where business_id = $1`
+		notes.Pack = credits.Offers
 	default:
 		return errors.New("unknown top-up")
 	}
-	ct, err := tx.Exec(ctx, q, bizID, notes.Qty)
-	if err != nil {
+	if err := credits.Add(ctx, tx, bizID, notes.Pack, notes.Qty, notes.Days, paymentID); err != nil {
 		return err
-	}
-	if ct.RowsAffected() == 0 {
-		return errors.New("subscription not found")
 	}
 	return invoice.IssuePlatformInvoice(ctx, tx, paymentID)
 }

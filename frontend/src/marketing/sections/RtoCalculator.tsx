@@ -6,7 +6,7 @@ import { usePriceList } from '@/api/plans';
 import { Reveal } from '../Section';
 
 const CARTHEDGE_RTO = 8; // refusal rate assumed after COD confirmation
-const GROWTH_FALLBACK_PAISE = 165082; // ₹1,399 + 18% GST, while the live price list loads
+const GROWTH_FALLBACK_PAISE = 176882; // ₹1,499 + 18% GST, while the live price list loads
 
 function Slider({
   label,

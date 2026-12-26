@@ -4,25 +4,30 @@ import { useInView } from 'framer-motion';
 import { ArrowRight, Check } from 'lucide-react';
 import { pricing } from '@/strings/marketing';
 import { usePriceList } from '@/api/plans';
+import type { Pack, PriceList } from '@/api/types';
 import { formatPaise } from '@/lib/money';
 import { buttonLink } from '@/ui/buttonLink';
 import { Skeleton } from '@/ui/Skeleton';
 import { Tilt } from '@/ui/Tilt';
+import { packValidity } from '@/lib/packs';
 import { cn } from '@/lib/cn';
 import { Reveal, SectionHead } from '../Section';
 
 // live prices from GET /api/v1/plans (before GST); static fallback keeps the page whole offline
-const fallback = {
+const fallback: PriceList = {
   gstRate: 18,
-  whatsappAddon: 59900,
+  whatsappAddon: 69900,
+  whatsappAddonChats: 50,
   packs: [
-    { code: 'ai' as const, qty: 500, price: 89900, label: '500 AI replies' },
-    { code: 'wa' as const, qty: 1000, price: 119900, label: '1,000 WhatsApp offer messages' },
+    { id: 'chats50', kind: 'chats', qty: 50, days: 365, price: 29900, label: '50 buyer chats' },
+    { id: 'chats200', kind: 'chats', qty: 200, days: 365, price: 99900, label: '200 buyer chats' },
+    { id: 'chats500', kind: 'chats', qty: 500, days: 365, price: 244900, label: '500 buyer chats' },
   ],
   plans: [
-    { code: 'starter', name: 'Starter', priceMonthly: 79900, orderQuota: 150, perOrderFee: 200, aiReplies: 250, features: ['150 orders a month', '250 AI replies a month, about 30 buyer chats', 'Instagram DMs answered in Hindi, Hinglish and English', 'Storefront, share links and order board', 'COD confirmation and order updates on WhatsApp', 'GST invoices, returns and customer list'], isCustom: false, id: 'starter' },
-    { code: 'growth', name: 'Growth', priceMonthly: 139900, orderQuota: 600, perOrderFee: 200, aiReplies: 400, features: ['Everything in Starter', '600 orders a month', '400 AI replies a month, about 50 buyer chats', 'Coupon codes with limits', 'Broadcasts to buyers who opted in', 'Abandoned cart reminders and back-in-stock alerts'], isCustom: false, id: 'growth' },
-    { code: 'pro', name: 'Pro', priceMonthly: 449900, orderQuota: 2000, perOrderFee: 200, aiReplies: 1000, features: ['Everything in Growth', '2,000 orders a month', '1,000 AI replies a month, about 125 buyer chats', 'Your own WhatsApp number included', 'Priority support'], isCustom: false, id: 'pro' },
+    { code: 'starter', name: 'Starter', priceMonthly: 79900, orderQuota: 150, perOrderFee: 200, aiChats: 100, features: ['100 buyer chats answered by AI', '150 orders a month', 'Instagram DMs in Hindi, Hinglish and English', 'Store page, share links and order board', 'COD confirmation and order updates on WhatsApp', 'GST invoices, returns and customer list'], capabilities: [], isCustom: false, id: 'starter' },
+    { code: 'growth', name: 'Growth', priceMonthly: 149900, orderQuota: 400, perOrderFee: 200, aiChats: 300, features: ['Everything in Starter', '300 buyer chats answered by AI', '400 orders a month', 'Coupon codes with limits', 'AI tells buyers about your live offers', 'Lists of buyers who left at checkout or want a restock'], capabilities: [], isCustom: false, id: 'growth' },
+    { code: 'scale', name: 'Scale', priceMonthly: 299900, orderQuota: 800, perOrderFee: 200, aiChats: 500, features: ['Everything in Growth', '500 buyer chats answered by AI', '800 orders a month', 'Your own WhatsApp number included'], capabilities: ['waManaged'], isCustom: false, id: 'scale' },
+    { code: 'pro', name: 'Pro', priceMonthly: 449900, orderQuota: 1500, perOrderFee: 200, aiChats: 800, features: ['Everything in Scale', '800 buyer chats answered by AI', '1,500 orders a month', 'Priority support'], capabilities: ['waManaged'], isCustom: false, id: 'pro' },
   ],
 };
 
@@ -30,7 +35,7 @@ const n = (v: number) => v.toLocaleString('en-IN');
 /** A month's price as a day's, in whole rupees, GST in when it applies. */
 const perDay = (paise: number, gstRate: number) => `₹${n(Math.round((paise * (1 + gstRate / 100)) / 100 / 30))}`;
 
-// Every public plan is shown (an admin-created fourth tier must not vanish);
+// Every public plan is shown (one an admin adds must not vanish);
 // the slab splits into as many columns as there are plans, up to four.
 const columnsFor = (count: number) =>
   ({ 1: 'md:grid-cols-1', 2: 'md:grid-cols-2', 3: 'md:grid-cols-3' })[count] ?? 'md:grid-cols-2 xl:grid-cols-4';
@@ -64,8 +69,16 @@ export function Pricing() {
   const list = data ?? fallback;
   const plans = list.plans.filter((p) => !p.isCustom);
   const gst = pricing.plusGst(list.gstRate);
-  const ai = list.packs.find((p) => p.code === 'ai');
-  const wa = list.packs.find((p) => p.code === 'wa');
+  const withGst = (paise: number) => `${formatPaise(paise)}${gst ? ` ${gst}` : ''}`;
+  // "50 for ₹299, 200 for ₹999": every size of one kind, with how long it lasts
+  const packLine = (kind: Pack['kind']) => {
+    const sizes = list.packs.filter((p) => p.kind === kind);
+    if (sizes.length === 0) return null;
+    return pricing.addons[kind](sizes.map((p) => pricing.addons.size(n(p.qty), formatPaise(p.price))).join(', '), packValidity(sizes[0].days));
+  };
+  const addons = [pricing.addons.whatsapp(withGst(list.whatsappAddon), list.whatsappAddonChats), packLine('chats'), packLine('offers')].filter(
+    (l): l is string => !!l,
+  );
 
   return (
     <section id="pricing" className="relative mx-auto w-full max-w-6xl px-5 py-12 sm:px-8 sm:py-20">
@@ -75,8 +88,8 @@ export function Pricing() {
       <Reveal>
         <div className="glass sheen overflow-hidden rounded-xl">
           {isLoading && !data ? (
-            <div className="grid gap-px md:grid-cols-3">
-              {Array.from({ length: 3 }, (_, i) => (
+            <div className={cn('grid gap-px', columnsFor(4))}>
+              {Array.from({ length: 4 }, (_, i) => (
                 <div key={i} className="space-y-4 p-7">
                   <Skeleton className="h-4 w-20 rounded-full" />
                   <Skeleton className="h-10 w-32 rounded-full" />
@@ -106,10 +119,8 @@ export function Pricing() {
                         </span>
                       )}
                     </div>
-                    <p className="mt-4 flex flex-wrap items-baseline gap-x-1.5">
-                      <span className="text-figure font-semibold tnum text-hi">
-                        {formatPaise(plan.priceMonthly)}
-                      </span>
+                    <p className="mt-4">
+                      <span className="block text-figure font-semibold tnum text-hi">{formatPaise(plan.priceMonthly)}</span>
                       <span className="text-sm text-low">
                         {gst && `${gst} `}
                         {pricing.perMonth}
@@ -117,11 +128,14 @@ export function Pricing() {
                     </p>
                     <p className="mt-1 text-note text-mid">{pricing.perDay(perDay(plan.priceMonthly, list.gstRate), list.gstRate > 0)}</p>
                     <p className="mt-2 text-note text-low">
-                      {pricing.quotaNote(formatPaise(plan.perOrderFee), plans.some((p) => p.priceMonthly > plan.priceMonthly))}
+                      {pricing.quotaNote(n(plan.orderQuota), formatPaise(plan.perOrderFee))}
+                    </p>
+                    <p className="mt-1 text-note text-low">
+                      {pricing.ownNumber(`+${formatPaise(list.whatsappAddon)}`, plan.capabilities.includes('waManaged'))}
                     </p>
                     <ul className="mt-6 flex flex-col gap-2.5 border-t pt-5">
                       {plan.features.map((f) => (
-                        <li key={f} className="flex items-start gap-2.5 text-ui leading-snug text-mid">
+                        <li key={f} className="flex items-start gap-2.5 text-pretty text-ui leading-snug text-mid">
                           <Check className="mt-0.5 size-4 shrink-0 text-jade-ink" strokeWidth={2.4} aria-hidden />
                           {f}
                         </li>
@@ -153,28 +167,27 @@ export function Pricing() {
             </div>
           )}
 
+          {/* the one new word on this page, explained where it is first counted */}
+          <div className="border-t bg-jade-500/6 px-6 py-6 sm:px-7">
+            <p className="text-title font-semibold tracking-snug text-hi">{pricing.chatTitle}</p>
+            <p className="mt-1.5 max-w-prose text-ui text-mid">{pricing.chatCopy}</p>
+            <p className="mt-1.5 max-w-prose text-note text-low">{pricing.aiOut}</p>
+          </div>
+
           {/* the extras, priced in the open: nothing a seller meets later is a surprise */}
-          <div className="grid gap-6 border-t px-6 py-6 sm:px-7 md:grid-cols-[1.4fr_1fr]">
-            <div>
+          <div className="grid gap-6 border-t px-6 py-6 sm:px-7 md:grid-cols-5">
+            <div className="md:col-span-3">
               <p className="text-title font-semibold tracking-snug text-hi">{pricing.addonsTitle}</p>
               <ul className="mt-3 flex flex-col gap-2">
-                {ai && wa &&
-                  pricing
-                    .addons(
-                      `+${formatPaise(list.whatsappAddon)}${gst ? ` ${gst}` : ''}`,
-                      `${formatPaise(ai.price)}${gst ? ` ${gst}` : ''}`,
-                      `${formatPaise(wa.price)}${gst ? ` ${gst}` : ''}`,
-                    )
-                    .map((line) => (
-                      <li key={line} className="flex items-start gap-2.5 text-ui leading-snug text-mid">
-                        <span className="bulb mt-1.5 size-1.5 shrink-0" data-lit="true" aria-hidden />
-                        {line}
-                      </li>
-                    ))}
+                {addons.map((line) => (
+                  <li key={line} className="flex items-start gap-2.5 text-ui leading-snug text-mid">
+                    <span className="bulb mt-1.5 size-1.5 shrink-0" data-lit="true" aria-hidden />
+                    {line}
+                  </li>
+                ))}
               </ul>
-              <p className="mt-3 max-w-prose text-note text-low">{pricing.aiOut}</p>
             </div>
-            <ul className="flex flex-col gap-2 md:border-l md:pl-6">
+            <ul className="flex flex-col gap-2 md:col-span-2 md:border-l md:pl-6">
               {pricing.promises.map((p) => (
                 <li key={p} className="flex items-start gap-2.5 text-ui font-medium leading-snug text-hi">
                   <Check className="mt-0.5 size-4 shrink-0 text-jade-ink" strokeWidth={2.4} aria-hidden />

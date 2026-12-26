@@ -250,10 +250,10 @@ function TrialBanner() {
     return (
       <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1 bg-bg bg-gradient-to-r from-gold-400/14 to-gold-400/14 px-4 py-2 text-center text-xs font-medium text-gold-ink">
         {sub.aiDraftsStopped
-          ? 'AI replies are used up: the assistant has stopped reading chats.'
-          : 'AI replies are used up: the assistant now only drafts orders for you to approve.'}
+          ? 'Your AI chats are used up: the assistant has stopped reading new chats.'
+          : 'Your AI chats are used up: new chats get no reply, only an order draft for you to approve.'}
         <Link to="/app/billing#topup" className="-my-2 py-2 underline underline-offset-2">
-          Add 500 replies
+          Add chats
         </Link>
       </div>
     );

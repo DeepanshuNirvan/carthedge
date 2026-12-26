@@ -400,9 +400,9 @@ type fakeMeter struct {
 	charged int
 }
 
-func (m *fakeMeter) AIReply(context.Context, string) bool { return m.left() }
-func (m *fakeMeter) AIDraft(context.Context, string) bool { return true }
-func (m *fakeMeter) ChargeAI(_ context.Context, _ string, halves int) {
+func (m *fakeMeter) AIReply(context.Context, string, string) bool { return m.left() }
+func (m *fakeMeter) AIDraft(context.Context, string, string) bool { return true }
+func (m *fakeMeter) ChargeAI(_ context.Context, _, _ string, halves int) {
 	m.mu.Lock()
 	m.charged += halves
 	m.mu.Unlock()

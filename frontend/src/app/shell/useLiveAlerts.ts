@@ -119,7 +119,7 @@ export function useLiveAlerts() {
           break;
         }
         case 'usageChanged':
-          qc.invalidateQueries({ queryKey: ['subscription'] }); // an AI reply was booked
+          qc.invalidateQueries({ queryKey: ['subscription'] }); // a buyer chat was counted
           break;
         case 'orderStatusChanged':
           qc.invalidateQueries({ queryKey: ['subscription'] }); // a cancelled order leaves the count

@@ -190,9 +190,9 @@ func (s *Service) Register(ctx context.Context, in RegisterInput, clientIP strin
 	if trialUsed {
 		trialEnds, subStatus = time.Now(), "expired"
 	}
-	if _, err := tx.Exec(ctx, `insert into subscriptions (business_id, plan_id, status, ends_at)
-		select $1, id, $4, $2 from plans where code = $3`,
-		bizID, trialEnds, s.cfg.TrialPlanCode, subStatus); err != nil {
+	if _, err := tx.Exec(ctx, `insert into subscriptions (business_id, plan_id, status, ends_at, order_quota, ai_chats)
+		select $1, id, $4, $2, nullif($5::int, 0), nullif($6::int, 0) from plans where code = $3`,
+		bizID, trialEnds, s.cfg.TrialPlanCode, subStatus, s.cfg.TrialOrders, s.cfg.TrialAIChats); err != nil {
 		return nil, err
 	}
 	if err := tx.Commit(ctx); err != nil {

@@ -546,3 +546,23 @@ func TestSettledOrderIgnoresModelDrift(t *testing.T) {
 		t.Error("asked for a size the shop does not have")
 	}
 }
+
+func TestPriceAskedAgain(t *testing.T) {
+	line := func(who, text string) ChatLine { return ChatLine{Who: who, Text: text} }
+	cases := []struct {
+		name string
+		t    []ChatLine
+		want bool
+	}{
+		{"first time", []ChatLine{line("buyer", "price?")}, false},
+		{"asked which, asked again", []ChatLine{line("buyer", "price?"), line("shop", "Kis product ka price chahiye?"), line("buyer", "PRICE???")}, true},
+		{"in Hindi", []ChatLine{line("buyer", "इसका दाम?"), line("shop", "Kaunsa wala?"), line("buyer", "कितने का है")}, true},
+		{"we answered", []ChatLine{line("buyer", "price?"), line("shop", "Kurti ₹1,499 ki hai."), line("buyer", "price final?")}, false},
+		{"another question now", []ChatLine{line("buyer", "price?"), line("shop", "Kaunsa wala?"), line("buyer", "COD hai?")}, false},
+	}
+	for _, c := range cases {
+		if got := priceAgain(TurnInput{Transcript: c.t}); got != c.want {
+			t.Errorf("%s: %v", c.name, got)
+		}
+	}
+}

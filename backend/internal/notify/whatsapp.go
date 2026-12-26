@@ -31,8 +31,8 @@ var (
 	// ErrWhatsAppOff: production has no WhatsApp number configured, so nothing
 	// can be sent (and codes are never written to the logs there).
 	ErrWhatsAppOff = errors.New("WhatsApp messages are not set up yet")
-	// ErrOffersOff: marketing waits for the seller's own WhatsApp number.
-	ErrOffersOff = errors.New("WhatsApp offers start once you can connect your own WhatsApp number to CartHedge. Until then you can save drafts, and buyers' yes or no to offers is still recorded")
+	// ErrOffersOff: sending offers is not switched on (OFFERS_ENABLED).
+	ErrOffersOff = errors.New("Sending WhatsApp offers opens soon")
 )
 
 // Message is one WhatsApp template from CartHedge's number. Text is the same
@@ -184,7 +184,7 @@ const MaxOfferText = 880
 // these would fail the same way (see OfferStops).
 var (
 	ErrNoOwnWhatsApp     = errors.New("Connect your own WhatsApp number in Settings to send offers")
-	ErrNoOfferCredits    = errors.New("You have no WhatsApp offer messages left. Add 1,000 in Billing")
+	ErrNoOfferCredits    = errors.New("You have no WhatsApp offer messages left. Add a pack in Billing")
 	ErrOfferTemplateWait = errors.New("Meta is still reviewing your WhatsApp offer message, usually within a few hours")
 	ErrOfferTemplateOff  = errors.New("Meta has rejected or paused your WhatsApp offer message. Contact CartHedge support")
 	ErrOfferLimit        = errors.New("WhatsApp's sending limit for your number is reached. New numbers can message about 250 buyers in 24 hours; it grows as buyers respond well. Try again tomorrow")

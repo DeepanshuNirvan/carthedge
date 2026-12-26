@@ -19,6 +19,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"carthedge/internal/alert"
 	"carthedge/internal/cache"
@@ -275,6 +276,30 @@ func TestBuyerPaymentSafetyNets(t *testing.T) {
 			t.Fatal("a COD bill was offered a full online checkout")
 		}
 	})
+
+	// WhatsApp updates stop at five an order, however many arrive at once, and
+	// news about the buyer's money still goes out
+	told := newOrder()
+	for !n.Idle() {
+		time.Sleep(10 * time.Millisecond)
+	}
+	updates := func() (sent int) {
+		for !n.Idle() {
+			time.Sleep(10 * time.Millisecond)
+		}
+		pool.QueryRow(ctx, `select wa_updates from orders where id = $1`, told.ID).Scan(&sent)
+		return sent
+	}
+	for range 9 {
+		orders.TellBuyer("test", bizID, told.Code, "", "9811111111", "an update")
+	}
+	if got := updates(); got != 5 {
+		t.Errorf("%d WhatsApp updates for one order, want 5", got)
+	}
+	orders.TellBuyerAlways("test", bizID, told.Code, "", "9811111111", "your refund is on its way")
+	if got := updates(); got != 6 {
+		t.Errorf("the refund notice did not go out: %d messages", got)
+	}
 }
 
 func randDigits(n int) string {

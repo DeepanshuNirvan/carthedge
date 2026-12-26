@@ -82,7 +82,7 @@ func (s *Service) handle(ctx context.Context, c dueConv) {
 	}
 	// "only while I am closed": the seller answers during business hours
 	sellerHours := profile.ReplyWhen == "closed" && open
-	if !autoReply || paused || sellerHours || !s.can(ctx, c.biz, "aiReply") || !s.aiReply(ctx, c.biz) {
+	if !autoReply || paused || sellerHours || !s.can(ctx, c.biz, "aiReply") || !s.aiReply(ctx, c) {
 		if !open && !paused && profile.Away != "" {
 			s.sendAway(ctx, c, profile.Away)
 		}
@@ -108,7 +108,7 @@ func (s *Service) listen(ctx context.Context, c dueConv) {
 		s.log.Warn("dm listen failed", "conversationId", c.id, "err", err)
 		return
 	}
-	s.charge(ctx, c.biz, 1)
+	s.charge(ctx, c, 1)
 	if res.Action == ai.ActLead && !s.capture(ctx, c, res.Lead) {
 		return // not saved: the cart keeps its old pin, so the next message tries again
 	}
@@ -191,7 +191,7 @@ func (s *Service) converse(ctx context.Context, c dueConv, autoOrder, nudge bool
 		if sent {
 			halves = 2
 		}
-		s.charge(ctx, c.biz, halves)
+		s.charge(ctx, c, halves)
 	}()
 	// the buyer kept typing while this turn was being written: drop it — the
 	// next turn reads everything, and nothing is placed off a stale "yes"
@@ -560,7 +560,7 @@ func (s *Service) nudgeQuiet(ctx context.Context) {
 	}
 	rows.Close()
 	for _, d := range list {
-		if !s.can(ctx, d.c.biz, "aiReply") || s.sellerAnswering(ctx, d.c.biz) || !s.aiReply(ctx, d.c.biz) ||
+		if !s.can(ctx, d.c.biz, "aiReply") || s.sellerAnswering(ctx, d.c.biz) || !s.aiReply(ctx, d.c) ||
 			d.c.channel == "whatsapp" && s.addonOff(ctx, d.c.biz) {
 			continue
 		}

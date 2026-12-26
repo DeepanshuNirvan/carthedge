@@ -123,7 +123,9 @@ func main() {
 	messagingSvc.SetMeter(planSvc)
 	// offers, cart reminders and back-in-stock notes leave from the seller's
 	// own WhatsApp number, one prepaid credit each
-	notifier.SetOffers(messagingSvc.Offer, messagingSvc.OfferReady)
+	if cfg.OffersEnabled {
+		notifier.SetOffers(messagingSvc.Offer, messagingSvc.OfferReady)
+	}
 	// after offers are wired: its first pass runs at once and picks up drops
 	// a restart left half sent
 	broadcastSvc.StartScheduler(ctx)

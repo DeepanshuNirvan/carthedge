@@ -4,11 +4,9 @@ import type { Capability, CheckoutInfo, PlanQuote, PriceList, Subscription } fro
 
 type SubscriptionResponse = {
   subscription: Subscription;
-  /** orders above the quota this period and their fee before GST, capped at overageCap (0 = no cap) */
+  /** orders above the quota this period and their fee before GST */
   overageFee: number;
   overageOrders: number;
-  overageCap: number;
-  overageCapped: boolean;
   /** what renewing the current plan costs now, GST included; absent when the plan is no longer sold */
   renewal?: PlanQuote;
 };
@@ -19,7 +17,7 @@ const priceList = () => get<PriceList>('/api/v1/plans', undefined, 'none');
 export const usePlans = () =>
   useQuery({ queryKey: ['plans'], queryFn: priceList, select: (d) => d.plans, staleTime: 5 * 60_000 });
 
-/** The whole price list: plans, the GST rate checkout adds, the WhatsApp add-on and top-ups. */
+/** The whole price list: plans, the GST rate checkout adds, the WhatsApp add-on and packs. */
 export const usePriceList = () => useQuery({ queryKey: ['plans'], queryFn: priceList, staleTime: 5 * 60_000 });
 
 /**
@@ -62,7 +60,7 @@ export const subscriptionCheckout = (planCode: string, whatsapp = false) =>
   post<CheckoutInfo & { quote: PlanQuote }>('/api/v1/subscription/checkout', { planCode, whatsapp });
 
 /** A one-time pack; settled by the same verify as a plan. */
-export const topupCheckout = (pack: 'ai' | 'wa') => post<CheckoutInfo & { quote: PlanQuote }>('/api/v1/subscription/topup', { pack });
+export const topupCheckout = (pack: string) => post<CheckoutInfo & { quote: PlanQuote }>('/api/v1/subscription/topup', { pack });
 
 export const subscriptionVerify = (payload: {
   razorpayOrderId: string;

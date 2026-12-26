@@ -24,7 +24,7 @@ func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpx.OK(w, httpx.M{"plans": plans, "gstRate": invoice.PlatformGSTRate(r.Context(), h.svc.pool),
-		"whatsappAddon": WhatsAppAddon, "packs": Packs})
+		"whatsappAddon": WhatsAppAddon, "whatsappAddonChats": WhatsAppAddonChats, "packs": h.svc.Packs()})
 }
 
 func (h *Handler) Current(w http.ResponseWriter, r *http.Request) {
@@ -37,7 +37,7 @@ func (h *Handler) Current(w http.ResponseWriter, r *http.Request) {
 	}
 	// surface what renewal will actually cost, quota overage and GST included
 	o, _ := h.svc.Overage(ctx, bizID)
-	out := httpx.M{"subscription": sub, "overageFee": o.Fee, "overageOrders": o.Orders, "overageCap": o.Cap, "overageCapped": o.Capped}
+	out := httpx.M{"subscription": sub, "overageFee": o.Fee, "overageOrders": o.Orders}
 	if q, err := h.svc.Quote(ctx, bizID, sub.PlanCode, sub.WhatsAppAddon); err == nil {
 		out["renewal"] = q
 	}

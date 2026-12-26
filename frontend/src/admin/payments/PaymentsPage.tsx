@@ -15,7 +15,7 @@ export default function PaymentsPage() {
 
   return (
     <>
-      <PageHeader title="Payments" subtitle="Plans and top-ups sellers paid CartHedge for" />
+      <PageHeader title="Payments" subtitle="Plans and packs sellers paid CartHedge for" />
       {isLoading ? (
         <Skeleton className="h-72" />
       ) : payments && payments.length > 0 ? (

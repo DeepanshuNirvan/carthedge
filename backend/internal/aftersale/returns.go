@@ -382,7 +382,7 @@ func (s *Service) SetStatus(ctx context.Context, bizID, id string, in StatusInpu
 	}
 	s.event(ctx, orderID, "return_"+in.Status, strings.TrimSpace(r.Code+" "+strings.ReplaceAll(in.Status, "_", " ")+". "+in.Note))
 	if msg := s.buyerMessage(ctx, bizID, r, in); msg != "" {
-		s.tell(bizID, convID, phone, msg)
+		s.orders.TellBuyer("aftersale", bizID, r.OrderCode, convID, phone, msg)
 	}
 	s.events.Publish(ctx, bizID, "returnUpdated", r)
 	return r, nil
@@ -612,11 +612,6 @@ func (s *Service) ForOrder(ctx context.Context, bizID, orderID string) ([]Return
 
 func (s *Service) event(ctx context.Context, orderID, status, note string) {
 	s.pool.Exec(ctx, `insert into order_events (order_id, status, note) values ($1,$2,$3)`, orderID, status, note)
-}
-
-// tell reaches the buyer on the order's chat, or WhatsApp.
-func (s *Service) tell(bizID, convID, phone, text string) {
-	s.orders.TellBuyer("aftersale", bizID, convID, phone, text)
 }
 
 var reasonLabels = map[string]string{

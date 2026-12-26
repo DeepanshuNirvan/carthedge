@@ -167,10 +167,30 @@ func (s *Service) SetDirectMessenger(fn func(ctx context.Context, conversationID
 	s.dm = fn
 }
 
+// The WhatsApp messages CartHedge pays for per order: enough for a parcel's
+// whole way (placed, paid, packed, shipped, delivered). The ones a buyer can
+// do without (COD reminders, "packed") stop at 3, so "shipped" and "delivered"
+// always have room.
+const (
+	maxWhatsAppUpdates = 5
+	maxSmallUpdates    = 3
+)
+
 // TellBuyer reaches the buyer on the chat the order came from, and falls back
 // to an order update from CartHedge's WhatsApp number, in the shop's name,
-// when there is no chat or its messaging window has closed.
-func (s *Service) TellBuyer(name, bizID, convID, phone, text string) {
+// when there is no chat or its messaging window has closed. Those stop at
+// maxWhatsAppUpdates an order; the order page always shows the latest.
+func (s *Service) TellBuyer(name, bizID, orderCode, convID, phone, text string) {
+	s.tellBuyer(name, bizID, orderCode, convID, phone, text, maxWhatsAppUpdates)
+}
+
+// TellBuyerAlways is TellBuyer for news about the buyer's money going back,
+// which must arrive even when the order's updates are used up.
+func (s *Service) TellBuyerAlways(name, bizID, orderCode, convID, phone, text string) {
+	s.tellBuyer(name, bizID, orderCode, convID, phone, text, math.MaxInt32)
+}
+
+func (s *Service) tellBuyer(name, bizID, orderCode, convID, phone, text string, limit int) {
 	s.notify.Async(name, func() error {
 		ctx := context.Background()
 		if convID != "" && s.dm != nil {
@@ -180,11 +200,23 @@ func (s *Service) TellBuyer(name, bizID, convID, phone, text string) {
 			}
 			s.log.Info("chat message not sent, falling back to WhatsApp", "name", name, "err", err)
 		}
+		// counted before the send, so parallel updates cannot pass the limit
 		var store string
-		if err := s.pool.QueryRow(ctx, `select name from businesses where id=$1`, bizID).Scan(&store); err != nil {
+		err := s.pool.QueryRow(ctx, `update orders o set wa_updates = o.wa_updates + 1 from businesses b
+			where b.id = o.business_id and o.order_code = $1 and o.business_id = $2 and o.wa_updates < $3 returning b.name`,
+			orderCode, bizID, limit).Scan(&store)
+		if errors.Is(err, pgx.ErrNoRows) {
+			s.log.Info("order update not sent, this order has had its WhatsApp messages", "name", name, "order", orderCode)
+			return nil
+		}
+		if err != nil {
 			return err
 		}
-		return s.notify.WhatsApp(phone, notify.OrderUpdate(store, text))
+		if err := s.notify.WhatsApp(phone, notify.OrderUpdate(store, text)); err != nil {
+			s.pool.Exec(ctx, `update orders set wa_updates = greatest(wa_updates - 1, 0) where order_code = $1`, orderCode)
+			return err
+		}
+		return nil
 	})
 }
 
@@ -528,17 +560,17 @@ func (s *Service) Announce(ctx context.Context, p CreateParams, pl *Placed) (*Or
 
 	switch {
 	case replacement && t.Total == 0:
-		s.TellBuyer("exchangePlaced", p.BusinessID, p.ConversationID, p.Phone, fmt.Sprintf(
+		s.TellBuyer("exchangePlaced", p.BusinessID, code, p.ConversationID, p.Phone, fmt.Sprintf(
 			"Your exchange is confirmed: order %s (%s). We will ship it soon.\nTrack it: %s (enter %s on the page)",
 			code, itemSummary(lines), s.trackURL(code), p.Phone))
 	case chatCodConfirmed:
-		s.TellBuyer("orderPlaced", p.BusinessID, p.ConversationID, p.Phone, fmt.Sprintf(
+		s.TellBuyer("orderPlaced", p.BusinessID, code, p.ConversationID, p.Phone, fmt.Sprintf(
 			"✅ Order confirmed: %s\nTotal %s, pay cash on delivery.\nTrack it anytime: %s (enter %s on the page)",
 			code, notify.Rupees(t.Total), s.trackURL(code), p.Phone))
 	case p.PaymentMethod == "cod":
 		s.startCodFlow(p.BusinessID, code, p.Phone, bizName, t.Total, tokenAmount, p.ConversationID)
 	default:
-		s.TellBuyer("orderPlaced", p.BusinessID, p.ConversationID, p.Phone, fmt.Sprintf(
+		s.TellBuyer("orderPlaced", p.BusinessID, code, p.ConversationID, p.Phone, fmt.Sprintf(
 			"Order %s placed at %s for %s. Complete payment here to confirm it: %s (enter %s on the page)",
 			code, bizName, notify.Rupees(t.Total), s.trackURL(code), p.Phone))
 	}
@@ -606,7 +638,7 @@ func (s *Service) startCodFlow(bizID, code, phone, bizName string, total, tokenA
 	if tokenAmount > 0 {
 		msg += fmt.Sprintf("\nPay a %s token now to guarantee your order (adjusted in the COD amount).", notify.Rupees(tokenAmount))
 	}
-	s.TellBuyer("codConfirm", bizID, convID, phone, msg)
+	s.tellBuyer("codConfirm", bizID, code, convID, phone, msg, maxSmallUpdates)
 }
 
 // codLink checks the token in the buyer's WhatsApp confirmation link.
@@ -661,17 +693,20 @@ func (s *Service) ConfirmCod(ctx context.Context, code, token string) error {
 // nudge from the order card, and what the background job calls in bulk.
 func (s *Service) ResendCodConfirmation(ctx context.Context, bizID, orderID string) error {
 	var code, phone, bizName, convID string
-	var total, tokenAmount int
-	err := s.pool.QueryRow(ctx, `select o.order_code, c.phone, b.name, o.total, o.token_amount, coalesce(o.conversation_id::text, '')
+	var total, tokenAmount, updates int
+	err := s.pool.QueryRow(ctx, `select o.order_code, c.phone, b.name, o.total, o.token_amount, coalesce(o.conversation_id::text, ''), o.wa_updates
 		from orders o join customers c on c.id = o.customer_id join businesses b on b.id = o.business_id
 		where o.id=$1 and o.business_id=$2 and o.payment_method='cod'
 		and o.cod_confirmed_at is null and o.status in ('new','confirmed')`,
-		orderID, bizID).Scan(&code, &phone, &bizName, &total, &tokenAmount, &convID)
+		orderID, bizID).Scan(&code, &phone, &bizName, &total, &tokenAmount, &convID, &updates)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return errors.New("no unconfirmed COD order to confirm")
 	}
 	if err != nil {
 		return err
+	}
+	if convID == "" && updates >= maxSmallUpdates {
+		return fmt.Errorf("this buyer has already had %d WhatsApp messages about this order. Call them instead", updates)
 	}
 	// each one is a paid WhatsApp in the shop's name, and a nuisance by the fourth
 	if n, err := cache.Count(ctx, s.rdb, "codresend:"+orderID, time.Hour); err == nil && n > 3 {
@@ -778,7 +813,7 @@ func (s *Service) MarkPaid(ctx context.Context, orderID, kind string) error {
 		if s.onClose != nil {
 			s.onClose(ctx, bizID, orderID, "cancelled")
 		}
-		s.TellBuyer("paid", bizID, convID, phone, fmt.Sprintf("We received your payment for order %s, but this order was already cancelled. %s will refund it to you.", code, s.storeName(ctx, bizID)))
+		s.TellBuyerAlways("paid", bizID, code, convID, phone, fmt.Sprintf("We received your payment for order %s, but this order was already cancelled. %s will refund it to you.", code, s.storeName(ctx, bizID)))
 		s.publishOrder(ctx, bizID, orderID, "orderPaid")
 		return nil
 	}
@@ -787,7 +822,7 @@ func (s *Service) MarkPaid(ctx context.Context, orderID, kind string) error {
 	if status == "confirmed" { // a UPI payment may be checked after the parcel left
 		packing = " We are packing it!"
 	}
-	s.TellBuyer("paid", bizID, convID, phone, fmt.Sprintf("Payment received for order %s.%s Track: %s", code, packing, s.trackURL(code)))
+	s.TellBuyer("paid", bizID, code, convID, phone, fmt.Sprintf("Payment received for order %s.%s Track: %s", code, packing, s.trackURL(code)))
 	s.publishOrder(ctx, bizID, orderID, "orderPaid")
 	return nil
 }
@@ -881,7 +916,11 @@ func (s *Service) SetStatus(ctx context.Context, bizID, orderID, newStatus, note
 			text += fmt.Sprintf(" Courier: %s, tracking id %s.", courierName, courierTracking)
 		}
 		text += " Track: " + s.trackURL(code)
-		s.TellBuyer("statusUpdate", bizID, convID, phone, text)
+		limit := maxWhatsAppUpdates
+		if newStatus == "packed" {
+			limit = maxSmallUpdates
+		}
+		s.tellBuyer("statusUpdate", bizID, code, convID, phone, text, limit)
 	}
 
 	o, err := s.GetByID(ctx, bizID, orderID)
@@ -925,7 +964,7 @@ func (s *Service) ChangeAddress(ctx context.Context, bizID, orderID string, addr
 			Body: "The buyer changed the delivery address to: " + where + ". Check it before you pack.",
 			Path: "/app/orders?order=" + orderID})
 	} else {
-		s.TellBuyer("addressChanged", bizID, convID, phone, fmt.Sprintf("The delivery address for order %s is now: %s. Track: %s",
+		s.TellBuyer("addressChanged", bizID, code, convID, phone, fmt.Sprintf("The delivery address for order %s is now: %s. Track: %s",
 			code, where, s.trackURL(code)))
 	}
 	o, err := s.GetByID(ctx, bizID, orderID)

@@ -226,6 +226,10 @@ func (s *Service) Turn(ctx context.Context, in TurnInput) (*TurnResult, error) {
 	if handled(u.Handoff, in.Store.Profile.Handles) {
 		u.Handoff = ""
 	}
+	// "price?" said twice is not a buyer we cannot follow: the reply lists prices
+	if unclearRe.MatchString(u.Handoff) && priceAgain(in) && !strings.Contains(lastShop(in), "₹") {
+		u.Handoff = ""
+	}
 	// "accha" read as off-topic got a "we only help with this shop" lecture
 	if said := newestBuyer(in.Transcript); u.OffTopic && !questionRe.MatchString(said) && len(strings.Fields(said)) <= 2 {
 		u.OffTopic = false
@@ -688,6 +692,12 @@ func replyTask(u Understanding, in TurnInput, c Cart, problems, missing, asks []
 	if len(c.Items) == 0 {
 		b.WriteString("Nothing is chosen yet, so do not ask for a name, number, address or payment. ")
 		switch {
+		case priceAgain(in) && strings.Contains(lastShop(in), "₹"):
+			b.WriteString("They asked for the price again right after we listed our prices, so do NOT send that list again. " +
+				"In fresh words, ask for the product's name, or a photo or screenshot of the post they saw, so we can tell them its exact price.")
+		case priceAgain(in):
+			b.WriteString("They asked for the price again and we already asked which one they mean, so do NOT ask that again. " +
+				"Name up to four of our products with their exact prices from the facts, in one short line, then ask which of these they like.")
 		case u.Intent == "browse":
 			b.WriteString("Then a light question: would they like it, or what else are they looking for.")
 		case !in.Store.ships():
@@ -800,6 +810,47 @@ func detailWords(details []string) string {
 		parts = append(parts, "pincode")
 	}
 	return strings.Join(parts, ", ")
+}
+
+// priceWords is a buyer asking what something costs, in English or Hinglish.
+var priceWords = regexp.MustCompile(`(?i)\b(price|prices|rate|rates|cost|kitne ka|kitne ki|kitne me|kitna|daam|dam|how much|pp)\b|कीमत|दाम|कितने|रेट|प्राइस`)
+
+// priceAgain: the buyer keeps asking the price with nothing chosen, after we
+// answered the last time with a question. "Which product?" said twice gets
+// them nowhere; the prices do.
+func priceAgain(in TurnInput) bool {
+	t := in.Transcript
+	i := len(t) - 1
+	latest := ""
+	for ; i >= 0 && t[i].Who == "buyer"; i-- {
+		latest += " " + t[i].Text
+	}
+	if !priceWords.MatchString(latest) || !strings.Contains(lastShop(in), "?") {
+		return false
+	}
+	for ; i >= 0 && t[i].Who != "buyer"; i-- {
+	}
+	before := ""
+	for ; i >= 0 && t[i].Who == "buyer"; i-- {
+		before += " " + t[i].Text
+	}
+	return priceWords.MatchString(before)
+}
+
+// unclearRe is a handoff given only because the buyer was hard to follow.
+var unclearRe = regexp.MustCompile(`(?i)unclear|underst(an|oo)d`)
+
+// lastShop is everything the shop sent before the buyer's latest messages.
+func lastShop(in TurnInput) string {
+	t := in.Transcript
+	i := len(t) - 1
+	for ; i >= 0 && t[i].Who == "buyer"; i-- {
+	}
+	said := ""
+	for ; i >= 0 && t[i].Who != "buyer"; i-- {
+		said += " " + t[i].Text
+	}
+	return said
 }
 
 func (s *Service) understand(ctx context.Context, in TurnInput) (*Understanding, error) {

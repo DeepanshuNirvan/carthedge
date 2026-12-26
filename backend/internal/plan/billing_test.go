@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"carthedge/internal/config"
+	"carthedge/internal/credits"
 	"carthedge/internal/gst"
 )
 
@@ -25,7 +26,7 @@ func TestQuoteLinesAddUp(t *testing.T) {
 		if len(q.Lines) != 3 || sum != q.Total || q.Subtotal != 139900+WhatsAppAddon+600 {
 			t.Fatalf("rate %d: lines %v sum %d total %d subtotal %d", rate, q.Lines, sum, q.Total, q.Subtotal)
 		}
-		if rate == 18 && q.Total != 165082+70682+708 {
+		if rate == 18 && q.Total != 165082+82482+708 {
 			t.Fatalf("18%%: total %d", q.Total)
 		}
 		if rate == 0 && q.Total != q.Subtotal {
@@ -34,66 +35,49 @@ func TestQuoteLinesAddUp(t *testing.T) {
 	}
 }
 
-func TestMeterSpend(t *testing.T) {
-	// allowance 10 replies = 20 halves
+func TestMeterStops(t *testing.T) {
 	cases := []struct {
-		name              string
-		m                 aiMeter
-		h                 int
-		used, extra, over int
-		left              int
+		name            string
+		m               chatMeter
+		stopped, drafts bool
 	}{
-		{"inside plan", aiMeter{used: 4, allowance: 10}, 2, 6, 0, 0, 14},
-		{"crosses into top-up", aiMeter{used: 19, extra: 10, allowance: 10}, 2, 21, 9, 0, 9},
-		{"top-up only", aiMeter{used: 25, extra: 3, allowance: 10}, 2, 27, 1, 0, 1},
-		{"past everything", aiMeter{used: 25, extra: 1, allowance: 10}, 2, 27, 0, 1, 0},
-		{"grace", aiMeter{used: 30, over: 3, allowance: 10}, 1, 31, 0, 4, 0},
-		{"plan spent exactly", aiMeter{used: 18, allowance: 10}, 2, 20, 0, 0, 0},
+		{"inside the plan", chatMeter{used: 9, allowance: 10}, false, false},
+		{"plan spent", chatMeter{used: 10, allowance: 10}, true, false},
+		{"plan spent, pack left", chatMeter{used: 10, packs: 1, allowance: 10}, false, false},
+		{"in the draft grace", chatMeter{used: 11, over: 1, allowance: 10}, true, false},
+		{"grace spent", chatMeter{used: 12, over: 2, allowance: 10}, true, true},
+		{"grace spent, then a pack", chatMeter{used: 12, over: 2, packs: 50, allowance: 10}, false, false},
+		{"no cap", chatMeter{used: 9999}, false, false},
 	}
 	for _, c := range cases {
-		got := c.m.spend(c.h)
-		if got.used != c.used || got.extra != c.extra || got.over != c.over || got.left() != c.left {
-			t.Errorf("%s: got used %d extra %d over %d left %d", c.name, got.used, got.extra, got.over, got.left())
+		if c.m.stopped() != c.stopped || c.m.draftsStopped() != c.drafts {
+			t.Errorf("%s: stopped %v drafts stopped %v", c.name, c.m.stopped(), c.m.draftsStopped())
 		}
-		// nothing is created or lost: what was spent is plan + top-up + grace
-		fromPlan := min(c.h, max(0, 2*c.m.allowance-c.m.used))
-		if (c.m.extra-got.extra)+(got.over-c.m.over)+fromPlan != c.h {
-			t.Errorf("%s: halves do not add up", c.name)
-		}
-	}
-}
-
-func TestTrialAllowance(t *testing.T) {
-	s := &Service{cfg: &config.Config{TrialAIReplies: 200}}
-	if s.aiAllowance(1000, "trial") != 200 || s.aiAllowance(150, "trial") != 150 || s.aiAllowance(0, "trial") != 200 {
-		t.Fatal("trial must be capped at the trial allowance")
-	}
-	if s.aiAllowance(1000, "active") != 1000 || s.aiAllowance(0, "active") != 0 {
-		t.Fatal("paid plans keep their own allowance (0 = no cap)")
-	}
-	s.cfg.TrialAIReplies = 0
-	if s.aiAllowance(1000, "trial") != 1000 {
-		t.Fatal("TRIAL_AI_REPLIES=0 turns the trial cap off")
 	}
 }
 
 func TestPacks(t *testing.T) {
-	for _, code := range []string{"ai", "wa"} {
-		p, ok := packFor(code)
-		if !ok || p.Qty <= 0 || p.Price <= 0 {
-			t.Fatalf("pack %s missing", code)
+	s := &Service{cfg: &config.Config{}}
+	for _, p := range s.Packs() {
+		if p.Kind != credits.Chats {
+			t.Fatalf("%s on sale while offers are off", p.ID)
 		}
 	}
-	if _, ok := packFor("free"); ok {
-		t.Fatal("unknown pack accepted")
+	s.cfg.OffersEnabled = true
+	seen := map[string]bool{}
+	for _, p := range s.Packs() {
+		if seen[p.ID] || p.Qty <= 0 || p.Days <= 0 {
+			t.Fatalf("pack %+v", p)
+		}
+		seen[p.ID] = true
+		// what a unit costs us at full use, in paise: 12 replies at 25 paise a
+		// chat, Meta's marketing message with GST; and the 2.36% gateway fee
+		cost := map[string]float64{credits.Chats: 300, credits.Offers: 103}[p.Kind]
+		if got := float64(p.Price) * 0.9764 / float64(p.Qty); got < cost {
+			t.Errorf("%s sells under cost: %.0f paise for %.0f", p.ID, got, cost)
+		}
 	}
-	// a top-up reply must cost more than the plan's own (≈₹1.30 a reply to serve)
-	ai, _ := packFor("ai")
-	if ai.Price/ai.Qty < 130 {
-		t.Fatalf("AI pack under cost: %d paise a reply", ai.Price/ai.Qty)
-	}
-	wa, _ := packFor("wa")
-	if wa.Price/wa.Qty < 90 {
-		t.Fatalf("WhatsApp pack under Meta's rate: %d paise a message", wa.Price/wa.Qty)
+	if len(seen) != 5 {
+		t.Fatalf("%d packs", len(seen))
 	}
 }

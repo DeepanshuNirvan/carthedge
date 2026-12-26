@@ -23,6 +23,7 @@ import (
 	"testing"
 	"time"
 
+	"carthedge/internal/credits"
 	"carthedge/internal/database"
 	"carthedge/internal/notify"
 	"carthedge/internal/secure"
@@ -105,11 +106,13 @@ func TestOffers(t *testing.T) {
 	}
 	defer pool.Exec(ctx, `delete from businesses where id=$1`, biz)
 	pool.Exec(ctx, `insert into subscriptions (business_id, plan_id, status, ends_at) values ($1, (select id from plans where code='growth'), 'active', now() + interval '30 days')`, biz)
-	credits := func() (n int) {
-		pool.QueryRow(ctx, `select wa_credits from subscriptions where business_id=$1`, biz).Scan(&n)
-		return
+	credits := func() int { n, _ := credits.Left(ctx, pool, biz, credits.Offers); return n }
+	// two packs, so a send that empties the first moves on to the second
+	setCredits := func(n int) {
+		pool.Exec(ctx, `delete from credit_lots where business_id=$1`, biz)
+		pool.Exec(ctx, `insert into credit_lots (business_id, kind, qty, left_qty, expires_at)
+			values ($1,'offers',2,2,now() + interval '1 day'), ($1,'offers',$2::int - 2,$2::int - 2,now() + interval '90 days')`, biz, n)
 	}
-	setCredits := func(n int) { pool.Exec(ctx, `update subscriptions set wa_credits=$2 where business_id=$1`, biz, n) }
 
 	if err := svc.OfferReady(ctx, biz); !errors.Is(err, notify.ErrNoOwnWhatsApp) {
 		t.Fatalf("no number: %v", err)

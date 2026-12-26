@@ -25,8 +25,8 @@ type Handler struct {
 
 // Meter is the plan's AI allowance (plan.Service).
 type Meter interface {
-	AIDraft(ctx context.Context, bizID string) bool
-	ChargeAI(ctx context.Context, bizID string, halves int)
+	AIDraft(ctx context.Context, bizID, convID string) bool
+	ChargeAI(ctx context.Context, bizID, convID string, halves int)
 }
 
 func NewHandler(svc *Service) *Handler { return &Handler{svc: svc} }
@@ -34,12 +34,12 @@ func NewHandler(svc *Service) *Handler { return &Handler{svc: svc} }
 // SetMeter caps the AI desk tools at the plan's AI allowance.
 func (h *Handler) SetMeter(m Meter) { h.meter = m }
 
-// errAIUsedUp answers a desk tool once the period's AI replies are spent.
-const errAIUsedUp = "your AI replies for this period are used up: add 500 AI replies in Billing or upgrade your plan"
+// errAIUsedUp answers a desk tool once the period's AI chats are spent.
+const errAIUsedUp = "your AI chats for this period are used up: add a chat pack in Billing or upgrade your plan"
 
 // allowed checks the allowance before a paid model call.
 func (h *Handler) allowed(ctx context.Context, w http.ResponseWriter, bizID string) bool {
-	if h.meter == nil || h.meter.AIDraft(ctx, bizID) {
+	if h.meter == nil || h.meter.AIDraft(ctx, bizID, "") {
 		return true
 	}
 	// 429, not 402: 402 is the lapsed-plan paywall
@@ -51,7 +51,7 @@ func (h *Handler) allowed(ctx context.Context, w http.ResponseWriter, bizID stri
 // answer is two calls and books a whole reply.
 func (h *Handler) used(ctx context.Context, bizID string) {
 	if h.meter != nil {
-		h.meter.ChargeAI(ctx, bizID, 1)
+		h.meter.ChargeAI(ctx, bizID, "", 1)
 	}
 }
 
@@ -178,7 +178,7 @@ func (h *Handler) Practice(w http.ResponseWriter, r *http.Request) {
 	}
 	// a practice answer is a real one at the model: it counts like a reply
 	if h.meter != nil {
-		h.meter.ChargeAI(ctx, bizID, 2)
+		h.meter.ChargeAI(ctx, bizID, "", 2)
 	}
 	note := ""
 	switch res.Action {

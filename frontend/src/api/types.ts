@@ -153,13 +153,16 @@ export type Plan = {
   isCustom: boolean;
   active?: boolean;
   activeSubscriptions?: number;
-  /** AI replies a billing period; 0 = no cap */
-  aiReplies?: number;
+  /** buyer chats the assistant answers in a billing period; 0 = no cap */
+  aiChats?: number;
 };
-/** A one-time top-up: AI replies that never expire, or WhatsApp offer messages. */
-export type Pack = { code: 'ai' | 'wa'; qty: number; price: number; label: string };
-/** The public price list. Prices are before GST; gstRate is what checkout adds (0 while CartHedge is not GST-registered). */
-export type PriceList = { plans: Plan[]; gstRate: number; whatsappAddon: number; packs: Pack[] };
+/** A one-time pack of buyer chats or WhatsApp offer messages, valid for `days`. */
+export type Pack = { id: string; kind: 'chats' | 'offers'; qty: number; days: number; price: number; label: string };
+/**
+ * The public price list. Prices are before GST; gstRate is what checkout adds (0 while CartHedge is not GST-registered).
+ * Offer packs are listed only while the platform can send offers.
+ */
+export type PriceList = { plans: Plan[]; gstRate: number; whatsappAddon: number; whatsappAddonChats: number; packs: Pack[] };
 /** What a CartHedge payment will charge, part by part, as the server prices it. Each line includes its GST. */
 export type PlanQuote = {
   planCode: string;
@@ -169,7 +172,6 @@ export type PlanQuote = {
   whatsappIncluded: boolean;
   overage: number;
   overageOrders: number;
-  overageCapped: boolean;
   subtotal: number;
   gstRate: number;
   gst: number;
@@ -194,11 +196,11 @@ export type Subscription = {
   resetsAt: string;
   capabilities: Capability[];
   ordersUsed: number;
-  /** this period's AI allowance (0 = no cap; capped during the trial), what it used, and bought replies left */
-  aiReplies: number;
-  aiRepliesUsed: number;
-  aiExtra: number;
-  /** no replies left: the assistant stopped answering; aiDraftsStopped: it stopped drafting too */
+  /** buyer chats this period (0 = no cap), what was used, and bought chats left */
+  aiChats: number;
+  aiChatsUsed: number;
+  aiChatsExtra: number;
+  /** no chats left: new chats get no AI answer; aiDraftsStopped: no order drafts either */
   aiStopped: boolean;
   aiDraftsStopped: boolean;
   /** own WhatsApp number: bought as an add-on, or part of the plan */

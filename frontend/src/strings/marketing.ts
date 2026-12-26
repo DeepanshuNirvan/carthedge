@@ -31,7 +31,7 @@ export const hero = {
   sub: 'CartHedge replies to buyers in their language from your catalog, collects the order and confirms it. You approve with a tap.',
   ctaPrimary: 'Start free trial',
   ctaSecondary: 'See the automations',
-  trial: '30 days free, no card needed',
+  trial: '14 days free, no card needed',
 };
 
 // the hero counter: one real-shaped conversation, played on a loop
@@ -327,7 +327,7 @@ export const features = {
         { title: 'Tips you can act on', copy: 'Best sellers, buyers to watch, and the best time to post new stock.' },
         { title: 'Customer list', copy: 'What each buyer spent, how often they order, their returns and COD refusals.' },
         { title: 'Monthly report', copy: 'Export the month for your accountant in one tap.' },
-        { title: 'Offers to buyers who said yes', copy: 'Send new stock and offers to groups of buyers. Only buyers who agreed get them.' },
+        { title: 'Buyers who want your offers', copy: 'See which buyers said yes to offers, so you know who to tell about new stock.' },
       ],
     },
     {
@@ -360,22 +360,27 @@ export const storefrontPreview = {
 
 export const pricing = {
   title: 'Plans that grow with your DMs',
-  sub: 'Every plan starts with 30 days free. No card to try.',
+  sub: 'Try Scale free for 14 days, with 40 buyer chats and 50 orders. No card.',
   replacesLead: 'One plan replaces',
   replaces: ['the DM chatbot', 'the store builder', 'the Google Form', 'the invoice app', 'the Excel sheet', 'the order notebook'],
   popular: 'Recommended',
   perMonth: '/month',
   plusGst: (rate: number) => (rate > 0 ? `+ GST` : ''),
   perDay: (rupees: string, withGst: boolean) => `about ${rupees} a day${withGst ? ', GST included' : ''}`,
-  quotaNote: (fee: string, nextPlan: boolean) => `Past the quota, ${fee} an order${nextPlan ? ', never more than the next plan' : ''}`,
+  quotaNote: (orders: string, fee: string) => `${orders} orders, then ${fee} an extra order`,
+  ownNumber: (price: string, included: boolean) => (included ? 'Own WhatsApp number included' : `Own WhatsApp number ${price}`),
+  chatTitle: 'What counts as a chat',
+  chatCopy:
+    'One buyer, up to 12 AI replies within 3 days, on Instagram or WhatsApp. A longer chat counts as two. Replies you type yourself are free.',
+  aiOut: 'If your chats run out, the assistant keeps drafting orders for a while, and every message still reaches your inbox.',
   addonsTitle: 'Add when you need it',
-  addons: (whatsapp: string, ai: string, wa: string) => [
-    `Your own WhatsApp number: ${whatsapp} a month on Starter and Growth, included in Pro`,
-    `500 more AI replies: ${ai}, one-time, never expire`,
-    `1,000 WhatsApp offer messages: ${wa}, for broadcasts and reminders on Growth and Pro`,
-  ],
-  aiOut: 'AI replies run out? The assistant keeps drafting orders for you a while longer, every chat stays in your inbox, and a top-up turns it back on at once.',
-  promises: ['No cut of your sales, ever', 'Extra orders never cost more than the next plan', 'An invoice with every payment', 'Cancel any time'],
+  addons: {
+    whatsapp: (price: string, chats: number) => `Your own WhatsApp number on Starter or Growth: ${price} a month, with ${chats} more chats`,
+    chats: (sizes: string, valid: string) => `More buyer chats: ${sizes}. Valid ${valid}`,
+    offers: (sizes: string, valid: string) => `WhatsApp offer messages from Growth up: ${sizes}. Valid ${valid}`,
+    size: (qty: string, price: string) => `${qty} for ${price}`,
+  },
+  promises: ['No cut of your sales, ever', 'Orders keep coming past your limit', 'An invoice with every payment', 'Cancel any time'],
   gstNote: (rate: number) => (rate > 0 ? `Prices are before ${rate}% GST.` : ''),
   cta: 'Start free trial',
   buyNow: (plan: string) => `Or buy ${plan} now`,
@@ -411,8 +416,8 @@ export const guides = {
     { q: 'Where does the payment go?', a: 'Straight to your own Razorpay account or UPI. CartHedge charges a monthly plan and never takes a cut of your sales.' },
     { q: 'How does it cut COD refusals?', a: 'Before a COD order ships, the buyer re-confirms the exact order, optionally with a small UPI token. Buyers who refuse often are marked in your customer list.' },
     { q: 'What happens after the trial?', a: 'Pick a plan inside the app. Until then your data stays safe and the store simply pauses.' },
-    { q: 'What counts as an order or an AI reply?', a: 'Every order your store takes counts, from chats, links or the storefront, except cancelled ones. An AI reply is one answer the assistant sends a buyer; reading a chat into an order draft counts half. Billing shows both, live.' },
-    { q: 'What if I go over my plan?', a: 'Orders keep coming in. Each extra order costs ₹2, added to your next renewal, and on Starter and Growth never more in total than moving up a plan. When AI replies run out, the assistant keeps drafting orders for a while, then waits until you top up or renew.' },
+    { q: 'What counts as an order or a chat?', a: 'Every order your store takes counts, from chats, links or the storefront, except cancelled ones. A chat is one buyer: up to 12 AI replies within 3 days. A longer chat counts as two. Replies you type yourself are free. Billing shows both, live.' },
+    { q: 'What if I go over my plan?', a: 'Orders keep coming in. Each extra order costs ₹2, added to your next renewal. When your chats run out, the assistant stops replying but keeps drafting orders for a while, then waits until you add a chat pack or renew.' },
   ],
 };
 
@@ -557,7 +562,7 @@ export const services = {
   ],
   final: {
     title: 'A slow reply sends the enquiry to someone else',
-    sub: '30 days free. Set up in an evening. Cancel anytime.',
+    sub: '14 days free. Set up in an evening. Cancel anytime.',
     cta: 'Start free trial',
   },
   home: {
@@ -569,7 +574,7 @@ export const services = {
 
 export const finalCta = {
   title: 'The stall stays open, even at 2 a.m.',
-  sub: '30 days free. Set up in an evening. Cancel anytime.',
+  sub: '14 days free. Set up in an evening. Cancel anytime.',
   cta: 'Start free trial',
 };
 

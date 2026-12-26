@@ -3,7 +3,7 @@
 package plan
 
 // Billing arithmetic against a real Postgres and Redis: quotes with GST,
-// the overage window and its cap, period starts, top-ups, the AI meter
+// the overage window, period starts, packs, the chat meter
 // under parallel load, and the alerts. Skipped unless TEST_DATABASE_URL and
 // TEST_REDIS_URL point at throwaway instances:
 //
@@ -23,6 +23,7 @@ import (
 	"carthedge/internal/alert"
 	"carthedge/internal/cache"
 	"carthedge/internal/config"
+	"carthedge/internal/credits"
 	"carthedge/internal/database"
 	"carthedge/internal/notify"
 	"carthedge/internal/payment"
@@ -50,7 +51,7 @@ func TestBilling(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg := &config.Config{Env: "development", TrialAIReplies: 200}
+	cfg := &config.Config{Env: "development", OffersEnabled: true}
 	n := notify.New(cfg, log)
 	pusher, _ := alert.NewPusher(strings.Repeat("ab", 32), "mailto:test@example.com")
 	alerts := alert.New(pool, n, pusher, log, "http://x.test")
@@ -102,6 +103,13 @@ func TestBilling(t *testing.T) {
 		}
 		return id
 	}
+	addPack := func(biz, kind string, qty int, ends any) {
+		pool.Exec(ctx, `insert into credit_lots (business_id, kind, qty, left_qty, expires_at) values ($1,$2,$3,$3,$4)`, biz, kind, qty, ends)
+	}
+	newChat := func(biz string) (id string) {
+		pool.QueryRow(ctx, `insert into conversations (business_id, channel, contact_id) values ($1,'instagram',$2) returning id`, biz, secure.Token(8)).Scan(&id)
+		return
+	}
 	inTx := func(t *testing.T, fn func(tx pgx.Tx) error) {
 		t.Helper()
 		if err := pgx.BeginFunc(ctx, pool, fn); err != nil {
@@ -116,22 +124,26 @@ func TestBilling(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if q.GSTRate != 0 || q.Total != 139900+WhatsAppAddon || q.GST != 0 || len(q.Lines) != 2 {
+		if q.GSTRate != 0 || q.Total != 149900+WhatsAppAddon || q.GST != 0 || len(q.Lines) != 2 {
 			t.Fatalf("unregistered quote: %+v", q)
 		}
 		setGST("08AAAAA0000A1Z2")
 		q, _ = svc.Quote(ctx, biz, "growth", true)
-		if q.GSTRate != 18 || q.Total != 165082+70682 || q.GST != q.Total-q.Subtotal {
+		if q.GSTRate != 18 || q.Total != 176882+82482 || q.GST != q.Total-q.Subtotal {
 			t.Fatalf("registered quote: %+v", q)
 		}
-		// Pro carries the number: no add-on line even when asked for
+		// Scale and Pro carry the number: no add-on line even when asked for
 		q, _ = svc.Quote(ctx, biz, "pro", true)
 		if !q.WhatsAppIncluded || q.WhatsApp != 0 || len(q.Lines) != 1 {
 			t.Fatalf("pro quote: %+v", q)
 		}
+		q, _ = svc.Quote(ctx, biz, "scale", true)
+		if !q.WhatsAppIncluded || q.WhatsApp != 0 || q.Total != 353882 {
+			t.Fatalf("scale quote: %+v", q)
+		}
 	})
 
-	t.Run("overage counts this period only, never cancelled orders or replacements, and is capped", func(t *testing.T) {
+	t.Run("overage counts this period only, never cancelled orders or replacements, and is a flat fee", func(t *testing.T) {
 		setGST("")
 		biz := newSeller(t, "starter", "active")
 		var startsAt time.Time
@@ -145,21 +157,22 @@ func TestBilling(t *testing.T) {
 		}
 		addOrders(t, biz, 12, startsAt.Add(2*time.Hour), "rto") // refused parcels still cost their messages
 		o, _ = svc.Overage(ctx, biz)
-		if o.Orders != 12 || o.Fee != 12*200 || o.Capped || o.Cap != 139900-79900 {
+		if o.Orders != 12 || o.Fee != 12*200 {
 			t.Fatalf("12 over: %+v", o)
 		}
-		// extra orders never cost more than moving up to Growth
 		addOrders(t, biz, 400, startsAt.Add(3*time.Hour), "new")
-		o, _ = svc.Overage(ctx, biz)
-		if !o.Capped || o.Fee != 139900-79900 || o.Orders != 412 {
-			t.Fatalf("capped: %+v", o)
+		if o, _ = svc.Overage(ctx, biz); o.Orders != 412 || o.Fee != 412*200 {
+			t.Fatalf("412 over: %+v", o)
 		}
-		// Pro has nowhere higher to go: no cap
-		pro := newSeller(t, "pro", "active")
-		pool.QueryRow(ctx, `select starts_at from subscriptions where business_id=$1`, pro).Scan(&startsAt)
-		addOrders(t, pro, 2003, startsAt.Add(time.Minute), "new")
-		if o, _ := svc.Overage(ctx, pro); o.Cap != 0 || o.Capped || o.Fee != 3*200 {
-			t.Fatalf("pro: %+v", o)
+		// a plan sold with more orders keeps them until its next payment
+		pool.Exec(ctx, `update subscriptions set order_quota = 600 where business_id=$1`, biz)
+		if o, _ = svc.Overage(ctx, biz); o.Orders != 0 {
+			t.Fatalf("own quota ignored: %+v", o)
+		}
+		pay := paidPayment(t, biz, "subscription", 100, map[string]any{"planCode": "starter"})
+		inTx(t, func(tx pgx.Tx) error { return payment.ActivateSubscription(ctx, tx, biz, "starter", pay) })
+		if sub, _ := svc.Current(ctx, biz); sub.OrderQuota != 150 {
+			t.Fatalf("own quota outlived the renewal: %d", sub.OrderQuota)
 		}
 	})
 
@@ -192,16 +205,18 @@ func TestBilling(t *testing.T) {
 		}
 	})
 
-	t.Run("renewal resets AI use, keeps bought replies, switches the add-on as paid", func(t *testing.T) {
+	t.Run("renewal resets chats, keeps bought ones, switches the add-on as paid", func(t *testing.T) {
 		biz := newSeller(t, "growth", "active")
-		pool.Exec(ctx, `update subscriptions set ai_used=800, ai_extra=300, ai_over=50, wa_addon=false where business_id=$1`, biz)
+		pool.Exec(ctx, `update subscriptions set chats_used=80, chats_over=5, ai_chats=40, wa_addon=false where business_id=$1`, biz)
+		addPack(biz, credits.Chats, 30, nil)
 		pay := paidPayment(t, biz, "subscription", 100, map[string]any{"planCode": "growth", "whatsapp": true})
 		inTx(t, func(tx pgx.Tx) error { return payment.ActivateSubscription(ctx, tx, biz, "growth", pay) })
-		var used, extra, over int
+		var over int
 		var addon bool
-		pool.QueryRow(ctx, `select ai_used, ai_extra, ai_over, wa_addon from subscriptions where business_id=$1`, biz).Scan(&used, &extra, &over, &addon)
-		if used != 0 || over != 0 || extra != 300 || !addon {
-			t.Fatalf("used %d extra %d over %d addon %v", used, extra, over, addon)
+		pool.QueryRow(ctx, `select chats_over, wa_addon from subscriptions where business_id=$1`, biz).Scan(&over, &addon)
+		// Growth's 300 and the add-on's 50
+		if sub, _ := svc.Current(ctx, biz); sub.AIChatsUsed != 0 || over != 0 || sub.AIChatsExtra != 30 || !addon || sub.AIChats != 350 {
+			t.Fatalf("over %d addon %v: %+v", over, addon, sub)
 		}
 		a, _ := svc.access(ctx, biz)
 		svc.invalidate(ctx, biz)
@@ -226,7 +241,7 @@ func TestBilling(t *testing.T) {
 		}{
 			{"same plan keeps every day", "starter", "active", "starter", false, 300},
 			{"a dearer plan takes them at its price", "starter", "active", "pro", false, 53},
-			{"adding the number is dearer too", "starter", "active", "starter", true, 171},
+			{"adding the number is dearer too", "starter", "active", "starter", true, 160},
 			{"a cheaper plan never grows them", "pro", "active", "starter", false, 300},
 			{"free trial days carry over whole", "pro", "trial", "starter", false, 300},
 			{"a trial already over carries nothing", "pro", "expired", "growth", false, 0},
@@ -257,7 +272,8 @@ func TestBilling(t *testing.T) {
 		biz := newSeller(t, "starter", "active")
 		// bought on day one of the trial: 59 days, 31 of them gone
 		pool.Exec(ctx, `update subscriptions set starts_at = now() - interval '31 days', ends_at = now() + interval '28 days',
-			ai_used = 500, ai_over = 40, ai_extra = 10 where business_id=$1`, biz)
+			chats_used = 120, chats_over = 4 where business_id=$1`, biz)
+		addPack(biz, credits.Chats, 5, nil)
 		var startsAt time.Time
 		pool.QueryRow(ctx, `select starts_at from subscriptions where business_id=$1`, biz).Scan(&startsAt)
 		addOrders(t, biz, 160, startsAt.Add(time.Hour), "new")               // 10 over in the month that ended
@@ -267,7 +283,7 @@ func TestBilling(t *testing.T) {
 			t.Fatalf("rolled %d: %v", n, err)
 		}
 		sub, _ := svc.Current(ctx, biz)
-		if sub.OrdersUsed != 7 || sub.AIRepliesUsed != 0 || sub.AIStopped || sub.AIExtra != 5 || sub.ResetsAt != sub.EndsAt {
+		if sub.OrdersUsed != 7 || sub.AIChatsUsed != 0 || sub.AIStopped || sub.AIChatsExtra != 5 || sub.ResetsAt != sub.EndsAt {
 			t.Fatalf("after the month ended: %+v", sub)
 		}
 		if o, _ := svc.Overage(ctx, biz); before.Orders != 10 || o.Orders != 10 || o.Fee != 2000 {
@@ -285,106 +301,176 @@ func TestBilling(t *testing.T) {
 		}
 		// an ordinary month, renewed two days early, is left alone
 		plain := newSeller(t, "starter", "active")
-		pool.Exec(ctx, `update subscriptions set starts_at = now() - interval '31 days', ends_at = now() + interval '1 day', ai_used = 90 where business_id=$1`, plain)
+		pool.Exec(ctx, `update subscriptions set starts_at = now() - interval '31 days', ends_at = now() + interval '1 day', chats_used = 45 where business_id=$1`, plain)
 		svc.RollPeriods(ctx)
-		if s3, _ := svc.Current(ctx, plain); s3.AIRepliesUsed != 45 {
+		if s3, _ := svc.Current(ctx, plain); s3.AIChatsUsed != 45 {
 			t.Fatalf("a 32-day period was split: %+v", s3)
 		}
 	})
 
-	t.Run("cancelling a trial keeps the trial's AI cap", func(t *testing.T) {
-		biz := newSeller(t, "pro", "trial")
+	t.Run("cancelling a trial keeps the trial's caps", func(t *testing.T) {
+		biz := newSeller(t, "scale", "trial")
+		pool.Exec(ctx, `update subscriptions set order_quota = 50, ai_chats = 40 where business_id=$1`, biz)
 		if err := svc.Cancel(ctx, biz); err != nil {
 			t.Fatal(err)
 		}
-		if sub, _ := svc.Current(ctx, biz); sub.AIReplies != 200 {
-			t.Fatalf("allowance %d after cancelling a trial", sub.AIReplies)
+		if sub, _ := svc.Current(ctx, biz); sub.AIChats != 40 || sub.OrderQuota != 50 {
+			t.Fatalf("after cancelling a trial: %+v", sub)
 		}
 	})
 
-	t.Run("top-ups add once, and their invoice matches", func(t *testing.T) {
+	t.Run("packs add once, with their end date, and their invoice matches", func(t *testing.T) {
 		biz := newSeller(t, "growth", "active")
-		pay := paidPayment(t, biz, "topup", 106082, map[string]any{"pack": "ai", "qty": 500,
-			"lines": []map[string]any{{"description": "500 AI replies, one-time", "gross": 106082}}})
-		inTx(t, func(tx pgx.Tx) error { return payment.ApplyTopup(ctx, tx, biz, pay) })
-		pay2 := paidPayment(t, biz, "topup", 141482, map[string]any{"pack": "wa", "qty": 1000})
-		inTx(t, func(tx pgx.Tx) error { return payment.ApplyTopup(ctx, tx, biz, pay2) })
+		buy := func(notes map[string]any) error {
+			pay := paidPayment(t, biz, "topup", 35282, notes)
+			return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error { return payment.ApplyTopup(ctx, tx, biz, pay) })
+		}
+		for _, n := range []map[string]any{
+			{"pack": "chats", "qty": 50, "days": 365, "lines": []map[string]any{{"description": "50 buyer chats, one-time", "gross": 35282}}},
+			{"pack": "offers", "qty": 500, "days": 90},
+			// paid on a page opened before chats were counted: 500 replies are 63 chats
+			{"pack": "ai", "qty": 500},
+		} {
+			if err := buy(n); err != nil {
+				t.Fatal(n, err)
+			}
+		}
 		sub, _ := svc.Current(ctx, biz)
-		if sub.AIExtra != 500 || sub.WACredits != 1000 {
-			t.Fatalf("extra %d credits %d", sub.AIExtra, sub.WACredits)
+		if sub.AIChatsExtra != 113 || sub.WACredits != 500 {
+			t.Fatalf("chats %d messages %d", sub.AIChatsExtra, sub.WACredits)
+		}
+		var days []int
+		pool.QueryRow(ctx, `select array_agg(coalesce(round(extract(epoch from expires_at - now()) / 86400), 0)::int order by qty) from credit_lots where business_id=$1`, biz).Scan(&days)
+		if len(days) != 3 || days[0] != 365 || days[1] != 0 || days[2] != 90 {
+			t.Fatalf("pack days %v", days)
 		}
 		var invoices int
 		pool.QueryRow(ctx, `select count(*) from platform_invoices where business_id=$1`, biz).Scan(&invoices)
-		if invoices != 2 {
+		if invoices != 3 {
 			t.Fatalf("%d invoices", invoices)
 		}
 		// junk notes are refused, nothing added
-		bad := paidPayment(t, biz, "topup", 100, map[string]any{"pack": "gold", "qty": 5})
-		if err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error { return payment.ApplyTopup(ctx, tx, biz, bad) }); err == nil {
-			t.Fatal("unknown pack applied")
+		if buy(map[string]any{"pack": "gold", "qty": 5}) == nil || buy(map[string]any{"pack": "chats", "qty": -500}) == nil {
+			t.Fatal("junk pack applied")
 		}
-		bad = paidPayment(t, biz, "topup", 100, map[string]any{"pack": "ai", "qty": -500})
-		if err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error { return payment.ApplyTopup(ctx, tx, biz, bad) }); err == nil {
-			t.Fatal("negative top-up applied")
+		// an ended pack is worth nothing, and the one that ends first goes first
+		pool.Exec(ctx, `update credit_lots set expires_at = now() - interval '1 minute' where business_id=$1 and qty=50`, biz)
+		if n, _ := credits.Left(ctx, pool, biz, credits.Chats); n != 63 {
+			t.Fatalf("%d chats left after a pack ended", n)
+		}
+		addPack(biz, credits.Chats, 1, time.Now().Add(time.Hour))
+		if lot, _ := credits.Take(ctx, pool, biz, credits.Chats); lot == "" {
+			t.Fatal("nothing taken")
+		}
+		if n, _ := credits.Left(ctx, pool, biz, credits.Chats); n != 63 {
+			t.Fatal("the pack that ends first was not spent first")
 		}
 	})
 
-	t.Run("AI meter: plan first, then top-up, then a bounded draft grace; exact under parallel load", func(t *testing.T) {
-		biz := newSeller(t, "starter", "active")                                           // 250 replies = 500 halves
-		pool.Exec(ctx, `update subscriptions set ai_extra = 20 where business_id=$1`, biz) // 10 bought replies
+	t.Run("a chat is 12 replies in 3 days; only opening one is charged", func(t *testing.T) {
+		biz := newSeller(t, "starter", "active")
+		used := func() int { sub, _ := svc.Current(ctx, biz); return sub.AIChatsUsed }
+		chat := newChat(biz)
+		for i := range 12 {
+			if svc.ChargeAI(ctx, biz, chat, 2); used() != 1 {
+				t.Fatalf("reply %d: %d chats", i+1, used())
+			}
+		}
+		if svc.ChargeAI(ctx, biz, chat, 2); used() != 2 {
+			t.Fatalf("the 13th reply opens a second chat: %d", used())
+		}
+		pool.Exec(ctx, `update conversations set ai_chat_at = now() - interval '73 hours' where id=$1`, chat)
+		if svc.ChargeAI(ctx, biz, chat, 2); used() != 3 {
+			t.Fatalf("back after 3 days is a new chat: %d", used())
+		}
+		// drafts count half: 24 reads are one chat
+		reads := newChat(biz)
+		for range 24 {
+			svc.ChargeAI(ctx, biz, reads, 1)
+		}
+		if used() != 4 {
+			t.Fatalf("24 drafts: %d", used())
+		}
+		// desk tools and practice share one chat of their own
+		for range 12 {
+			svc.ChargeAI(ctx, biz, "", 2)
+		}
+		if used() != 5 {
+			t.Fatalf("12 desk answers: %d", used())
+		}
+		if svc.ChargeAI(ctx, biz, "", 1); used() != 6 {
+			t.Fatalf("13th desk answer: %d", used())
+		}
+	})
+
+	t.Run("chat meter: plan first, then packs, then a bounded draft grace; exact under parallel load", func(t *testing.T) {
+		biz := newSeller(t, "starter", "active") // 100 chats
+		addPack(biz, credits.Chats, 4, nil)
+		addPack(biz, credits.Chats, 6, time.Now().Add(time.Hour))
+		first := newChat(biz)
 		var wg sync.WaitGroup
-		for i := 0; i < 240; i++ { // 240 answers in parallel = 480 halves
-			wg.Add(1)
-			go func() { defer wg.Done(); svc.ChargeAI(ctx, biz, 2) }()
+		open := func(n int) {
+			for i := range n {
+				id := first
+				if i > 0 {
+					id = newChat(biz)
+				}
+				wg.Add(1)
+				go func() { defer wg.Done(); svc.ChargeAI(ctx, biz, id, 2) }()
+			}
+			wg.Wait()
 		}
-		wg.Wait()
+		fresh := newChat(biz)
+		open(95)
 		sub, _ := svc.Current(ctx, biz)
-		if sub.AIRepliesUsed != 240 || sub.AIExtra != 10 || sub.AIStopped || !svc.AIReply(ctx, biz) {
-			t.Fatalf("after 240: used %d extra %d stopped %v", sub.AIRepliesUsed, sub.AIExtra, sub.AIStopped)
+		if sub.AIChatsUsed != 95 || sub.AIChatsExtra != 10 || sub.AIStopped || !svc.AIReply(ctx, biz, fresh) {
+			t.Fatalf("after 95: %+v", sub)
 		}
-		for i := 0; i < 20; i++ { // 10 more from the plan, then the 10 bought
-			svc.ChargeAI(ctx, biz, 2)
-		}
+		first = newChat(biz)
+		open(15) // 5 more from the plan, then the 10 bought, across two packs
 		sub, _ = svc.Current(ctx, biz)
-		if sub.AIRepliesUsed != 260 || sub.AIExtra != 0 || !sub.AIStopped || sub.AIDraftsStopped || svc.AIReply(ctx, biz) {
-			t.Fatalf("spent: used %d extra %d stopped %v drafts %v", sub.AIRepliesUsed, sub.AIExtra, sub.AIStopped, sub.AIDraftsStopped)
+		if sub.AIChatsUsed != 110 || sub.AIChatsExtra != 0 || !sub.AIStopped || sub.AIDraftsStopped || svc.AIReply(ctx, biz, fresh) {
+			t.Fatalf("spent: %+v", sub)
 		}
-		// drafts go on for 20% of the plan (100 halves), then stop too
-		if !svc.AIDraft(ctx, biz) {
+		// a buyer mid-chat still gets their answers: that chat is paid for
+		if !svc.AIReply(ctx, biz, first) {
+			t.Fatal("an open chat was cut off")
+		}
+		// drafts go on for 20% of the plan (20 chats), then stop too
+		if !svc.AIDraft(ctx, biz, fresh) || !svc.AIDraft(ctx, biz, "") {
 			t.Fatal("drafts stopped with the replies")
 		}
-		for i := 0; i < 100; i++ {
-			svc.ChargeAI(ctx, biz, 1)
-		}
-		if svc.AIDraft(ctx, biz) {
+		first = newChat(biz)
+		open(20)
+		if svc.AIDraft(ctx, biz, fresh) || svc.AIDraft(ctx, biz, "") {
 			t.Fatal("draft grace is unbounded")
 		}
 		var over int
-		pool.QueryRow(ctx, `select ai_over from subscriptions where business_id=$1`, biz).Scan(&over)
-		if over != 100 {
+		pool.QueryRow(ctx, `select chats_over from subscriptions where business_id=$1`, biz).Scan(&over)
+		if over != 20 {
 			t.Fatalf("over %d", over)
 		}
-		// buying replies turns everything back on, and is spent before grace grows
-		pool.Exec(ctx, `update subscriptions set ai_extra = ai_extra + 1000 where business_id=$1`, biz)
-		if !svc.AIReply(ctx, biz) || !svc.AIDraft(ctx, biz) {
-			t.Fatal("top-up did not turn the assistant back on")
+		// buying chats turns everything back on
+		addPack(biz, credits.Chats, 50, nil)
+		if !svc.AIReply(ctx, biz, fresh) || !svc.AIDraft(ctx, biz, fresh) {
+			t.Fatal("a pack did not turn the assistant back on")
 		}
-		svc.ChargeAI(ctx, biz, 2)
-		pool.QueryRow(ctx, `select ai_over from subscriptions where business_id=$1`, biz).Scan(&over)
-		if sub, _ = svc.Current(ctx, biz); over != 100 || sub.AIExtra != 499 {
-			t.Fatalf("after top-up: over %d extra %d", over, sub.AIExtra)
+		svc.ChargeAI(ctx, biz, fresh, 2)
+		pool.QueryRow(ctx, `select chats_over from subscriptions where business_id=$1`, biz).Scan(&over)
+		if sub, _ = svc.Current(ctx, biz); over != 20 || sub.AIChatsExtra != 49 {
+			t.Fatalf("after the pack: over %d, %+v", over, sub)
 		}
 	})
 
-	t.Run("trial is capped at the trial allowance, whatever the trial plan allows", func(t *testing.T) {
-		biz := newSeller(t, "pro", "trial")
+	t.Run("trial keeps to its own caps and cannot buy offer messages", func(t *testing.T) {
+		biz := newSeller(t, "scale", "trial")
+		pool.Exec(ctx, `update subscriptions set order_quota = 50, ai_chats = 40, chats_used = 40 where business_id=$1`, biz)
 		sub, _ := svc.Current(ctx, biz)
-		if sub.AIReplies != 200 {
-			t.Fatalf("trial allowance %d", sub.AIReplies)
+		if sub.AIChats != 40 || sub.OrderQuota != 50 || !sub.WhatsAppIncluded || svc.AIReply(ctx, biz, newChat(biz)) {
+			t.Fatalf("trial: %+v", sub)
 		}
-		pool.Exec(ctx, `update subscriptions set ai_used = 400 where business_id=$1`, biz)
-		if svc.AIReply(ctx, biz) {
-			t.Fatal("trial ran past its cap")
+		if _, err := svc.TopupCheckout(ctx, biz, "offers500"); err == nil || !strings.Contains(err.Error(), "paid plan") {
+			t.Fatalf("trial bought offer messages: %v", err)
 		}
 	})
 
@@ -408,15 +494,19 @@ func TestBilling(t *testing.T) {
 			t.Fatal("block shown without the add-on")
 		}
 		// a top-up for a lapsed plan is refused; WhatsApp messages need Growth
-		if _, err := svc.TopupCheckout(ctx, biz, "wa"); err == nil {
-			t.Fatal("starter bought offer messages")
+		if _, err := svc.TopupCheckout(ctx, biz, "offers500"); err == nil || !strings.Contains(err.Error(), "Growth") {
+			t.Fatalf("starter bought offer messages: %v", err)
+		}
+		grown := newSeller(t, "growth", "active")
+		if _, err := svc.TopupCheckout(ctx, grown, "offers500"); err == nil || !strings.Contains(err.Error(), "own WhatsApp number") {
+			t.Fatalf("growth without a number bought offer messages: %v", err)
 		}
 		if _, err := svc.TopupCheckout(ctx, biz, "nope"); err == nil {
 			t.Fatal("unknown pack sold")
 		}
 		pool.Exec(ctx, `update subscriptions set status='expired', ends_at=now() - interval '1 day' where business_id=$1`, biz)
 		svc.invalidate(ctx, biz)
-		if _, err := svc.TopupCheckout(ctx, biz, "ai"); err == nil || !strings.Contains(err.Error(), "renew") {
+		if _, err := svc.TopupCheckout(ctx, biz, "chats50"); err == nil || !strings.Contains(err.Error(), "renew") {
 			t.Fatalf("lapsed top-up: %v", err)
 		}
 	})

@@ -21,7 +21,7 @@ type PlanFormState = {
   priceMonthly: string;
   orderQuota: string;
   perOrderFee: string;
-  aiReplies: string;
+  aiChats: string;
   features: string;
   capabilities: Capability[];
   isCustom: boolean;
@@ -34,7 +34,7 @@ const empty: PlanFormState = {
   priceMonthly: '',
   orderQuota: '',
   perOrderFee: '',
-  aiReplies: '',
+  aiChats: '',
   features: '',
   capabilities: [],
   isCustom: false,
@@ -60,7 +60,7 @@ export default function PlansPage() {
             priceMonthly: paiseToRupees(plan.priceMonthly),
             orderQuota: String(plan.orderQuota),
             perOrderFee: paiseToRupees(plan.perOrderFee),
-            aiReplies: String(plan.aiReplies ?? 0),
+            aiChats: String(plan.aiChats ?? 0),
             features: plan.features.join('\n'),
             capabilities: plan.capabilities ?? [],
             isCustom: plan.isCustom,
@@ -79,14 +79,14 @@ export default function PlansPage() {
 
   const submit = () => {
     // a blank or mistyped number would go live as 0: a free plan, no AI cap
-    if (![form.code, form.name, form.priceMonthly, form.orderQuota, form.perOrderFee, form.aiReplies].every((v) => v.trim())) {
-      toast('error', 'Fill in the code, name, price, quota, fee and AI replies', 'Use 0 where it does not apply.');
+    if (![form.code, form.name, form.priceMonthly, form.orderQuota, form.perOrderFee, form.aiChats].every((v) => v.trim())) {
+      toast('error', 'Fill in the code, name, price, quota, fee and buyer chats', 'Use 0 where it does not apply.');
       return;
     }
     const price = rupeesToPaise(form.priceMonthly);
     const fee = rupeesToPaise(form.perOrderFee);
     if (price === null || fee === null) {
-      toast('error', 'Check the price and the extra order fee', 'Use numbers only, like 1399.');
+      toast('error', 'Check the price and the extra order fee', 'Use numbers only, like 1499.');
       return;
     }
     const input = {
@@ -95,7 +95,7 @@ export default function PlansPage() {
       priceMonthly: price,
       orderQuota: Number(form.orderQuota),
       perOrderFee: fee,
-      aiReplies: Number(form.aiReplies),
+      aiChats: Number(form.aiChats),
       features: form.features.split('\n').map((f) => f.trim()).filter(Boolean),
       capabilities: form.capabilities,
       isCustom: form.isCustom,
@@ -130,7 +130,8 @@ export default function PlansPage() {
             <tr>
               <Th>Plan</Th>
               <Th className="text-right">Price / mo</Th>
-              <Th className="hidden text-right sm:table-cell">Quota</Th>
+              <Th className="hidden text-right sm:table-cell">Orders</Th>
+              <Th className="hidden text-right sm:table-cell">Chats</Th>
               <Th className="hidden text-right md:table-cell">Per-order fee</Th>
               <Th className="hidden xl:table-cell">Unlocks</Th>
               <Th className="hidden sm:table-cell">Flags</Th>
@@ -149,6 +150,7 @@ export default function PlansPage() {
                   <MoneyText paise={p.priceMonthly} />
                 </Td>
                 <Td className="hidden text-right tnum sm:table-cell">{p.orderQuota.toLocaleString('en-IN')}</Td>
+                <Td className="hidden text-right tnum sm:table-cell">{p.aiChats ? p.aiChats.toLocaleString('en-IN') : 'No cap'}</Td>
                 <Td className="hidden text-right md:table-cell">
                   <MoneyText paise={p.perOrderFee} />
                 </Td>
@@ -205,8 +207,8 @@ export default function PlansPage() {
               <Input inputMode="decimal" value={form.perOrderFee} onChange={(e) => setForm({ ...form, perOrderFee: e.target.value })} />
             </Field>
           </div>
-          <Field label="AI replies a period" hint="0 means no cap. An answer counts 1, a draft ½. Past it the assistant drafts only (20% grace), then stops until renewal or a top-up">
-            <Input inputMode="numeric" value={form.aiReplies} onChange={(e) => setForm({ ...form, aiReplies: e.target.value.replace(/\D/g, '') })} />
+          <Field label="Buyer chats a period" hint="0 means no cap. One buyer, up to 12 AI replies in 3 days. Past it the assistant only drafts orders (20% more), then stops until renewal or a chat pack">
+            <Input inputMode="numeric" value={form.aiChats} onChange={(e) => setForm({ ...form, aiChats: e.target.value.replace(/\D/g, '') })} />
           </Field>
           <div className="sm:col-span-2">
             <fieldset>

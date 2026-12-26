@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { createPortal } from 'react-dom';
-import { ArrowUpRight, Check, FileText, MessageCircle, MessageSquarePlus, Printer, RefreshCw, Sparkles, Wallet } from 'lucide-react';
+import { ArrowUpRight, Check, FileText, MessageCircle, MessageSquarePlus, Printer, RefreshCw, Wallet } from 'lucide-react';
 import {
   requestCustomPlan,
   startAutopay,
@@ -25,6 +25,7 @@ import { useRazorpay } from '@/hooks/useRazorpay';
 import { useBusiness } from '@/api/business';
 import { toast } from '@/store/ui';
 import { formatPaise } from '@/lib/money';
+import { packValidity } from '@/lib/packs';
 import { formatDate, daysLeft } from '@/lib/date';
 import { PageHeader } from '../shell/PageHeader';
 import { Card } from '@/ui/Card';
@@ -162,10 +163,11 @@ export const gstNote = (rate: number) => (rate > 0 ? ' + GST' : '');
  * Paying for a plan: the server's quote, line by line with GST, and the
  * WhatsApp add-on as a choice where the plan does not include it.
  */
-function PayModal({ plan, sub, addonPrice, onClose, onPay, busy }: {
+function PayModal({ plan, sub, addonPrice, addonChats, onClose, onPay, busy }: {
   plan: Plan;
   sub: Subscription;
   addonPrice: number;
+  addonChats: number;
   onClose: () => void;
   onPay: (whatsapp: boolean) => void;
   busy: boolean;
@@ -187,7 +189,7 @@ function PayModal({ plan, sub, addonPrice, onClose, onPay, busy }: {
                 {gstNote(q.gstRate)} a month
               </span>
             </span>
-            Replies, order updates and offers from your number. CartHedge pays Meta.
+            The assistant answers there too, with {addonChats} more buyer chats a month. CartHedge pays Meta.
           </span>
           <Switch checked={whatsapp} onChange={setWhatsapp} label="Own WhatsApp number" />
         </div>
@@ -217,7 +219,6 @@ function PayModal({ plan, sub, addonPrice, onClose, onPay, busy }: {
             ) : (
               'No GST is charged.'
             )}
-            {q.overageCapped && ' Extra orders are capped at the price gap to the next plan.'}
           </p>
         </dl>
       ) : error ? (
@@ -251,7 +252,22 @@ function PayModal({ plan, sub, addonPrice, onClose, onPay, busy }: {
   );
 }
 
-/** One-time packs: AI replies that never expire, WhatsApp offer messages. */
+const packKinds = [
+  {
+    kind: 'chats',
+    title: 'More buyer chats',
+    unit: 'a chat',
+    about: 'Used after your plan’s chats run out. The assistant starts answering again as soon as you pay.',
+  },
+  {
+    kind: 'offers',
+    title: 'WhatsApp offer messages',
+    unit: 'a message',
+    about: 'For broadcasts, cart reminders and back-in-stock alerts, sent to buyers who said yes to offers. Messages WhatsApp turns down are given back.',
+  },
+] as const;
+
+/** One-time packs, a row per size under what they are for. */
 function Topups({ packs, gstRate, sub, buying, onBuy }: {
   packs: Pack[];
   gstRate: number;
@@ -259,35 +275,56 @@ function Topups({ packs, gstRate, sub, buying, onBuy }: {
   buying: string | null;
   onBuy: (pack: Pack) => void;
 }) {
-  const offers = sub.capabilities.includes('broadcasts') || sub.capabilities.includes('recovery');
-  const list = packs.filter((p) => p.code === 'ai' || offers);
-  if (sub.status === 'expired' || list.length === 0) return null;
+  // why offer messages cannot be bought yet, in the server's order (plan.TopupCheckout)
+  const offersBlocked =
+    sub.status === 'trial'
+      ? 'Offer messages start with a paid plan.'
+      : !sub.whatsappIncluded && !sub.whatsappAddon
+        ? 'These leave from your own WhatsApp number. Add it to your plan first.'
+        : '';
+  const groups = packKinds
+    .map((k) => ({ ...k, packs: packs.filter((p) => p.kind === k.kind) }))
+    .filter((g) => g.packs.length > 0 && (g.kind === 'chats' ? sub.aiChats > 0 : sub.capabilities.includes('broadcasts')));
+  if (sub.status === 'expired' || groups.length === 0) return null;
   return (
-    <>
-      <h2 id="topup" className="mb-3 mt-8 scroll-mt-24 text-title font-semibold text-hi">
-        Top up
-      </h2>
-      <div className="grid gap-3 sm:grid-cols-2">
-        {list.map((p) => (
-          <div key={p.code} className="panel flex items-center gap-4 rounded-xl p-4 sm:p-5">
-            <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-jade-500/10 text-jade-ink">
-              {p.code === 'ai' ? <Sparkles className="size-5" aria-hidden /> : <MessageCircle className="size-5" aria-hidden />}
-            </span>
-            <span className="min-w-0 flex-1">
-              <span className="block text-ui font-semibold text-hi">{p.label}</span>
-              <span className="text-note text-low">
-                <MoneyText paise={p.price} />
-                {gstNote(gstRate)}, one-time.{' '}
-                {p.code === 'ai' ? 'Never expire; used after your plan’s replies.' : `${formatPaise(Math.round(p.price / p.qty))} a message, for offers and reminders.`}
-              </span>
-            </span>
-            <Button size="sm" variant="secondary" loading={buying === p.code} onClick={() => onBuy(p)}>
-              Buy
-            </Button>
-          </div>
-        ))}
+    <section id="topup" className="mt-8 scroll-mt-24">
+      <h2 className="mb-3 text-title font-semibold text-hi">Add more</h2>
+      <div className="panel divide-y overflow-hidden rounded-xl">
+        {groups.map((g) => {
+          const blocked = g.kind === 'offers' ? offersBlocked : '';
+          return (
+            <div key={g.kind} className="grid gap-x-8 gap-y-4 p-5 sm:p-6 lg:grid-cols-5">
+              <div className="lg:col-span-2">
+                <p className="text-ui font-semibold text-hi">{g.title}</p>
+                <p className="mt-1 max-w-prose text-note text-mid">{g.about}</p>
+                <p className="mt-1 text-note text-low">
+                  One-time payment, valid {packValidity(g.packs[0].days)}.{gstRate > 0 && ' Prices are before GST.'}
+                </p>
+                {blocked && <p className="mt-2 text-note text-gold-ink">{blocked}</p>}
+              </div>
+              <ul className="flex flex-col gap-2 lg:col-span-3">
+                {g.packs.map((p) => (
+                  <li key={p.id} className="flex items-center gap-4 rounded-lg bg-field/4 py-2 pl-4 pr-2 hairline">
+                    <span className="min-w-0 flex-1 text-ui font-medium tnum text-hi">
+                      {p.qty.toLocaleString('en-IN')} {g.kind === 'chats' ? 'chats' : 'messages'}
+                    </span>
+                    <span className="text-right">
+                      <MoneyText paise={p.price} className="text-ui font-semibold text-hi" />
+                      <span className="block text-note text-low">
+                        {formatPaise(Math.round(p.price / p.qty))} {g.unit}
+                      </span>
+                    </span>
+                    <Button size="sm" variant="secondary" disabled={!!blocked} loading={buying === p.id} onClick={() => onBuy(p)} aria-label={`Buy ${p.label}`}>
+                      Buy
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          );
+        })}
       </div>
-    </>
+    </section>
   );
 }
 
@@ -358,9 +395,9 @@ export default function BillingPage() {
   };
 
   const buyPack = async (pack: Pack) => {
-    setBuyingPack(pack.code);
+    setBuyingPack(pack.id);
     try {
-      const info = await topupCheckout(pack.code);
+      const info = await topupCheckout(pack.id);
       const res = await openRazorpay(info, business && { name: business.ownerName, contact: business.phone, email: business.email });
       await subscriptionVerify({
         razorpayOrderId: res.razorpay_order_id,
@@ -368,7 +405,7 @@ export default function BillingPage() {
         signature: res.razorpay_signature,
       });
       qc.invalidateQueries({ queryKey: ['subscription'] });
-      toast('success', `${pack.label} added`, pack.code === 'ai' ? 'The assistant can keep answering.' : 'Ready for your next offer.');
+      toast('success', `${pack.label} added`, pack.kind === 'chats' ? 'The assistant can keep answering.' : 'Ready for your next offer.');
     } catch (e) {
       toast('error', 'Payment not completed', e instanceof Error ? e.message : undefined);
     } finally {
@@ -408,8 +445,8 @@ export default function BillingPage() {
                 </p>
                 <p className="mt-2 text-sm text-mid">
                   <MoneyText paise={sub.priceMonthly} className="font-semibold text-hi" />
-                  {gstNote(gstRate)} a month. {sub.orderQuota.toLocaleString('en-IN')} orders included, then{' '}
-                  <MoneyText paise={sub.perOrderFee} /> an order
+                  {gstNote(gstRate)} a month. {sub.aiChats > 0 && `${sub.aiChats.toLocaleString('en-IN')} buyer chats and `}
+                  {sub.orderQuota.toLocaleString('en-IN')} orders included, then <MoneyText paise={sub.perOrderFee} /> an extra order
                   {sub.whatsappIncluded ? '. Own WhatsApp number included.' : sub.whatsappAddon ? ', with your own WhatsApp number.' : '.'}
                 </p>
                 <p className="mt-1 text-note text-low">
@@ -461,7 +498,7 @@ export default function BillingPage() {
         {sub?.autopay === 'active' && (
           <p className="mb-3 text-note text-mid">Autopay renews your plan by itself. Turn it off above to switch plan or change the WhatsApp add-on.</p>
         )}
-        <div className="panel grid overflow-hidden rounded-xl md:grid-cols-3">
+        <div className="panel grid overflow-hidden rounded-xl md:grid-cols-2 xl:grid-cols-4">
           {plans
             ?.filter((p) => !p.isCustom)
             .map((plan) => {
@@ -475,25 +512,25 @@ export default function BillingPage() {
                     {plan.name}
                     {current && <Badge tone="jade">Current</Badge>}
                   </p>
-                  <p className="mt-3 flex flex-wrap items-baseline gap-x-1">
-                    <span className="text-figure font-semibold leading-none tracking-tightest tnum text-hi">
+                  <p className="mt-3">
+                    <span className="block text-figure font-semibold leading-none tracking-tightest tnum text-hi">
                       {formatPaise(plan.priceMonthly)}
                     </span>
-                    <span className="text-sm text-low">{gstNote(gstRate)} /month</span>
+                    <span className="mt-1 block text-sm text-low">{gstRate > 0 && '+ GST '}/month</span>
                   </p>
                   <p className="mt-1.5 text-note text-low">
-                    {plan.orderQuota.toLocaleString('en-IN')} orders and {(plan.aiReplies ?? 0).toLocaleString('en-IN')} AI replies, then{' '}
-                    {formatPaise(plan.perOrderFee)} an order
+                    {plan.orderQuota.toLocaleString('en-IN')} orders, then {formatPaise(plan.perOrderFee)} an extra order
                   </p>
-                  {!includesWhatsApp && priceList && (
+                  {priceList && (
                     <p className="mt-1 text-note text-low">
-                      Own WhatsApp number: +{formatPaise(priceList.whatsappAddon)}
-                      {gstNote(gstRate)} /month
+                      {includesWhatsApp
+                        ? 'Own WhatsApp number included'
+                        : `Own WhatsApp number +${formatPaise(priceList.whatsappAddon)}`}
                     </p>
                   )}
                   <ul className="mt-4 flex flex-1 flex-col gap-2 border-t pt-4">
                     {plan.features.map((f) => (
-                      <li key={f} className="flex items-start gap-2 text-ui leading-snug text-mid">
+                      <li key={f} className="flex items-start gap-2 text-pretty text-ui leading-snug text-mid">
                         <Check className="mt-0.5 size-3.5 shrink-0 text-jade-ink" strokeWidth={2.5} aria-hidden /> {f}
                       </li>
                     ))}
@@ -540,6 +577,7 @@ export default function BillingPage() {
           plan={(payFor ?? buyPlan)!}
           sub={sub}
           addonPrice={priceList?.whatsappAddon ?? 0}
+          addonChats={priceList?.whatsappAddonChats ?? 0}
           busy={!!paying}
           onClose={() => {
             setPayFor(null);

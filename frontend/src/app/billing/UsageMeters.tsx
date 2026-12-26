@@ -6,7 +6,7 @@ import { cn } from '@/lib/cn';
 import { MoneyText } from '@/ui/MoneyText';
 import { Progress } from '@/ui/Progress';
 
-type Overage = { overageOrders: number; overageFee: number; overageCap: number; overageCapped: boolean; renewal?: PlanQuote };
+type Overage = { overageOrders: number; overageFee: number; renewal?: PlanQuote };
 
 const fmt = (n: number) => n.toLocaleString('en-IN');
 
@@ -47,12 +47,10 @@ function Meter({ label, unit, used, of, note, warn, clamp }: {
 
 /**
  * The period's usage as the server counts it: orders since the period began
- * (overage is billed on these), AI replies (an answer sent is 1, a chat read
- * into a draft ½), bought replies left and WhatsApp offer messages left.
+ * (extra ones are billed on these), buyer chats the assistant answered, bought
+ * chats left and WhatsApp offer messages left.
  */
 export function UsageMeters({ sub, info, compact, className }: { sub: Subscription; info?: Overage; compact?: boolean; className?: string }) {
-  const aiLeft = sub.aiReplies > 0 ? Math.max(0, sub.aiReplies - sub.aiRepliesUsed) + sub.aiExtra : 0;
-  const offers = sub.capabilities.includes('broadcasts') || sub.capabilities.includes('recovery');
   return (
     <div className={className ?? 'flex flex-col gap-4'}>
       <Meter
@@ -64,8 +62,7 @@ export function UsageMeters({ sub, info, compact, className }: { sub: Subscripti
         note={
           info && info.overageOrders > 0 ? (
             <span className="text-gold-ink">
-              {fmt(info.overageOrders)} over the quota: <MoneyText paise={info.overageFee} className="font-semibold" />
-              {info.overageCapped && ' (capped, never more than the next plan up)'}
+              {fmt(info.overageOrders)} extra: <MoneyText paise={info.overageFee} className="font-semibold" />
               {!!info.renewal?.gstRate && ' plus GST'} at renewal.
             </span>
           ) : compact ? undefined : (
@@ -73,38 +70,36 @@ export function UsageMeters({ sub, info, compact, className }: { sub: Subscripti
           )
         }
       />
-      {sub.aiReplies > 0 && (
+      {sub.aiChats > 0 && (
         <Meter
-          label="AI replies this period"
-          unit="AI replies"
+          label="Buyer chats this period"
+          unit="buyer chats"
           clamp
-          used={sub.aiRepliesUsed}
-          of={sub.aiReplies}
-          warn={sub.aiRepliesUsed * 5 >= sub.aiReplies * 4 && sub.aiExtra === 0}
+          used={sub.aiChatsUsed}
+          of={sub.aiChats}
+          warn={sub.aiChatsUsed * 5 >= sub.aiChats * 4 && sub.aiChatsExtra === 0}
           note={
             sub.aiStopped ? (
               <span className="text-gold-ink">
                 {sub.aiDraftsStopped
-                  ? 'The assistant has stopped answering and drafting. '
-                  : 'Replies used up: the assistant now only drafts orders for you to approve. '}
+                  ? 'Chats used up: the assistant no longer answers or drafts orders in new chats. '
+                  : 'Chats used up: new chats get no AI reply, only an order draft for you to approve. '}
                 <Link to="/app/billing#topup" className="font-semibold underline underline-offset-2">
-                  Add 500 replies
+                  Add chats
                 </Link>
               </span>
-            ) : sub.aiExtra > 0 ? (
-              <>
-                {fmt(sub.aiExtra)} bought replies left, used after the plan's. {fmt(aiLeft)} in all.
-              </>
+            ) : sub.aiChatsExtra > 0 ? (
+              `${fmt(sub.aiChatsExtra)} bought ${sub.aiChatsExtra === 1 ? 'chat' : 'chats'} left, used after the plan's.`
             ) : compact ? undefined : (
-              'Each answer the assistant sends a buyer counts as one reply. Turning a chat into an order draft counts as half.'
+              'One buyer, up to 12 AI replies in 3 days. A longer chat counts as two. Replies you type are free.'
             )
           }
         />
       )}
-      {offers && !compact && (
+      {sub.waCredits > 0 && !compact && (
         <div className="flex items-baseline justify-between gap-3 text-ui">
           <span className="text-mid">WhatsApp offer messages left</span>
-          <span className={cn('font-semibold tnum', sub.waCredits > 0 ? 'text-hi' : 'text-low')}>{fmt(sub.waCredits)}</span>
+          <span className="font-semibold tnum text-hi">{fmt(sub.waCredits)}</span>
         </div>
       )}
       {!compact && (

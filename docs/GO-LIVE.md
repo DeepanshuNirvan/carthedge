@@ -65,15 +65,25 @@ These were confirmed against the live database on 25 Oct 2026 (read-only checks)
 - [ ] **🔴 Rotate every secret that was ever pasted into a chat or a file outside Render** (QA tracker OPS-2): OpenAI key, Gemini key, Razorpay test keys + webhook secret, Meta app secrets, Neon DB password, Upstash password, JWT secret, Mailtrap SMTP password. Put the new values only in Render's environment. Rotating `JWT_SECRET` signs everyone out (fine before launch) and breaks old broadcast stop links (none sent yet). **Never rotate `ENCRYPTION_KEY`** without re-encrypting stored seller tokens — see A1.
 - [ ] **Deploy.** The live site is running an older build than the repo (its security headers have no `connect.facebook.net`, which the repo added on 11 Oct). Push and check Render's deploy log; if auto-deploy is off or the build failed, fix that first. Read A1 before you deploy this version.
 
+### A0c. 🔴 Pricing v4 (26 Dec 2026): do with the deploy
+
+Full plan: `docs/market-research/PRICING-PLAN.md`. Migration `0028_plans_v4` runs on boot: four plans, buyer chats instead of AI replies, packs with an end date. Running plans keep their old order quota until renewal; bought AI replies become chats at 8 replies a chat, rounded up, and never expire.
+
+1. **Before the restart**, set in the server's `deploy/.env`: `TRIAL_DAYS=14`, `TRIAL_PLAN_CODE=scale` (it still says 30 and pro, and that wins over the new defaults). In the same edit, the AI model from A0b point 3.
+2. Take a database backup first (`deploy/backup.sh`). The migration renames columns, so the old build cannot run on the new database.
+3. **Ask YCloud in writing by 31 Dec**: is the Free plan really unlimited channels (the console shows "Unlimited"), and is the account behind it billed in rupees? If the answer is $300 a month, raise the own-number price and take it out of the trial.
+4. **WhatsApp offers are switched off** (`OFFERS_ENABLED` unset): no offer packs on sale, broadcasts can be drafted but not sent. After 1 Jan 2027 set it to `true`, send one real broadcast from a test store to your own phone, and keep it on only if it arrives.
+5. The terms changed (extra orders have no upper limit, chats, pack validity). They promise account holders an email before a material change takes effect: send it to existing sellers.
+
 ### A0b. 🔴 Pricing v3 (22 Dec 2026): do before or right after deploying it
 
 1. **Meta INR billing deadline, 31 Dec 2026.** In WhatsApp Manager → Business settings → Payment settings, check CartHedge's own WhatsApp account (the number that sends OTPs and order updates) is billed in **INR**. Meta stops delivering for India-registered accounts still billed in USD from **1 Jan 2027**: buyer OTP login would break. Ask YCloud in writing whether the seller accounts under its credit line are affected.
 2. **Set CartHedge's GSTIN** in admin → Site content → Billing (legal name, GSTIN, address, SAC 998314, rate 18). Plan prices are now **before GST**; checkout adds GST only once a GSTIN is saved (an unregistered business may not charge GST). Until then sellers pay the bare price and get a plain invoice.
 3. **🔴 Change the AI model before 14 Jan 2027.** OpenAI switches off `gpt-4.1-mini` (what production runs on) and `gpt-4.1` that day; its named replacement is `gpt-6-luna`. In `deploy/.env` set `OPENAI_MODEL=gpt-6-luna` and `OPENAI_REASONING_EFFORT=none`, then restart the app. Tried on 25 Dec with nine calls (chat to draft, Hindi question, order summary, bargaining, returns): all right, no code change needed. It costs ≈₹0.12 an AI reply against ≈₹0.44 now. Raise the OpenAI project spend limit (it ran out on 20 Dec) and set a usage alert at 80%. The assistant's eval suites last passed on gpt-4.1-mini: re-run them on the model you choose before switching production (`go test -tags eval ./internal/ai/` with `OPENAI_MODEL` set; see `docs/qa`).
-4. `TRIAL_AI_REPLIES=200` (default) caps what a trial can spend on the model.
+4. `TRIAL_AI_CHATS=40` and `TRIAL_ORDERS=50` (defaults) are the trial's limits.
 5. Migration `0023_plans_v3` runs on boot: new prices, allowances, per-period AI counter, top-ups, WhatsApp add-on, empties `razorpay_plans` (old GST-inclusive amounts). Existing autopay mandates keep charging their old amount until the seller sets autopay up again; they are booked and logged as "autopay charge below the current price".
 6. Admin → AI usage now prices cached tokens and uses ₹99.5 per dollar (₹96 + ~3.5% card markup). Adjust in site_settings `aiPricing` if your bank's rate differs.
-7. WhatsApp offers (broadcasts, cart reminders, back-in-stock) now send from the seller's own number through YCloud, one prepaid offer credit each (Billing → 1,000 messages ₹1,199 + GST). On a seller's first connect CartHedge submits a MARKETING template `carthedgeoffer1` to Meta through YCloud; offers wait until Meta approves it (usually hours). Do one real broadcast to your own phone before telling sellers.
+7. WhatsApp offers (broadcasts, cart reminders, back-in-stock) now send from the seller's own number through YCloud, one prepaid offer credit each (packs in Billing, see A0c). On a seller's first connect CartHedge submits a MARKETING template `carthedgeoffer1` to Meta through YCloud; offers wait until Meta approves it (usually hours). Do one real broadcast to your own phone before telling sellers.
 8. Migration `0024_broadcast_results` runs on boot (broadcast results per buyer, two indexes). In the YCloud dashboard the webhook must be subscribed to both `whatsapp.message.updated` and `whatsapp.inbound_message.received`; without the first, delivered counts stay at 0 and late failures are not refunded.
 
 ### A1. Before deploying this version (new boot checks)
@@ -87,7 +97,7 @@ This version refuses to start in production with unsafe settings — on purpose.
 - [ ] `PUBLIC_BASE_URL=https://carthedge.in` (no trailing slash). It builds every buyer link, reset link, OG tag and the sitemap.
 - [ ] `ENCRYPTION_KEY` — 64 hex chars. **Back it up in your password manager.** Losing or rotating it locks every seller's stored Razorpay secret and Instagram token.
 - [ ] `LOG_LEVEL=info`.
-- [ ] `TRIAL_DAYS=30` and `TRIAL_PLAN_CODE=pro` (the site copy says "30 days free"; keep them in sync).
+- [ ] `TRIAL_DAYS=14` and `TRIAL_PLAN_CODE=scale` (the site and terms say "14 days free" on Scale; keep them in sync).
 - [ ] The Dockerfile now builds on **Go 1.27, Node 22 and Alpine 3.22** and runs as a **non-root user** (see B6). Render must use the **Docker** runtime with this Dockerfile. If you ever attach a Render Disk for uploads, mount it at `/app/uploads` — but use R2 instead (A6).
 - [ ] Render health check path: `/healthz`.
 

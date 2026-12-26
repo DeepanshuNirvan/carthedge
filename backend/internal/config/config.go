@@ -24,10 +24,14 @@ type Config struct {
 
 	TrialDays     int
 	TrialPlanCode string
-	// TrialAIReplies caps the assistant during the free trial, whatever the
-	// trial plan allows: a trial costs real model calls and earns nothing
-	TrialAIReplies int
-	CORSOrigins    []string
+	// TrialAIChats and TrialOrders are what a free trial includes, whatever the
+	// trial plan allows: it costs real model calls and messages and earns nothing
+	TrialAIChats int
+	TrialOrders  int
+	// OffersEnabled opens WhatsApp offers (broadcasts, cart reminders,
+	// back-in-stock alerts) and their packs. Off until a real test drop worked.
+	OffersEnabled bool
+	CORSOrigins   []string
 
 	StorageDriver string
 	UploadDir     string
@@ -121,10 +125,12 @@ func Load() (*Config, error) {
 		RefreshTTL:    envDur("JWT_REFRESH_TTL", 30*24*time.Hour),
 		EncryptionKey: os.Getenv("ENCRYPTION_KEY"),
 
-		TrialDays:      envInt("TRIAL_DAYS", 30),
-		TrialPlanCode:  env("TRIAL_PLAN_CODE", "pro"),
-		TrialAIReplies: envInt("TRIAL_AI_REPLIES", 200),
-		CORSOrigins:    strings.Split(env("CORS_ORIGINS", "*"), ","),
+		TrialDays:     envInt("TRIAL_DAYS", 14),
+		TrialPlanCode: env("TRIAL_PLAN_CODE", "scale"),
+		TrialAIChats:  envInt("TRIAL_AI_CHATS", 40),
+		TrialOrders:   envInt("TRIAL_ORDERS", 50),
+		OffersEnabled: envBool("OFFERS_ENABLED"),
+		CORSOrigins:   strings.Split(env("CORS_ORIGINS", "*"), ","),
 
 		StorageDriver: env("STORAGE_DRIVER", "local"),
 		UploadDir:     env("UPLOAD_DIR", "uploads"),

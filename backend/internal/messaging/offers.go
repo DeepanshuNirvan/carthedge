@@ -9,6 +9,7 @@ import (
 	"time"
 	"unicode"
 
+	"carthedge/internal/credits"
 	"carthedge/internal/customer"
 	"carthedge/internal/httpx"
 	"carthedge/internal/notify"
@@ -110,9 +111,7 @@ func (s *Service) OfferReady(ctx context.Context, bizID string) error {
 	if err := s.offerTemplateReady(ctx, bizID, l); err != nil {
 		return err
 	}
-	var credits int
-	s.pool.QueryRow(ctx, `select wa_credits from subscriptions where business_id=$1`, bizID).Scan(&credits)
-	if credits <= 0 {
+	if left, _ := credits.Left(ctx, s.pool, bizID, credits.Offers); left <= 0 {
 		return notify.ErrNoOfferCredits
 	}
 	return nil
@@ -136,13 +135,15 @@ func (s *Service) Offer(ctx context.Context, o notify.Offer) error {
 		return err
 	}
 	var store string
-	err = s.pool.QueryRow(ctx, `update subscriptions s set wa_credits = wa_credits - 1 from businesses b
-		where b.id = s.business_id and s.business_id=$1 and s.wa_credits > 0 returning b.name`, o.BusinessID).Scan(&store)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return notify.ErrNoOfferCredits
+	if err := s.pool.QueryRow(ctx, `select name from businesses where id=$1`, o.BusinessID).Scan(&store); err != nil {
+		return err
 	}
+	lot, err := credits.Take(ctx, s.pool, o.BusinessID, credits.Offers)
 	if err != nil {
 		return err
+	}
+	if lot == "" {
+		return notify.ErrNoOfferCredits
 	}
 	params := []string{offerParam(store, 60), offerParam(o.Text, notify.MaxOfferText)}
 	var wamid string
@@ -159,24 +160,24 @@ func (s *Service) Offer(ctx context.Context, o notify.Offer) error {
 	}
 	ctx = context.WithoutCancel(ctx)
 	if err != nil {
-		s.refundOffer(ctx, o.BusinessID)
+		s.refundOffer(ctx, o.BusinessID, lot)
 		s.log.Warn("offer not sent", "businessId", o.BusinessID, "err", err)
 		return s.offerRefused(ctx, o.BusinessID, o.Phone, err)
 	}
 	// one statement: a report can arrive the moment the row exists
-	_, err = s.pool.Exec(ctx, `with m as (insert into offer_messages (wamid, business_id, phone, broadcast_id, customer_id)
-			values ($1,$2,$3,nullif($4,'')::uuid,nullif($5,'')::uuid) on conflict do nothing)
+	_, err = s.pool.Exec(ctx, `with m as (insert into offer_messages (wamid, business_id, phone, broadcast_id, customer_id, lot_id)
+			values ($1,$2,$3,nullif($4,'')::uuid,nullif($5,'')::uuid,$6) on conflict do nothing)
 		update broadcast_recipients set status='sent' where broadcast_id=nullif($4,'')::uuid and customer_id=nullif($5,'')::uuid`,
-		wamid, o.BusinessID, o.Phone, o.BroadcastID, o.CustomerID)
+		wamid, o.BusinessID, o.Phone, o.BroadcastID, o.CustomerID, lot)
 	if err != nil {
 		s.log.Error("sent offer not recorded", "businessId", o.BusinessID, "wamid", wamid, "err", err)
 	}
 	return nil // it is on its way, recorded or not: never report it as failed
 }
 
-func (s *Service) refundOffer(ctx context.Context, bizID string) {
-	if _, err := s.pool.Exec(ctx, `update subscriptions set wa_credits = wa_credits + 1 where business_id=$1`, bizID); err != nil {
-		s.log.Error("offer credit not given back", "businessId", bizID, "err", err)
+func (s *Service) refundOffer(ctx context.Context, bizID, lot string) {
+	if err := credits.GiveBack(ctx, s.pool, lot); err != nil {
+		s.log.Error("offer credit not given back", "businessId", bizID, "lot", lot, "err", err)
 	}
 }
 
@@ -236,10 +237,10 @@ func (s *Service) offerReport(ctx context.Context, rep partnerReport) {
 		return
 	}
 	var bizID, phone string
-	var broadcastID, customerID *string
+	var broadcastID, customerID, lot *string
 	for try := 0; ; try++ {
 		err := s.pool.QueryRow(ctx, `delete from offer_messages where wamid=$1
-			returning business_id, phone, broadcast_id::text, customer_id::text`, rep.Wamid).Scan(&bizID, &phone, &broadcastID, &customerID)
+			returning business_id, phone, broadcast_id::text, customer_id::text, lot_id::text`, rep.Wamid).Scan(&bizID, &phone, &broadcastID, &customerID, &lot)
 		if err == nil {
 			break
 		}
@@ -256,7 +257,9 @@ func (s *Service) offerReport(ctx context.Context, rep partnerReport) {
 	}
 	status, reason := "delivered", ""
 	if rep.Status == "failed" {
-		s.refundOffer(ctx, bizID)
+		if lot != nil {
+			s.refundOffer(ctx, bizID, *lot)
+		}
 		status, reason = "failed", s.offerRefused(ctx, bizID, phone, &refusal{code: rep.Code, msg: rep.Message}).Error()
 	}
 	if broadcastID != nil && customerID != nil {

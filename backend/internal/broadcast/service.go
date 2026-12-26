@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"carthedge/internal/alert"
+	"carthedge/internal/credits"
 	"carthedge/internal/customer"
 	"carthedge/internal/notify"
 
@@ -241,7 +242,7 @@ func (s *Service) Audience(ctx context.Context, bizID string) (*Audience, error)
 	}
 	a := &Audience{Customers: all, TermsVersion: TermsVersion,
 		OptedIn: map[string]int{"all": yes, "retail": retail, "reseller": reseller, "repeat": repeat}}
-	s.pool.QueryRow(ctx, `select wa_credits from subscriptions where business_id=$1`, bizID).Scan(&a.Credits)
+	a.Credits, _ = credits.Left(ctx, s.pool, bizID, credits.Offers)
 	if err := s.notify.OfferReady(ctx, bizID); err != nil {
 		a.Blocker = err.Error()
 	} else {

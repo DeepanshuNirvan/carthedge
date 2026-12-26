@@ -84,27 +84,28 @@ func NewService(pool *pgxpool.Pool, client *Client, aiSvc *ai.Service, bus *even
 
 // Meter is the plan's AI allowance: whether the assistant may still answer
 // on its own (AIReply) or read chats into drafts and enquiries (AIDraft),
-// and booking what it used in half-replies (an answer sent 2, a read 1).
+// and booking what it used on that buyer's chat, in half-replies (an answer
+// sent 2, a read 1).
 type Meter interface {
-	AIReply(ctx context.Context, bizID string) bool
-	AIDraft(ctx context.Context, bizID string) bool
-	ChargeAI(ctx context.Context, bizID string, halves int)
+	AIReply(ctx context.Context, bizID, convID string) bool
+	AIDraft(ctx context.Context, bizID, convID string) bool
+	ChargeAI(ctx context.Context, bizID, convID string, halves int)
 }
 
 // SetMeter caps the assistant at the plan's AI allowance.
 func (s *Service) SetMeter(m Meter) { s.meter = m }
 
-func (s *Service) aiReply(ctx context.Context, bizID string) bool {
-	return s.meter == nil || s.meter.AIReply(ctx, bizID)
+func (s *Service) aiReply(ctx context.Context, c dueConv) bool {
+	return s.meter == nil || s.meter.AIReply(ctx, c.biz, c.id)
 }
 
-func (s *Service) aiDraft(ctx context.Context, bizID string) bool {
-	return s.meter == nil || s.meter.AIDraft(ctx, bizID)
+func (s *Service) aiDraft(ctx context.Context, c dueConv) bool {
+	return s.meter == nil || s.meter.AIDraft(ctx, c.biz, c.id)
 }
 
-func (s *Service) charge(ctx context.Context, bizID string, halves int) {
+func (s *Service) charge(ctx context.Context, c dueConv, halves int) {
 	if s.meter != nil {
-		s.meter.ChargeAI(ctx, bizID, halves)
+		s.meter.ChargeAI(ctx, c.biz, c.id, halves)
 	}
 }
 
@@ -601,7 +602,7 @@ type dueConv struct{ id, biz, channel string }
 // the chat read for an enquiry, and one that offers nothing else gets no order
 // draft at all: there is no order in a chat about a service.
 func (s *Service) draftOnly(ctx context.Context, c dueConv, sells string) {
-	if !s.aiDraft(ctx, c.biz) {
+	if !s.aiDraft(ctx, c) {
 		return // the allowance and its grace are spent: the chat waits in the inbox
 	}
 	if sells != "products" {
@@ -619,7 +620,7 @@ func (s *Service) draftOnly(ctx context.Context, c dueConv, sells string) {
 		s.log.Warn("dm parse failed", "conversationId", c.id, "err", err)
 		return
 	}
-	s.charge(ctx, c.biz, 1)
+	s.charge(ctx, c, 1)
 	s.pool.Exec(ctx, `update conversations set draft_id=$2 where id=$1`, c.id, draft.ID)
 	s.bus.Publish(ctx, c.biz, "draftReady", httpx.M{
 		"conversationId": c.id, "draftId": draft.ID, "confidence": draft.Confidence})
