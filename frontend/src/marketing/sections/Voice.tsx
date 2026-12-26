@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
-import { BookOpen, Instagram } from 'lucide-react';
+import { BookOpen, MessageCircle } from 'lucide-react';
 import { voice } from '@/strings/marketing';
 import { Tabs } from '@/ui/Tabs';
 import { Switch } from '@/ui/Switch';
@@ -58,7 +58,7 @@ export function Voice() {
                 <div className="min-w-0">
                   <p className="truncate text-ui font-semibold tracking-snug text-hi">{voice.store}</p>
                   <p className="flex items-center gap-1 text-caption text-low">
-                    <Instagram className="size-3" aria-hidden /> Instagram DM
+                    <MessageCircle className="size-3" aria-hidden /> WhatsApp chat
                   </p>
                 </div>
               </div>

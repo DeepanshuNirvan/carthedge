@@ -180,9 +180,9 @@ func knownRoute(seg []string) bool {
 
 const (
 	siteName = "CartHedge"
-	// what people search for comes first: auto-reply, the DM, the order
-	defaultTitle   = "CartHedge | AI DM Auto-Reply for Instagram & WhatsApp Sellers"
-	defaultDesc    = "CartHedge replies to your Instagram and WhatsApp DMs in the buyer's own language, closes the order in the chat, and runs your store link, UPI and COD checkout and order updates. 14 days free."
+	// the whole product, not only the AI: the store, the orders, then the replies
+	defaultTitle   = "Online Store, Orders & AI Replies for Instagram & WhatsApp | CartHedge"
+	defaultDesc    = "Your own online store, every order on one board, COD checks, GST invoices and sales reports, with AI that answers your Instagram and WhatsApp DMs. 14 days free."
 	descLimit      = 200
 	sitemapMaxURLs = 5000
 )
@@ -247,6 +247,13 @@ func (h *Handler) metaFor(ctx context.Context, path string) meta {
 	return meta{Title: defaultTitle, Description: defaultDesc}
 }
 
+// homeFeatures is what CartHedge does, as structured data lists it.
+var homeFeatures = []string{
+	"Online store with your own link", "Product, cart and custom order links", "Order management board",
+	"AI replies on Instagram and WhatsApp", "COD confirmation", "Stock and catalog", "Returns, exchanges and refunds",
+	"GST invoices and credit notes", "Sales analytics and monthly reports", "Customer list",
+}
+
 // homeMeta is the marketing page as search engines and AI crawlers read it:
 // who CartHedge is, what it costs and what sellers ask. Most of those
 // crawlers run no JavaScript, so the page's gist also rides in a <noscript>.
@@ -256,6 +263,7 @@ func (h *Handler) homeMeta(ctx context.Context) meta {
 		"logo": h.baseURL + "/icon-512.png", "description": defaultDesc, "areaServed": "IN"}
 	app := map[string]any{"@type": "SoftwareApplication", "name": siteName, "url": h.baseURL,
 		"applicationCategory": "BusinessApplication", "operatingSystem": "Web, Android, iOS",
+		"featureList": homeFeatures,
 		"description": defaultDesc, "inLanguage": "en-IN", "publisher": map[string]any{"@id": h.baseURL + "/#org"}}
 	graph := []any{org, map[string]any{"@type": "WebSite", "@id": h.baseURL + "/#website", "name": siteName,
 		"url": h.baseURL, "inLanguage": "en-IN", "publisher": map[string]any{"@id": h.baseURL + "/#org"}}, app}
@@ -350,7 +358,7 @@ func (h *Handler) servicesMeta() meta {
 		`<h2>How it works for service businesses</h2><ol>` +
 		`<li>List what you do: each service with its details, at a fixed price, a starting price, or price on request.</li>` +
 		`<li>Choose what to ask: the date, the place, how many people. Your questions, in your words.</li>` +
-		`<li>Connect Instagram: the assistant answers enquiries from what you wrote, in Hinglish, Hindi, English and regional scripts.</li>` +
+		`<li>Connect your chats, Instagram and WhatsApp: the assistant answers enquiries from what you wrote, in Hinglish, Hindi, English and regional scripts.</li>` +
 		`<li>Quote and close: each enquiry arrives with the answers. Send your price from the app and it goes out on the same chat.</li></ol>` +
 		`<h2>What it will not do</h2><ul>` +
 		`<li>Confirm a date or a slot: it notes the date and says you will confirm.</li>` +
@@ -442,15 +450,19 @@ type siteFAQ struct {
 // change the other.
 func homeFallback(faqs []siteFAQ, solutions []solution) string {
 	var b strings.Builder
-	b.WriteString(`<main><h1>Every DM answered. Every order closed in the chat.</h1>` +
-		`<p>CartHedge replies to buyers in their language from your catalog, collects the order and confirms it. You approve with a tap.</p>` +
+	b.WriteString(`<main><h1>Every DM answered. Every order in one place.</h1>` +
+		`<p>AI answers your Instagram and WhatsApp buyers and takes the order. You also get your own online store, an order board, GST invoices and reports.</p>` +
 		`<h2>What it does for Instagram and WhatsApp sellers</h2><ul>` +
-		`<li>Auto-reply: answers every Instagram DM in seconds, day and night, in Hinglish, Hindi, English and regional scripts. Prices, sizes and stock come from your catalog, never invented.</li>` +
+		`<li>Auto-reply: answers every Instagram and WhatsApp message in seconds, day and night, in Hinglish, Hindi, English and regional scripts. Prices, sizes and stock come from your catalog, never invented.</li>` +
 		`<li>Order capture and auto-confirm: the buyer says haan to the exact order summary and the order is placed, or waits for your one-tap approval.</li>` +
-		`<li>One board for every order, from DM to doorstep, with status updates sent to the buyer on WhatsApp.</li>` +
-		`<li>A storefront and checkout links in your name: phone OTP, UPI, card or cash on delivery, no app and no account.</li>` +
+		`<li>Your own online store, no website to build: a store link with your name and logo for your bio, with phone OTP, UPI, card or cash on delivery. No app and no account for buyers.</li>` +
+		`<li>Links to send in a chat: one product, a ready cart, or a custom order with its own price.</li>` +
+		`<li>Order management on one board, from DM to doorstep: stock, packing slips, bulk actions, courier and tracking id, with status updates sent to the buyer.</li>` +
 		`<li>COD confirmation before dispatch, with an optional small UPI advance, to cut refused deliveries.</li>` +
-		`<li>Returns, refunds, GST invoices, reports, and handover to you for complaints, refunds and bargaining.</li>` +
+		`<li>Returns, exchanges and refunds, with stock put back when the parcel arrives.</li>` +
+		`<li>GST invoices with HSN, CGST and SGST or IGST, and credit notes.</li>` +
+		`<li>Sales analytics and reports: today's sales, best sellers, repeat buyers, COD returns, and a monthly export for your accountant.</li>` +
+		`<li>Handover to you for complaints, refunds and bargaining.</li>` +
 		`<li>Money settles in your own Razorpay account or UPI. CartHedge never holds it and takes no cut.</li>` +
 		`<li>Sell a service, not a parcel? The same assistant answers enquiries, collects the details you need and hands them to you ready to quote. <a href="/services">CartHedge for service businesses</a>.</li></ul>`)
 	if len(faqs) > 0 {

@@ -33,7 +33,9 @@ func TestHomeIsReadableWithoutJavaScript(t *testing.T) {
 	home := get("/")
 	for _, want := range []string{
 		`<noscript><main><h1>`, `</noscript><div id="root">`,
-		`content="index,follow,max-image-preview:large`, `"@graph"`, `"SoftwareApplication"`,
+		`content="index,follow,max-image-preview:large`, `"@graph"`, `"SoftwareApplication"`, `"featureList"`,
+		// not only the AI: the store, the orders and the records are there to read too
+		"Your own online store", "Order management on one board", "GST invoices", "Sales analytics and reports",
 	} {
 		if !strings.Contains(home, want) {
 			t.Errorf("home missing %q", want)
@@ -41,6 +43,20 @@ func TestHomeIsReadableWithoutJavaScript(t *testing.T) {
 	}
 	if app := get("/app/orders"); strings.Contains(app, "<noscript>") || strings.Contains(app, "index,follow") {
 		t.Error("the seller app must stay noindex and carry no marketing fallback")
+	}
+}
+
+// The head the server sends and the one React sets are written twice; a visitor
+// must never see the title change after the page loads.
+func TestHomeHeadMatchesTheFrontend(t *testing.T) {
+	src, err := os.ReadFile("../../../frontend/src/marketing/pages/HomePage.tsx")
+	if err != nil {
+		t.Skip("frontend sources are not here")
+	}
+	for _, want := range []string{defaultTitle, defaultDesc} {
+		if !strings.Contains(string(src), `"`+want+`"`) {
+			t.Errorf("HomePage.tsx does not carry %q", want)
+		}
 	}
 }
 

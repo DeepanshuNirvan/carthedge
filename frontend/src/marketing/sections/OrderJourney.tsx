@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { motion, useMotionValueEvent, useReducedMotion, useScroll, useSpring, useTransform } from 'framer-motion';
-import { Instagram, Link2, Phone, Store } from 'lucide-react';
+import { Instagram, Link2, MessageCircle, Phone, Store } from 'lucide-react';
 import { journey } from '@/strings/marketing';
 import { useIsMobile } from '@/hooks/useMediaQuery';
 import { cn } from '@/lib/cn';
@@ -11,7 +11,7 @@ import { Reveal, SectionHead } from '../Section';
 
 const cols = journey.columns;
 const c = journey.card;
-const sourceIcon = { instagram: Instagram, link: Link2, store: Store, phone: Phone } as const;
+const sourceIcon = { instagram: Instagram, whatsapp: MessageCircle, link: Link2, store: Store, phone: Phone } as const;
 
 /** An order already resting in a lane: quiet, so the one being followed stays the subject. */
 function RestingOrder({ buyer, source, total }: (typeof journey.others)[number]) {

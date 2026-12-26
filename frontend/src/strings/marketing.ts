@@ -17,20 +17,20 @@ export const nav = {
 export const strand = [
   { id: 'product', label: 'The chat' },
   { id: 'autopilot', label: 'Automations' },
-  { id: 'voice', label: 'Your voice' },
   { id: 'journey', label: 'The board' },
   { id: 'storefront', label: 'Your store' },
   { id: 'features', label: 'The whole shop' },
+  { id: 'voice', label: 'Your voice' },
   { id: 'pricing', label: 'Plans' },
   { id: 'guides', label: 'Get started' },
 ];
 
 export const hero = {
   title: 'Every DM answered',
-  titleAccent: 'Every order closed in the chat',
-  sub: 'CartHedge replies to buyers in their language from your catalog, collects the order and confirms it. You approve with a tap.',
+  titleAccent: 'Every order in one place',
+  sub: 'AI answers your Instagram and WhatsApp buyers and takes the order. You also get your own online store, an order board, GST invoices and reports.',
   ctaPrimary: 'Start free trial',
-  ctaSecondary: 'See the automations',
+  ctaSecondary: 'See all features',
   trial: '14 days free, no card needed',
 };
 
@@ -81,7 +81,7 @@ export const problem = {
     { from: 'anjali.p', text: 'COD milega?' },
     { from: '+91 98•••••210', text: 'kitne din me aayega' },
     { from: 'sana.designs', text: 'order kahan hai bhaiya' },
-    { from: 'pooja_r', text: 'Do you ship to Pune?' },
+    { from: '+91 70•••••845', text: 'Do you ship to Pune?' },
   ],
 };
 
@@ -205,7 +205,7 @@ export const languages = {
 
 export const journey = {
   title: 'One board for every order, from DM to doorstep',
-  sub: 'Orders from chats, links and your store land in the same place, and the buyer hears about every step on the chat they came from.',
+  sub: 'Orders from Instagram, WhatsApp, links and your store land in the same place, and the buyer hears about every step on the chat they came from.',
   columns: [
     { status: 'new', label: 'New', note: 'Order code and payment link sent in the chat' },
     { status: 'confirmed', label: 'Confirmed', note: 'Paid by UPI, or COD confirmed by the buyer' },
@@ -220,7 +220,7 @@ export const journey = {
     { buyer: 'Meher', source: 'store', total: 169900 },
     { buyer: 'Sana', source: 'phone', total: 129900 },
     { buyer: 'Riya', source: 'instagram', total: 249800 },
-    { buyer: 'Pooja', source: 'store', total: 219800 },
+    { buyer: 'Pooja', source: 'whatsapp', total: 219800 },
   ],
 };
 
@@ -249,7 +249,7 @@ export const calculator = {
 // the whole shop behind the chat: one desk per job, each with a sample of the real screen
 export const features = {
   title: 'The whole shop, already built',
-  sub: 'Catalog, links, orders, returns, GST and reports, all in the same app. Tap any one to see it.',
+  sub: 'Catalog, store links, orders, returns, GST and reports, all in the same app. Tap any one to see it.',
   sample: 'Sample data',
   desks: [
     {
@@ -269,6 +269,7 @@ export const features = {
       key: 'links',
       label: 'Links & storefront',
       lede: 'One branded link takes the buyer from browsing to paying to tracking',
+      more: { label: 'About your online store', href: '/online-store-for-instagram-whatsapp' },
       items: [
         { title: 'Product, cart and custom links', copy: 'Send one item or a ready cart, or type any item and price in ten seconds.' },
         { title: 'QR codes and live counts', copy: 'Every link gets a QR code and a WhatsApp share, with clicks and orders counted.' },
@@ -282,8 +283,9 @@ export const features = {
       key: 'orders',
       label: 'Orders & shipping',
       lede: 'Every source lands on one board, and the busywork comes in bulk',
+      more: { label: 'About order management', href: '/instagram-whatsapp-order-management' },
       items: [
-        { title: 'One board for every order', copy: 'Instagram, links, storefront and walk-ins on one board, with search, filters and a list view.' },
+        { title: 'One board for every order', copy: 'Instagram, WhatsApp, links, storefront and walk-ins on one board, with search, filters and a list view.' },
         { title: 'Bulk actions', copy: 'Select up to 100 orders to change status, print packing slips or a pick list, or cancel.' },
         { title: 'Packing slips with a QR', copy: 'Both addresses, the items and the COD amount to collect, with a QR to the order page.' },
         { title: 'Dropped checkouts', copy: 'See who verified their number but did not order this week, and what was in the cart.' },
@@ -321,6 +323,7 @@ export const features = {
       key: 'insights',
       label: 'Insights & reports',
       lede: 'Numbers in rupees, and what to do about them',
+      more: { label: 'About GST and reports', href: '/gst-invoice-and-sales-reports' },
       items: [
         { title: 'Today at a glance', copy: 'Sales today, month revenue, pending orders, COD at risk and your repeat rate.' },
         { title: 'Money saved on returned COD', copy: 'How many rupees you kept this month because fewer COD parcels came back.' },
@@ -335,8 +338,8 @@ export const features = {
       label: 'Security & data',
       lede: 'Built like it handles money, because it does',
       items: [
-        { title: 'Keys kept locked', copy: 'Your Razorpay keys and Instagram connection are stored encrypted, and the connection renews itself.' },
-        { title: 'Official Instagram login', copy: 'No password sharing. Every message from Instagram is checked to be genuine. Disconnect anytime.' },
+        { title: 'Keys kept locked', copy: 'Your Razorpay keys and your Instagram and WhatsApp connections are stored encrypted.' },
+        { title: 'Official Instagram and WhatsApp', copy: 'Connected through the official APIs, with no password sharing. Every incoming message is checked to be genuine.' },
         { title: 'Your business, walled off', copy: 'Each store is kept separate. No seller can ever see another seller’s orders or buyers.' },
         { title: 'Sessions you control', copy: 'Changing your password signs out every other device at once.' },
         { title: 'Consent on record', copy: 'Every buyer’s yes or no to offers is kept with the words, the place and the time.' },
@@ -353,8 +356,8 @@ export const features = {
 };
 
 export const storefrontPreview = {
-  title: 'A shop link buyers trust inside Instagram',
-  copy: 'Your logo, your products and your business code in the URL. It opens fast in the Instagram and WhatsApp browsers and checks out with a phone number. No app, no account.',
+  title: 'Your own online store, no website to build',
+  copy: 'Sign up and you get a store link with your name and logo. Share it in your bio and on WhatsApp, or send a buyer one product, a ready cart or a custom order with its own price.',
   notes: ['Phone OTP instead of a password', 'UPI opens GPay or PhonePe directly', 'Track the order at the same link'],
 };
 
@@ -396,23 +399,23 @@ export const trust = {
   points: [
     { title: 'Razorpay in your name', copy: 'Buyers pay through your own Razorpay account. CartHedge never holds seller money.' },
     { title: 'Your data stays yours', copy: 'Only you can see your catalog, customers and orders. Your Instagram and WhatsApp connections are stored encrypted.' },
-    { title: 'Official Instagram login', copy: 'Connect with the official Instagram API. No password sharing, disconnect anytime.' },
+    { title: 'Official Instagram and WhatsApp', copy: 'Both connect through the official APIs. No password sharing, disconnect anytime.' },
   ],
 };
 
 export const guides = {
   title: 'Live by tonight',
   steps: [
-    { title: 'Create your business', copy: 'Name, WhatsApp and Instagram. Your trial starts at once.' },
+    { title: 'Create your business', copy: 'Name, WhatsApp and Instagram. You get your store link, and your trial starts at once.' },
     { title: 'Add your products', copy: 'One by one or many at once from a sheet, with sizes, colours, reseller prices and photos.' },
-    { title: 'Connect Instagram', copy: 'One tap with the official login, and the assistant starts replying.' },
-    { title: 'Share your link', copy: 'Put the store link in your bio and approve orders as they arrive.' },
+    { title: 'Connect your chats', copy: 'Instagram with one tap, WhatsApp with your own number. The assistant starts replying.' },
+    { title: 'Share your link', copy: 'Put the store link in your bio and WhatsApp status, and approve orders as they arrive.' },
   ],
   faqTitle: 'Questions sellers ask',
   faqs: [
     { q: 'Do my buyers need to install anything?', a: 'No. The store and checkout open in any browser, including the Instagram and WhatsApp in-app browsers. Buyers verify with a phone OTP and pay by UPI, card or COD.' },
     { q: 'Will the assistant make things up?', a: 'No. Prices, sizes, stock and delivery come from your catalog and your notes. Anything it cannot answer, it checks with you, and complaints or bargaining are handed over to you.' },
-    { q: 'Can I stop it replying?', a: 'Yes. Auto-reply is a switch, and replying to a chat yourself (from CartHedge or the Instagram app) pauses the assistant on that chat.' },
+    { q: 'Can I stop it replying?', a: 'Yes. Auto-reply is a switch, and replying to a chat yourself (from CartHedge, the Instagram app or the WhatsApp Business app) pauses the assistant on that chat.' },
     { q: 'Where does the payment go?', a: 'Straight to your own Razorpay account or UPI. CartHedge charges a monthly plan and never takes a cut of your sales.' },
     { q: 'How does it cut COD refusals?', a: 'Before a COD order ships, the buyer re-confirms the exact order, optionally with a small UPI token. Buyers who refuse often are marked in your customer list.' },
     { q: 'What happens after the trial?', a: 'Pick a plan inside the app. Until then your data stays safe and the store simply pauses.' },
@@ -533,7 +536,7 @@ export const services = {
     items: [
       { title: 'List what you do', copy: 'Each service with its details: what is included, how long, where. A fixed price, a starting price, or price on request.' },
       { title: 'Choose what to ask', copy: 'The date, the place, how many people. Your questions, in your words, for each service.' },
-      { title: 'Connect Instagram', copy: 'One tap with the official login. The assistant starts answering enquiries from what you wrote.' },
+      { title: 'Connect your chats', copy: 'Instagram with one tap, WhatsApp with your own number. The assistant answers enquiries from what you wrote.' },
       { title: 'Quote and close', copy: 'Each enquiry arrives with the answers. Send your price from the app and it goes out on the same chat.' },
     ],
   },

@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { animate, motion, useInView, useReducedMotion, useScroll, useTransform } from 'framer-motion';
-import { Instagram } from 'lucide-react';
+import { Instagram, MessageCircle } from 'lucide-react';
 import { problem } from '@/strings/marketing';
 import { useSite } from '@/api/site';
 import { Reveal } from '../Section';
@@ -67,9 +67,16 @@ export function Problem() {
               className="glass-nav sheen flex items-center gap-3 rounded-lg p-3"
               style={{ marginLeft: `${(i % 3) * 10}px`, marginRight: `${((i + 1) % 3) * 8}px` }}
             >
-              <span className="flex size-9 shrink-0 items-center justify-center rounded-sm ig-mark text-white">
-                <Instagram className="size-4.5" aria-hidden />
-              </span>
+              {/* a phone number wrote on WhatsApp, a handle on Instagram */}
+              {n.from.startsWith('+') ? (
+                <span className="flex size-9 shrink-0 items-center justify-center rounded-sm bg-jade-500 text-on-accent">
+                  <MessageCircle className="size-4.5" aria-hidden />
+                </span>
+              ) : (
+                <span className="flex size-9 shrink-0 items-center justify-center rounded-sm ig-mark text-white">
+                  <Instagram className="size-4.5" aria-hidden />
+                </span>
+              )}
               <div className="min-w-0 flex-1">
                 <p className="flex items-baseline justify-between gap-2 text-note">
                   <span className="truncate font-semibold text-hi">{n.from}</span>

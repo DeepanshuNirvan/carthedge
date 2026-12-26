@@ -1,10 +1,11 @@
 import { useRef, useState, type KeyboardEvent } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
-import { ArrowRight } from 'lucide-react';
+import { ArrowRight, ArrowUpRight } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { features } from '@/strings/marketing';
 import { cn } from '@/lib/cn';
 import { Tilt } from '@/ui/Tilt';
-import { Reveal, RevealGroup, RevealItem, SectionHead, revealItem } from '../Section';
+import { Reveal, RevealGroup, RevealItem, SectionHead } from '../Section';
 import { deskPreviews } from './DeskPreviews';
 import { scrollToSection } from '../useLenis';
 
@@ -14,7 +15,8 @@ const desks = features.desks;
 /**
  * Everything behind the chat, one desk at a time. The index is a length of the
  * strand (the open desk's bulb is lit), and each desk opens on a sample of its
- * real screen above the list of what it does. Only the open desk renders.
+ * real screen above the list of what it does. Only the open desk's sample renders,
+ * but every desk's words stay in the page (hidden), so search engines read them all.
  */
 export function FeaturesBento() {
   const reduced = useReducedMotion();
@@ -136,25 +138,32 @@ export function FeaturesBento() {
             </div>
 
             <div className="p-5 sm:p-8">
-              <h3 className="max-w-[34ch] text-d4 font-semibold text-hi">{desk.lede}</h3>
-              <motion.dl
-                key={desk.key}
-                initial={reduced ? false : 'hidden'}
-                animate="shown"
-                variants={{ hidden: {}, shown: { transition: { staggerChildren: 0.05 } } }}
-                className="mt-6 grid gap-x-10 gap-y-6 sm:grid-cols-2"
-              >
-                {desk.items.map((item) => (
-                  <motion.div key={item.title} variants={revealItem}>
-                    <dt className="text-title font-semibold tracking-snug text-hi">{item.title}</dt>
-                    <dd className="mt-1 max-w-[44ch] text-copy leading-relaxed text-mid">{item.copy}</dd>
-                  </motion.div>
-                ))}
-              </motion.dl>
+              {desks.map((d, i) => (
+                <div key={d.key} hidden={i !== active}>
+                  <h3 className="max-w-[34ch] text-d4 font-semibold text-hi">{d.lede}</h3>
+                  <dl className="mt-6 grid gap-x-10 gap-y-6 sm:grid-cols-2">
+                    {d.items.map((item) => (
+                      <div key={item.title}>
+                        <dt className="text-title font-semibold tracking-snug text-hi">{item.title}</dt>
+                        <dd className="mt-1 max-w-[44ch] text-copy leading-relaxed text-mid">{item.copy}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                  {d.more && (
+                    <Link
+                      to={d.more.href}
+                      className="group mt-6 inline-flex min-h-11 items-center gap-2 text-copy font-medium text-jade-ink hover:underline"
+                    >
+                      {d.more.label}
+                      <ArrowUpRight className="size-4" aria-hidden />
+                    </Link>
+                  )}
+                </div>
+              ))}
               <button
                 type="button"
                 onClick={() => open(nextIdx)}
-                className="group mt-8 inline-flex min-h-11 items-center gap-2 rounded-full text-copy font-medium text-mid transition-colors duration-std hover:text-hi"
+                className="group mt-6 inline-flex min-h-11 items-center gap-2 rounded-full text-copy font-medium text-mid transition-colors duration-std hover:text-hi"
               >
                 Next: {desks[nextIdx].label}
                 <ArrowRight className="size-4 transition-transform duration-std ease-spring group-hover:translate-x-0.5" aria-hidden />

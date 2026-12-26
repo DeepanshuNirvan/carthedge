@@ -21,7 +21,7 @@ CartHedge is an AI sales assistant, an order desk and an instant storefront for 
 
 ## Positioning
 
-The DM stays the shop. Competitors move the buyer off to a website; CartHedge works on the conversation itself. It answers, sells and closes inside the chat, and treats the storefront as an extra rather than the product. Money settles in the seller's own Razorpay account and never passes through CartHedge.
+The DM stays the shop. Competitors move the buyer off to a website; CartHedge works on the conversation itself. It answers, sells and closes inside the chat, and the storefront supports that conversation. Marketing must not sell the AI alone (owner, 26 Dec 2026): the online store, order board, returns, GST invoices and reports are shown with equal weight next to it. Money settles in the seller's own Razorpay account and never passes through CartHedge.
 
 ## Operating Context
 

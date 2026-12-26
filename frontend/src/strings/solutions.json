@@ -5,11 +5,191 @@
   "footerTitle": "Use cases",
   "pages": [
     {
+      "slug": "online-store-for-instagram-whatsapp",
+      "label": "Online store",
+      "seo": {
+        "title": "Online Store for Instagram & WhatsApp Sellers | CartHedge",
+        "description": "Get your own online store without building a website. Share one link on Instagram and WhatsApp, and take UPI, card or COD orders. 14 days free."
+      },
+      "hero": {
+        "title": "Your own online store",
+        "titleAccent": "for Instagram & WhatsApp",
+        "sub": "No website to build. Sign up, add your products and share one link in your bio or on WhatsApp. Buyers browse, order and pay on it."
+      },
+      "sections": [
+        {
+          "kind": "ledger",
+          "title": "What your online store comes with",
+          "sub": "One link that works as your whole shop.",
+          "items": [
+            { "title": "Your name in the link", "copy": "You pick it at sign-up, like carthedge.in/s/ritikas-closet. The page opens with your logo and your products." },
+            { "title": "Sizes, colours and real stock", "copy": "Every option has its own price, photos and stock. When something sells out, the store says so." },
+            { "title": "Checkout without an account", "copy": "The buyer confirms their phone with a code, then pays by UPI, card or cash on delivery, whichever you accept." },
+            { "title": "Order tracking and returns", "copy": "Each order has its own page with the status, courier and tracking id. Buyers can ask for a return there, inside your rules." },
+            { "title": "Your policies on their own page", "copy": "Returns, delivery and payment rules in your words, so buyers know what to expect before they order." },
+            { "title": "Opens where your buyers are", "copy": "It works in the Instagram and WhatsApp browsers. Nothing to download." }
+          ]
+        },
+        {
+          "kind": "ledger",
+          "title": "Send a link instead of typing the total",
+          "sub": "For the buyer who is already in your DMs.",
+          "items": [
+            { "title": "Product link", "copy": "One item. The buyer picks the size and pays." },
+            { "title": "Cart link", "copy": "Several items, already in the cart. Good for a set or a repeat buyer." },
+            { "title": "Custom order link", "copy": "A made-to-order blouse, extra stitching, an advance. Type what it is and the price, and send the link." },
+            { "title": "QR code and live counts", "copy": "Every link has a QR code for your shop or parcel, and shows how many people opened it and how many ordered." }
+          ]
+        },
+        {
+          "kind": "steps",
+          "title": "From sign-up to first order",
+          "items": [
+            { "title": "Create your business", "copy": "Choose your store name. The link is yours at once." },
+            { "title": "Add your products", "copy": "One by one or many from a sheet, with photos, sizes and prices." },
+            { "title": "Choose how you get paid", "copy": "Add your UPI ID, connect your own Razorpay, or turn on cash on delivery." },
+            { "title": "Share the link", "copy": "In your bio, your stories, WhatsApp or on a printed QR code." }
+          ]
+        },
+        {
+          "kind": "text",
+          "title": "Every store order lands on your board",
+          "copy": "Orders from your store sit on the same board as orders from your Instagram and WhatsApp chats. You pack, ship and update them the same way, and stock goes down in one place, so you never sell the last piece twice."
+        }
+      ],
+      "faqs": [
+        { "q": "Do I need a website to sell on Instagram or WhatsApp?", "a": "No. Your CartHedge store link does the job of a website: buyers browse, order, pay and track on it. There is no hosting to buy and nothing to design." },
+        { "q": "Can I use my own domain name?", "a": "Not today. Your store lives at carthedge.in with your store name in the link. If you already have a website, keep it, and use CartHedge links for buyers who come through chat." },
+        { "q": "How do I share my store link on Instagram and WhatsApp?", "a": "On Instagram, tap Edit profile, then Links, and paste your store link. On WhatsApp, send it in a chat or group, post it on your status, or add it to your business profile." },
+        { "q": "Which payments can buyers use?", "a": "UPI, cards and cash on delivery. Card payments and automatic UPI go through your own Razorpay account. With only a UPI ID, the buyer pays you directly and you confirm it." },
+        { "q": "Can I send a link for a custom order?", "a": "Yes. Make a custom link with a name and an amount. The buyer fills in the address and pays, and the order lands on your board." },
+        { "q": "Do you take a commission on store orders?", "a": "No. You pay a monthly plan. The money goes to your own Razorpay account or UPI." },
+        { "q": "What happens to my store if my plan ends?", "a": "The store pauses until you pick a plan. Your products, orders and buyers stay saved." },
+        { "q": "What does it cost?", "a": "Every plan starts with 14 days free and no card. After that it is a monthly plan, and CartHedge never takes a cut of your sales." }
+      ]
+    },
+    {
+      "slug": "instagram-whatsapp-order-management",
+      "label": "Order management",
+      "seo": {
+        "title": "Instagram & WhatsApp Order Management | CartHedge",
+        "description": "Order management for small business: Instagram, WhatsApp and store orders on one board, with stock, packing slips, COD checks, tracking and returns. 14 days free."
+      },
+      "hero": {
+        "title": "Instagram & WhatsApp",
+        "titleAccent": "order management",
+        "sub": "Orders from Instagram, WhatsApp and your store link land on one board. No Excel sheet, no notebook, no scrolling back through chats for an address."
+      },
+      "sections": [
+        {
+          "kind": "steps",
+          "title": "One order, start to finish",
+          "items": [
+            { "title": "New", "copy": "It arrives with the item, size, name, phone and address already filled in." },
+            { "title": "Confirmed", "copy": "The buyer has paid, or has said yes to the COD order." },
+            { "title": "Packed", "copy": "Print the packing slip and the GST invoice." },
+            { "title": "Shipped and delivered", "copy": "Add the courier and tracking id. The buyer gets both without asking." }
+          ]
+        },
+        {
+          "kind": "ledger",
+          "title": "What the order board does",
+          "sub": "Built for the days when forty parcels go out together.",
+          "items": [
+            { "title": "Every order in one place", "copy": "Instagram, WhatsApp, your store and share links, with search and filters." },
+            { "title": "Bulk actions", "copy": "Pick up to 100 orders to change status, print slips or a pick list, or cancel." },
+            { "title": "Stock that counts itself", "copy": "Orders take stock down. Cancelled orders and received returns put it back." },
+            { "title": "COD checked before you ship", "copy": "The buyer confirms the order first, and you can ask for a small UPI advance." },
+            { "title": "Buyers told at every step", "copy": "Confirmed, shipped and delivered go out on their own, so “order kahan hai?” stops." },
+            { "title": "Dropped checkouts", "copy": "See who confirmed their number but did not order, and what was in the cart. From the Growth plan." }
+          ]
+        },
+        {
+          "kind": "ledger",
+          "title": "Returns and exchanges on the same board",
+          "sub": "You set the rules. Buyers ask from their order page.",
+          "items": [
+            { "title": "Requests with photos", "copy": "The buyer picks the pieces, gives the reason and adds photos." },
+            { "title": "Approve, pick up, receive", "copy": "One tap for each step, and the buyer hears about it." },
+            { "title": "Exchanges", "copy": "A linked replacement order is made, and the buyer pays only the difference." },
+            { "title": "Refunds on record", "copy": "Through your Razorpay, or UPI, bank or cash with a reference. Never more than was paid." }
+          ]
+        },
+        {
+          "kind": "text",
+          "title": "The AI is a switch, the board is not",
+          "copy": "Auto-reply can fill the board for you by taking orders in the chat. If you would rather answer buyers yourself, turn it off. The board, store link, invoices and reports work the same."
+        }
+      ],
+      "faqs": [
+        { "q": "Can I manage WhatsApp orders too?", "a": "Yes. Orders from Instagram and WhatsApp sit on the same board. To let CartHedge read and answer your WhatsApp chats, connect your own number. Without that, paste a chat on the AI desk and it becomes an order draft." },
+        { "q": "Can I use it without the AI replies?", "a": "Yes. Auto-reply turns off in one tap. You can still take orders from your store, share links and pasted chats." },
+        { "q": "Does it book the courier for me?", "a": "Not today. You book with any courier you like, then add the courier name and tracking id. The buyer gets both, and they show on the order page." },
+        { "q": "Do I need to install an app?", "a": "No. It opens in the browser on your phone or laptop, and you can add it to your home screen like an app." },
+        { "q": "Can I move my products from Excel?", "a": "Yes. Import the whole catalog from one sheet (CSV). Every row is checked before anything is saved." },
+        { "q": "What does it cost?", "a": "Every plan starts with 14 days free and no card. After that it is a monthly plan, and CartHedge never takes a cut of your sales." }
+      ]
+    },
+    {
+      "slug": "gst-invoice-and-sales-reports",
+      "label": "GST and reports",
+      "seo": {
+        "title": "GST Invoices & Sales Reports for Online Sellers | CartHedge",
+        "description": "Make a GST invoice for every online order with HSN, CGST, SGST or IGST worked out. See sales, best sellers and COD returns, and export the month for your CA."
+      },
+      "hero": {
+        "title": "GST invoices and reports",
+        "titleAccent": "from your own orders",
+        "sub": "Every order carries its items, tax rate and delivery state, so the invoice is ready when you are, and the month adds itself up."
+      },
+      "sections": [
+        {
+          "kind": "ledger",
+          "title": "GST invoices your CA can use",
+          "sub": "Set your GSTIN once. The rest comes from the order.",
+          "items": [
+            { "title": "The right document", "copy": "A tax invoice under regular GST, a bill of supply under composition, or a plain invoice if you are not registered." },
+            { "title": "HSN and rate per product", "copy": "Save them with the product once and they fill in on every invoice." },
+            { "title": "CGST and SGST, or IGST", "copy": "Worked out from your state and the delivery state." },
+            { "title": "Buyer’s GSTIN", "copy": "Add it when a business buys from you." },
+            { "title": "Numbered by financial year", "copy": "Invoice numbers run in order and start fresh each April." },
+            { "title": "Credit notes", "copy": "A refund on an invoiced order gets its credit note." }
+          ]
+        },
+        {
+          "kind": "ledger",
+          "title": "Sales reports that tell you what to do",
+          "sub": "In rupees, updated as orders come in.",
+          "items": [
+            { "title": "Today at a glance", "copy": "Sales today, this month’s revenue, pending orders and COD at risk." },
+            { "title": "Sales over time", "copy": "Revenue and orders for the last 7, 30 or 90 days." },
+            { "title": "Best sellers", "copy": "Products ranked by what they earned, so you know what to restock." },
+            { "title": "COD returns", "copy": "How many COD parcels came back, and which buyers refuse often." },
+            { "title": "Your customers", "copy": "What each buyer has spent, how often they order, and their returns." },
+            { "title": "Best time to post", "copy": "The hour your buyers order in most, once you have had ten orders." }
+          ]
+        },
+        {
+          "kind": "text",
+          "title": "One file for your accountant",
+          "copy": "Download the month as a sheet that opens in Excel. Each order is one row, with the date, buyer, payment, discount, delivery, total, refund, invoice number and buyer’s GSTIN."
+        }
+      ],
+      "faqs": [
+        { "q": "Do I need a GST number to use CartHedge?", "a": "No. Without a GSTIN you can still give buyers a plain invoice with no GST on it. Add your GSTIN later in Settings and new invoices use it." },
+        { "q": "Does CartHedge file my GST return?", "a": "No. It makes the invoices and gives you the month’s orders in one file. You or your CA file the return." },
+        { "q": "Can it make a bill of supply?", "a": "Yes. Choose composition in your GST settings and invoices go out as a bill of supply, with no tax charged." },
+        { "q": "Are GST invoices part of every plan?", "a": "Yes. Invoices and reports are in every plan, including the free trial." },
+        { "q": "Can I open the report in Excel?", "a": "Yes. It downloads as a CSV file, which opens in Excel and Google Sheets." },
+        { "q": "What does it cost?", "a": "Every plan starts with 14 days free and no card. After that it is a monthly plan, and CartHedge never takes a cut of your sales." }
+      ]
+    },
+    {
       "slug": "instagram-dm-automation",
       "label": "DM automation",
       "seo": {
         "title": "Instagram DM Automation for Indian Sellers | CartHedge",
-        "description": "Automate Instagram DMs without sounding like a bot. CartHedge answers price, size and stock questions from your catalog, takes the order in the chat and puts it on your order board. 14 days free."
+        "description": "Automate Instagram DMs with answers from your own catalog: price, size, stock and the order itself, on your order board. Works on WhatsApp too. 14 days free."
       },
       "hero": {
         "title": "Instagram DM automation",
@@ -52,6 +232,7 @@
       ],
       "faqs": [
         { "q": "Is Instagram DM automation allowed by Instagram?", "a": "Yes, through the official Instagram API, which is what CartHedge uses. You connect with Instagram’s own login, you never share a password, and you can disconnect at any time." },
+        { "q": "Does it work on WhatsApp too?", "a": "Yes. Connect your own WhatsApp number and the same assistant answers there from the same catalog, while you keep using the WhatsApp Business app." },
         { "q": "Do I need a business or creator account?", "a": "Yes. Instagram’s messaging API works with professional accounts, so switch to a Business or Creator account in Instagram settings first. It is free and takes a minute." },
         { "q": "Will buyers know the reply is automated?", "a": "The assistant writes like a helpful shop assistant and never claims to be a person. Reply to a chat yourself and it pauses on that chat, so you can step in at any time." },
         { "q": "What if a buyer asks something that is not in my catalog?", "a": "It tells the buyer the business will check and get back, and alerts you. It answers only from your catalog and the notes you write." },
@@ -124,12 +305,12 @@
       "slug": "instagram-auto-reply-hindi",
       "label": "Hindi & Hinglish replies",
       "seo": {
-        "title": "Instagram Auto Reply in Hindi & Hinglish | CartHedge",
-        "description": "An Instagram auto reply that answers in Hindi, Hinglish, English or the buyer’s own script, with real prices and stock from your catalog and the order taken in the chat. Built for Indian sellers. 14 days free."
+        "title": "Instagram & WhatsApp Auto Reply in Hindi & Hinglish | CartHedge",
+        "description": "Auto reply on Instagram and WhatsApp in Hindi, Hinglish, English or the buyer’s own script, with real prices and stock from your catalog. 14 days free."
       },
       "hero": {
-        "title": "Instagram auto reply",
-        "titleAccent": "in Hindi, Hinglish and your buyer’s own words",
+        "title": "Hindi and Hinglish auto reply",
+        "titleAccent": "for Instagram & WhatsApp",
         "sub": "Your buyers don’t type like a chatbot script. They write “bhaiya ye kitne ka hai”, “M size available?” or ask in Devanagari. CartHedge answers each one in the same language, from your catalog, in seconds."
       },
       "sections": [
@@ -147,7 +328,7 @@
         {
           "kind": "text",
           "title": "Why the language of the reply matters",
-          "copy": "Most Indian buyers on Instagram mix Hindi and English in one line. A bot that answers only in formal English, or only when it spots a keyword, misses half of them, and a buyer who waits an hour for an answer to “price?” has usually bought from the next page. Answering in their own words, in seconds, keeps the sale in your chat."
+          "copy": "Most Indian buyers mix Hindi and English in one line. A bot that answers only in formal English, or only when it spots a keyword, misses half of them, and a buyer who waits an hour for an answer to “price?” has usually bought from the next page. Answering in their own words, in seconds, keeps the sale in your chat."
         },
         {
           "kind": "steps",

@@ -27,8 +27,8 @@ export default function HomePage() {
   return (
     <div className="grain relative">
       <Seo
-        title="CartHedge | AI DM Auto-Reply for Instagram & WhatsApp Sellers"
-        description="CartHedge replies to your Instagram and WhatsApp DMs in the buyer's own language, closes the order in the chat, and runs your store link, UPI and COD checkout and order updates. 14 days free."
+        title="Online Store, Orders & AI Replies for Instagram & WhatsApp | CartHedge"
+        description="Your own online store, every order on one board, COD checks, GST invoices and sales reports, with AI that answers your Instagram and WhatsApp DMs. 14 days free."
         path="/"
       />
       <MarketingBackground />
@@ -43,12 +43,12 @@ export default function HomePage() {
         <Hero />
         <Problem />
         <Autopilot />
-        <Voice />
-        <Languages />
         <OrderJourney />
         <StorefrontPreview />
-        <ServicesTeaser />
         <FeaturesBento />
+        <Voice />
+        <Languages />
+        <ServicesTeaser />
         <RtoCalculator />
         <Pricing />
         <Testimonials />

@@ -44,7 +44,7 @@ export function Hero() {
               {hero.ctaPrimary}
             </Link>
           </Tilt>
-          <a href="#autopilot" className={buttonLink('glass', 'lg')}>
+          <a href="#features" className={buttonLink('glass', 'lg')}>
             {hero.ctaSecondary}
           </a>
         </div>
