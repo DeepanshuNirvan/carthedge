@@ -123,7 +123,7 @@ func (s *Service) parse(ctx context.Context, bizID, conversation, source, conver
 	// only what can be ordered: a service never becomes an order
 	st := Store{Products: slices.DeleteFunc(products, product.Product.IsService)}
 	catalog := st.nearest(nil, []ChatLine{{Text: conversation}}).catalogLines()
-	raw, err := s.client.Complete(ctx, fmt.Sprintf(parsePrompt, catalog), conversation, true)
+	raw, err := s.client.Complete(ctx, fmt.Sprintf(parsePrompt, catalog), strings.Map(asciiDigit, conversation), true)
 	if err != nil {
 		return nil, err
 	}

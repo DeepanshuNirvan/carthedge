@@ -79,7 +79,7 @@ Full plan: `docs/market-research/PRICING-PLAN.md`. Migration `0028_plans_v4` run
 
 1. **Meta INR billing deadline, 31 Dec 2026.** In WhatsApp Manager → Business settings → Payment settings, check CartHedge's own WhatsApp account (the number that sends OTPs and order updates) is billed in **INR**. Meta stops delivering for India-registered accounts still billed in USD from **1 Jan 2027**: buyer OTP login would break. Ask YCloud in writing whether the seller accounts under its credit line are affected.
 2. **Set CartHedge's GSTIN** in admin → Site content → Billing (legal name, GSTIN, address, SAC 998314, rate 18). Plan prices are now **before GST**; checkout adds GST only once a GSTIN is saved (an unregistered business may not charge GST). Until then sellers pay the bare price and get a plain invoice.
-3. **🔴 Change the AI model before 14 Jan 2027.** OpenAI switches off `gpt-4.1-mini` (what production runs on) and `gpt-4.1` that day; its named replacement is `gpt-6-luna`. In `deploy/.env` set `OPENAI_MODEL=gpt-6-luna` and `OPENAI_REASONING_EFFORT=none`, then restart the app. Tried on 25 Dec with nine calls (chat to draft, Hindi question, order summary, bargaining, returns): all right, no code change needed. It costs ≈₹0.12 an AI reply against ≈₹0.44 now. Raise the OpenAI project spend limit (it ran out on 20 Dec) and set a usage alert at 80%. The assistant's eval suites last passed on gpt-4.1-mini: re-run them on the model you choose before switching production (`go test -tags eval ./internal/ai/` with `OPENAI_MODEL` set; see `docs/qa`).
+3. **🔴 Change the AI model before 14 Jan 2027.** OpenAI switches off `gpt-4.1-mini` (what production runs on) and `gpt-4.1` that day; its named replacement is `gpt-6-luna`. In `deploy/.env` set `OPENAI_MODEL=gpt-6-luna` and `OPENAI_REASONING_EFFORT=none`, then restart the app. Tried on 25 Dec with nine calls (chat to draft, Hindi question, order summary, bargaining, returns): all right, no code change needed. It costs ≈₹0.12 an AI reply against ≈₹0.44 now. Raise the OpenAI project spend limit (it ran out on 20 Dec) and set a usage alert at 80%. All five eval suites passed on `gpt-6-luna` with effort `none` on 26 Dec 2026, together with fixes in `internal/ai` that must be deployed with the switch. To re-run: `go test -tags eval ./internal/ai/` with `OPENAI_MODEL` and `OPENAI_REASONING_EFFORT` set; `EVAL_MAX_CALLS` (default 300 a suite) caps the spend, about ₹10 for everything on luna.
 4. `TRIAL_AI_CHATS=40` and `TRIAL_ORDERS=50` (defaults) are the trial's limits.
 5. Migration `0023_plans_v3` runs on boot: new prices, allowances, per-period AI counter, top-ups, WhatsApp add-on, empties `razorpay_plans` (old GST-inclusive amounts). Existing autopay mandates keep charging their old amount until the seller sets autopay up again; they are booked and logged as "autopay charge below the current price".
 6. Admin → AI usage now prices cached tokens and uses ₹99.5 per dollar (₹96 + ~3.5% card markup). Adjust in site_settings `aiPricing` if your bank's rate differs.
@@ -138,17 +138,15 @@ Full steps: [WHATSAPP-INSTAGRAM-GO-LIVE.md](WHATSAPP-INSTAGRAM-GO-LIVE.md) → "
 - [ ] Render env: `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_TOKEN` (both or neither — boot checks). Leave `WHATSAPP_SELLER_CHANNEL` off until Phase 2.
 - [ ] Test: sign up a seller with your own phone; place a buyer order on your store; check the code and the order update arrive.
 
-### A4. Instagram — Meta app review
+### A4. Instagram: Meta app review (approved)
 
-The DM assistant code is done; Meta's approvals are not. Until the app is reviewed, only accounts added as **testers** can connect.
+**Done.** Meta approved the app on 8 Nov 2026, and the owner confirmed on 26 Dec 2026 that all Meta approvals are in place. Any Instagram Business or Creator account can connect, not only testers. Since pricing v4 every plan and the trial include automatic replies, Starter too.
 
-- [ ] Finish **Access verification / Tech Provider** (Review → Verification), then **publish** the app (needs the 1024×1024 icon, privacy URL `https://carthedge.in/privacy`, category, data-deletion URL `https://carthedge.in/data-deletion`).
-- [ ] Remove the ~21 permissions from unused use cases from the App Review draft; request only `instagram_business_basic`, `instagram_business_manage_messages`, `instagram_business_manage_comments`.
-- [ ] Instagram → API setup with Instagram Login: redirect URL `https://carthedge.in/oauth/meta/callback` (= `META_OAUTH_REDIRECT_URL`), webhook `https://carthedge.in/webhooks/meta` with `META_VERIFY_TOKEN`, subscribe to `messages`.
-- [ ] Deauthorize callback `https://carthedge.in/webhooks/meta/deauthorize`, data-deletion callback `https://carthedge.in/webhooks/meta/data-deletion`.
-- [ ] Record the review screencast: seller connects Instagram → buyer DMs → assistant replies → order summary → "haan" → draft on the AI desk → seller confirms.
-- [ ] Fix the Instagram app name typo `CarthHedge-IG` ("Sync app name").
-- [ ] Graph API: the code defaults to **v25.0**; v21 stops working on 21 Jan 2027 — make sure Render does not pin an old `META_GRAPH_VERSION`.
+- [x] Access verification done and the app **published**.
+- [x] App Review passed for `instagram_business_basic` and `instagram_business_manage_messages`, the two permissions the code asks for. `instagram_business_manage_comments` was not part of it: comment-to-DM is not built, and it needs its own review when it is.
+- [x] Redirect URL, webhook (`messages`), deauthorize and data-deletion callbacks set.
+- [ ] Fix the Instagram app name typo `CarthHedge-IG` ("Sync app name"), if it is still there.
+- [ ] Graph API: the code defaults to **v25.0**; v21 stops working on 21 Jan 2027, so make sure `deploy/.env` does not pin an old `META_GRAPH_VERSION`.
 
 ### A5. AI — paid key and spend caps
 

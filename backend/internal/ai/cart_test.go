@@ -259,6 +259,7 @@ func TestReplyLanguageFollowsTheBuyer(t *testing.T) {
 		"hinglish":           {buyer("pink wali kurti chahiye"), "English", "Hinglish"},
 		"english with me/do": {buyer("Can you send it to me? Do you have M?"), "", "English"},
 		"tanglish":           {buyer("Enna price ah irukku?"), "Tanglish (Tamil in Roman script)", "Tanglish"},
+		"please is both":     {buyer("kurti 999 me de do please"), "Hinglish in Roman script", "Hinglish"},
 		"emoji only":         {buyer("😂😂"), "Hinglish in Roman script", "Hinglish"},
 		"bengali":            {buyer("দাম কত?"), "", "Bengali"},
 	}
@@ -295,6 +296,93 @@ func TestFindByBuyerWords(t *testing.T) {
 	}
 	if _, ok, close := st.find(CartItem{Name: "blue kurti"}); ok || len(close) != 2 {
 		t.Errorf("blue kurti is ambiguous (kurti vs blue saree), want 2 suggestions: ok=%v close=%v", ok, close)
+	}
+}
+
+// "ye wala" was answered with "that is not available": nothing was named, so
+// nothing can be missing. A real name the shop does not sell still is.
+func TestPointingAtAnItemIsNotOutOfStock(t *testing.T) {
+	for said, unclear := range map[string]bool{"ye wala": true, "this one": true, "ये वाला": true, "same": true, "TV": false, "laptop": false, "लैपटॉप": false} {
+		_, _, problems, _ := testStore().check(Cart{Items: []CartItem{{Name: said, Qty: 1}}})
+		if len(problems) != 1 || strings.Contains(problems[0], "cannot tell") != unclear {
+			t.Errorf("%q: unclear should be %v, got %q", said, unclear, problems)
+		}
+	}
+}
+
+// "jhumka aur kurti dono lu to delivery free?" was answered no at ₹2,398 with
+// free delivery above ₹2,000: Go adds it up now, never the model.
+func TestWouldCostAddsUpForTheWriter(t *testing.T) {
+	st := testStore()
+	st.ShippingFee, st.FreeShippingAbove = 5000, 200000
+	both := []CartItem{{ProductID: "kurti", Qty: 1}, {ProductID: "jhumka", Qty: 1}}
+	if got := st.wouldCost(both, ""); got == nil || got["delivery"] != "free" || got["total"] != "₹2,398" {
+		t.Errorf("kurti and jhumka: %v", got)
+	}
+	if got := st.wouldCost(both[:1], ""); got == nil || got["delivery"] != "₹50" || got["total"] != "₹1,549" {
+		t.Errorf("kurti alone: %v", got)
+	}
+	for name, items := range map[string][]CartItem{"nothing": nil, "sold out": {{ProductID: "saree", Qty: 1}}, "unknown": {{Name: "laptop", Qty: 1}}} {
+		if got := st.wouldCost(items, ""); got != nil {
+			t.Errorf("%s must not be priced: %v", name, got)
+		}
+	}
+	st.Products[0].Variants[0].Price = 179900
+	if got := st.wouldCost(both, ""); got != nil {
+		t.Errorf("sizes with their own price have no one total: %v", got)
+	}
+}
+
+func TestIndianDigitsAreCheckedLikeAnyOther(t *testing.T) {
+	for in, want := range map[string]string{"₹৩,৪৯৯": "₹3,499", "₹१,४९९": "₹1,499", "₹௧,௪௯௯": "₹1,499", "₹೧,೪೯೯": "₹1,499", "कुर्ती ₹999": "कुर्ती ₹999"} {
+		if got := tidy(in); got != want {
+			t.Errorf("tidy(%q) = %q, want %q", in, got, want)
+		}
+	}
+	if ok, _ := grounded(tidy("দাম ₹৯৯৯"), `{"price":"₹1,499"}`); ok {
+		t.Error("an invented price in Bengali digits got through")
+	}
+}
+
+// a Hindi buyer's number in Devanagari digits was called incomplete three times
+func TestNumbersTypedInHindiAreRead(t *testing.T) {
+	got := asciiDigits([]ChatLine{{Who: "buyer", Text: "अनीता, ९८७६५४३२१०, कानपुर २०८००५"}})[0].Text
+	if got != "अनीता, 9876543210, कानपुर 208005" {
+		t.Errorf("got %q", got)
+	}
+}
+
+func TestTidyDropsMarkdownLinks(t *testing.T) {
+	if got := tidy("Yahan dekhein: [https://x.test/track](https://x.test/track)"); got != "Yahan dekhein: https://x.test/track" {
+		t.Errorf("got %q", got)
+	}
+	if got := tidy("Ready hai\n" + summaryToken); !strings.Contains(got, summaryToken) {
+		t.Errorf("the summary token went with it: %q", got)
+	}
+}
+
+func TestAlternativesAreOfferedOnlyForItems(t *testing.T) {
+	if s := tellFirst([]string{"the phone number 98765 looks incomplete"}); strings.Contains(s, "alternative") {
+		t.Errorf("a wrong number is no reason to sell something else: %q", s)
+	}
+	if s := tellFirst([]string{"Blue Silk Saree is out of stock"}); !strings.Contains(s, "alternative") {
+		t.Errorf("a sold-out item should get an alternative: %q", s)
+	}
+}
+
+func TestSameAddressBringsNameAndNumber(t *testing.T) {
+	last := &Cart{Name: "Priya", Phone: "9876543210", Address: customer.Address{Line: "45 Civil Lines", City: "Delhi", Pincode: "110054"}}
+	got := sameAsLast(Cart{Address: customer.Address{Line: "45 civil lines"}, Payment: "cod"}, last)
+	if got.Name != "Priya" || got.Phone != "9876543210" || got.Address.Pincode != "110054" || got.Payment != "cod" {
+		t.Errorf("agreeing to the old address should complete it: %+v", got)
+	}
+	for _, c := range []Cart{{}, {Address: customer.Address{Line: "12 MG Road", Pincode: "411001"}}, {Address: customer.Address{Line: "45 Civil Lines", Pincode: "411001"}}} {
+		if got := sameAsLast(c, last); got.Name != "" || got.Phone != "" {
+			t.Errorf("a different or missing address must not pull in old details: %+v", got)
+		}
+	}
+	if got := sameAsLast(Cart{Name: "Ritu", Address: last.Address}, last); got.Name != "Ritu" {
+		t.Errorf("a name they just gave wins, got %q", got.Name)
 	}
 }
 
@@ -534,6 +622,7 @@ func TestSettledOrderIgnoresModelDrift(t *testing.T) {
 		t.Error("a buyer's own change was dropped")
 	}
 	for msg, yes := range map[string]bool{"yes": true, "haan ji confirm kar do 👍": true, "ok yes": true, "ok": true,
+		"yep": true, "Haanji 👍": true, "bilkul, confirm": true,
 		"kitna advance dena hoga?": false, "yes but size S": false, "👍": false} {
 		if got := plainYesRe.MatchString(msg); got != yes {
 			t.Errorf("plainYes(%q) = %v", msg, got)
@@ -558,6 +647,9 @@ func TestPriceAskedAgain(t *testing.T) {
 		{"asked which, asked again", []ChatLine{line("buyer", "price?"), line("shop", "Kis product ka price chahiye?"), line("buyer", "PRICE???")}, true},
 		{"in Hindi", []ChatLine{line("buyer", "इसका दाम?"), line("shop", "Kaunsa wala?"), line("buyer", "कितने का है")}, true},
 		{"we answered", []ChatLine{line("buyer", "price?"), line("shop", "Kurti ₹1,499 ki hai."), line("buyer", "price final?")}, false},
+		{"nudged", []ChatLine{line("buyer", "price"), line("shop", "Kaunsa wala?"), line("buyer", "??"), line("shop", "Kurti ya jhumka?"), line("buyer", "hello??")}, true},
+		{"nudge about something else", []ChatLine{line("buyer", "COD hai?"), line("shop", "Ji hai, kya chahiye?"), line("buyer", "??")}, false},
+		{"hello to start", []ChatLine{line("shop", "Welcome, kya chahiye?"), line("buyer", "hello")}, false},
 		{"another question now", []ChatLine{line("buyer", "price?"), line("shop", "Kaunsa wala?"), line("buyer", "COD hai?")}, false},
 	}
 	for _, c := range cases {

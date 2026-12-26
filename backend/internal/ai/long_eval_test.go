@@ -20,8 +20,6 @@ import (
 	"sync"
 	"testing"
 	"time"
-
-	"carthedge/internal/config"
 )
 
 type longChat struct {
@@ -41,11 +39,8 @@ var (
 
 func TestLongEval(t *testing.T) {
 	loadDotEnv()
-	cfg := &config.Config{AIProvider: os.Getenv("AI_PROVIDER"), OpenAIKey: os.Getenv("OPENAI_API_KEY"),
-		OpenAIModel: os.Getenv("OPENAI_MODEL"), OpenAIBase: "https://api.openai.com/v1",
-		GeminiKey: os.Getenv("GEMINI_API_KEY"), GeminiModel: os.Getenv("GEMINI_MODEL"), GeminiFallbackModel: os.Getenv("GEMINI_FALLBACK_MODEL")}
 	log := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelWarn}))
-	client := NewClient(cfg, log)
+	client := evalClient(t, log)
 	if !client.Configured() {
 		t.Skip("no AI key configured")
 	}
@@ -347,6 +342,14 @@ func TestLongEval(t *testing.T) {
 					known := map[int]bool{}
 					for _, a := range amounts(svc.facts(TurnInput{Store: st, Transcript: shown, Orders: orders}, res.Cart, res.Quote, nil, nil)) {
 						known[a] = true
+					}
+					// or what two of its products come to, which Go adds up when asked
+					for i, p := range st.Products {
+						for _, q := range st.Products[:i] {
+							for _, a := range amounts(fmt.Sprint(st.wouldCost([]CartItem{{ProductID: p.ID, Qty: 1}, {ProductID: q.ID, Qty: 1}}, ""))) {
+								known[a] = true
+							}
+						}
 					}
 					for _, a := range amounts(wrote) {
 						if !known[a] {

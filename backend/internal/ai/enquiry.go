@@ -178,6 +178,13 @@ var (
 	phoneQuestionRe = regexp.MustCompile(`^(your |contact |mobile |phone |whatsapp |aapka )?(phone|mobile|number|phone number|mobile number|contact number|whatsapp number)$`)
 )
 
+// asksContact reports a detail that is only the buyer's name or number, in
+// our words or the seller's ("Your name").
+func asksContact(label string) bool {
+	l := strings.ToLower(strings.TrimSpace(label))
+	return nameQuestionRe.MatchString(l) || phoneQuestionRe.MatchString(l)
+}
+
 // contactAnswer is the buyer's name or number for a question that only asks
 // for that, or "".
 func contactAnswer(label string, c Cart, contactPhone string) string {

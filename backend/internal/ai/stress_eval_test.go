@@ -22,7 +22,6 @@ import (
 	"testing"
 	"unicode"
 
-	"carthedge/internal/config"
 	"carthedge/internal/customer"
 	"carthedge/internal/enquiry"
 	"carthedge/internal/product"
@@ -102,11 +101,8 @@ func writerText(msgs []string) string {
 
 func TestStressEval(t *testing.T) {
 	loadDotEnv()
-	cfg := &config.Config{AIProvider: os.Getenv("AI_PROVIDER"), OpenAIKey: os.Getenv("OPENAI_API_KEY"),
-		OpenAIModel: os.Getenv("OPENAI_MODEL"), OpenAIBase: "https://api.openai.com/v1",
-		GeminiKey: os.Getenv("GEMINI_API_KEY"), GeminiModel: os.Getenv("GEMINI_MODEL"), GeminiFallbackModel: os.Getenv("GEMINI_FALLBACK_MODEL")}
 	log := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelWarn}))
-	client := NewClient(cfg, log)
+	client := evalClient(t, log)
 	if !client.Configured() {
 		t.Skip("no AI key configured")
 	}

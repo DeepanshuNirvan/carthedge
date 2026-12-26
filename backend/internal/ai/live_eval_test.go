@@ -18,16 +18,13 @@ import (
 	"sync"
 	"testing"
 
-	"carthedge/internal/config"
 	"carthedge/internal/product"
 )
 
 func TestLiveEval(t *testing.T) {
 	loadDotEnv()
-	cfg := &config.Config{AIProvider: os.Getenv("AI_PROVIDER"), OpenAIKey: os.Getenv("OPENAI_API_KEY"),
-		OpenAIModel: os.Getenv("OPENAI_MODEL"), OpenAIBase: "https://api.openai.com/v1"}
 	log := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelWarn}))
-	client := NewClient(cfg, log)
+	client := evalClient(t, log)
 	if !client.Configured() {
 		t.Skip("no AI key configured")
 	}

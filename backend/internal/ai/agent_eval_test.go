@@ -15,9 +15,12 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"os"
 	"regexp"
+	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -72,6 +75,60 @@ func loadDotEnv() {
 	}
 }
 
+// evalMeter counts what an eval run spends and refuses calls past its cap, so
+// a run can never empty the live key.
+type evalMeter struct {
+	max                    int64
+	calls, in, cached, out atomic.Int64
+	totalMs, slowestMs     atomic.Int64
+}
+
+func (m *evalMeter) RoundTrip(r *http.Request) (*http.Response, error) {
+	if m.calls.Add(1) > m.max {
+		return nil, fmt.Errorf("eval call cap of %d reached (EVAL_MAX_CALLS)", m.max)
+	}
+	start := time.Now()
+	resp, err := http.DefaultTransport.RoundTrip(r)
+	ms := time.Since(start).Milliseconds()
+	m.totalMs.Add(ms)
+	for old := m.slowestMs.Load(); ms > old && !m.slowestMs.CompareAndSwap(old, ms); old = m.slowestMs.Load() {
+	}
+	return resp, err
+}
+
+// evalClient is the model under test, set up the way production is (reasoning
+// effort included). EVAL_MAX_CALLS (default 300) caps the run. A named provider
+// runs alone: a failover would hide that the model under test failed.
+func evalClient(t *testing.T, log *slog.Logger) *Client {
+	cfg := &config.Config{AIProvider: os.Getenv("AI_PROVIDER"), OpenAIKey: os.Getenv("OPENAI_API_KEY"),
+		OpenAIModel: os.Getenv("OPENAI_MODEL"), OpenAIBase: "https://api.openai.com/v1", OpenAIReasoning: os.Getenv("OPENAI_REASONING_EFFORT"),
+		GeminiKey: os.Getenv("GEMINI_API_KEY"), GeminiModel: os.Getenv("GEMINI_MODEL"), GeminiFallbackModel: os.Getenv("GEMINI_FALLBACK_MODEL")}
+	switch cfg.AIProvider {
+	case "openai":
+		cfg.GeminiKey = ""
+	case "gemini":
+		cfg.OpenAIKey = ""
+	}
+	m := &evalMeter{max: 300}
+	if n, err := strconv.ParseInt(os.Getenv("EVAL_MAX_CALLS"), 10, 64); err == nil {
+		m.max = n
+	}
+	c := NewClient(cfg, log)
+	c.hc.Transport = m
+	c.usage = func(_ context.Context, _ string, u tokens) {
+		m.in.Add(int64(u.in))
+		m.cached.Add(int64(u.cached))
+		m.out.Add(int64(u.out))
+	}
+	t.Cleanup(func() {
+		if n := m.calls.Load(); n > 0 {
+			t.Logf("SPEND %s: %d calls, %d tokens in (%d cached), %d out, avg %d ms, slowest %d ms",
+				cfg.OpenAIModel, n, m.in.Load(), m.cached.Load(), m.out.Load(), m.totalMs.Load()/n, m.slowestMs.Load())
+		}
+	})
+	return c
+}
+
 func evalStore() Store {
 	st := testStore()
 	st.Notes = "Delivery in 4-6 working days across India. Exchange within 7 days for size issues, no cash refunds. Kurtis are pure cotton chikankari, true to size."
@@ -119,11 +176,8 @@ func saysTaken(reply string) bool {
 
 func TestAgentEval(t *testing.T) {
 	loadDotEnv()
-	cfg := &config.Config{AIProvider: os.Getenv("AI_PROVIDER"), OpenAIKey: os.Getenv("OPENAI_API_KEY"),
-		OpenAIModel: os.Getenv("OPENAI_MODEL"), OpenAIBase: "https://api.openai.com/v1",
-		GeminiKey: os.Getenv("GEMINI_API_KEY"), GeminiModel: os.Getenv("GEMINI_MODEL"), GeminiFallbackModel: os.Getenv("GEMINI_FALLBACK_MODEL")}
 	log := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelWarn}))
-	client := NewClient(cfg, log)
+	client := evalClient(t, log)
 	if !client.Configured() {
 		t.Skip("no AI key configured")
 	}

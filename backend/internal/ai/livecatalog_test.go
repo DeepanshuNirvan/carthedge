@@ -110,6 +110,23 @@ func TestAnyLiveChangeReopensAShownSummary(t *testing.T) {
 	}
 }
 
+// What a yes to the summary does, whatever the model makes of it.
+func TestOnlyACleanYesPlacesTheOrder(t *testing.T) {
+	for said, want := range map[string]Action{"yep": ActPlace, "haan ji 👍": ActPlace, "ok done": ActPlace,
+		"haan but agar kal tak aa jaye to hi": ActReply, "yes if delivery is free": ActReply, "हाँ लेकिन कल तक चाहिए": ActReply, "cod": ActReply} {
+		in := shownSummary(testStore())
+		in.Transcript[1].Text = said
+		read := in.Cart
+		if want == ActPlace {
+			read.Address.Line = "45 Civil Lines, Delhi" // the model "tidies" the address while it reads a yes
+		}
+		res, err := (&script{read: Understanding{Intent: "confirm", Confirmed: true, Cart: read}}).service(t).Turn(context.Background(), in)
+		if err != nil || res.Action != want {
+			t.Errorf("%q: got %s, want %s (%v)", said, res.Action, want, err)
+		}
+	}
+}
+
 // Gone, then back: the news is told once, and a restocked item sells again.
 func TestStockGoesAndComesBack(t *testing.T) {
 	st := testStore()

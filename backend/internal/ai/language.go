@@ -42,11 +42,12 @@ func init() {
 }
 
 // englishWords are function words a buyer writing English cannot avoid —
-// minus the ones romanised Hindi shares: "kar do", "chahiye the", "phir to".
+// minus the ones romanised Hindi shares: "kar do", "chahiye the", "phir to",
+// "999 me de do please".
 var englishWords = map[string]bool{}
 
 func init() {
-	for _, w := range strings.Fields(`is are does you your can could would what how when where please i my have has
+	for _, w := range strings.Fields(`is are does you your can could would what how when where i my have has
 		will it this that of and for with there any am was`) {
 		englishWords[w] = true
 	}

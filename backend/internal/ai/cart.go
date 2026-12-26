@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -119,6 +120,9 @@ func (st Store) check(c Cart) (Cart, Quote, []string, []string) {
 			case len(close) > 0:
 				problems = append(problems, fmt.Sprintf("not sure which product %q means — closest: %s. Ask which one they want",
 					it.Name, strings.Join(close, ", ")))
+			case it.Name != "" && onlyPoints(it.Name):
+				// "ye wala", "this one": we cannot tell, which is not "we don't have it"
+				problems = append(problems, fmt.Sprintf("we cannot tell which product they mean by %q; ask for its name or colour, and do not say it is unavailable", it.Name))
 			case it.Name != "":
 				problems = append(problems, it.Name+" is not available at this shop now")
 			}
@@ -266,6 +270,54 @@ func (st Store) check(c Cart) (Cart, Quote, []string, []string) {
 	return c, q, problems, missing
 }
 
+// wouldCost prices what a buyer asks about before picking it ("dono lu to
+// delivery free?"). Adding up is never left to the writer: its right total was
+// refused as an amount nobody gave it, and the rewrite said the opposite. nil
+// when there is no one exact answer: a service, something sold out, or an
+// option with its own price still to choose.
+func (st Store) wouldCost(items []CartItem, payment string) map[string]any {
+	items = slices.Clone(items)
+	for i, it := range items {
+		p, ok, _ := st.find(it)
+		if !ok || p.IsService() {
+			return nil
+		}
+		if it.Variant == "" {
+			items[i].Variant = onePrice(p)
+		}
+	}
+	_, q, problems, _ := st.check(Cart{Items: items, Payment: payment})
+	if len(items) == 0 || len(problems) > 0 || len(q.Lines) != len(items) {
+		return nil
+	}
+	var names []string
+	for _, l := range q.Lines {
+		names = append(names, fmt.Sprintf("%d × %s", l.Qty, l.Name))
+	}
+	delivery := "free"
+	if q.Shipping > 0 {
+		delivery = inr(q.Shipping)
+	}
+	return map[string]any{"items": strings.Join(names, " + "), "subtotal": inr(q.Subtotal), "delivery": delivery, "total": inr(q.Total)}
+}
+
+// onePrice is an option in stock that stands for all of them because they cost
+// the same, or "".
+func onePrice(p product.Product) string {
+	name, price := "", -1
+	for _, v := range p.Variants {
+		if !v.Stocked() {
+			continue
+		}
+		if name == "" {
+			name, price = v.Name, v.Price
+		} else if v.Price != price {
+			return ""
+		}
+	}
+	return name
+}
+
 func (st Store) payOptions(codAllowed bool) string {
 	var opts []string
 	if st.CodEnabled && codAllowed {
@@ -348,12 +400,30 @@ func (st Store) find(it CartItem) (p product.Product, ok bool, close []string) {
 // fillers carry no product meaning in how buyers describe what they want.
 var fillers = map[string]bool{"wali": true, "wala": true, "wale": true, "chahiye": true, "chaiye": true, "the": true,
 	"and": true, "for": true, "size": true, "want": true, "need": true, "please": true, "plz": true, "mujhe": true,
-	"yeh": true, "woh": true, "vali": true, "vala": true, "one": true, "this": true, "that": true}
+	"yeh": true, "woh": true, "vali": true, "vala": true, "one": true, "this": true, "that": true, "same": true, "wahi": true, "yahi": true,
+	"वाला": true, "वाली": true, "वाले": true, "चाहिए": true, "मुझे": true, "यही": true, "वही": true}
+
+// pointers are the words too short for keywords to see that name no product.
+var pointers = map[string]bool{"ye": true, "wo": true, "it": true, "a": true, "ek": true, "ये": true, "यह": true, "वो": true, "वह": true, "एक": true}
+
+// onlyPoints reports a description that names nothing ("ye wala", "this one"),
+// unlike a short product name the shop may simply not have ("TV").
+func onlyPoints(s string) bool {
+	for _, w := range strings.Fields(strings.ToLower(s)) {
+		if w = strings.Trim(w, ".,!?"); w != "" && !fillers[w] && !pointers[w] {
+			return false
+		}
+	}
+	return true
+}
 
 // keywords are the meaningful words of a product description, lowercased.
 func keywords(s string) []string {
 	var out []string
-	for _, w := range strings.FieldsFunc(strings.ToLower(s), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) }) {
+	for _, w := range strings.FieldsFunc(strings.ToLower(s), func(r rune) bool {
+		// vowel signs are marks, not letters: without them "कुर्ती" is no word at all
+		return !unicode.IsLetter(r) && !unicode.IsMark(r) && !unicode.IsDigit(r)
+	}) {
 		if len([]rune(w)) >= 3 && !fillers[w] {
 			out = append(out, w)
 		}
