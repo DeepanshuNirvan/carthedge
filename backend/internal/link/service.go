@@ -1,6 +1,7 @@
 package link
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -9,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"carthedge/internal/audit"
 	"carthedge/internal/httpx"
 	"carthedge/internal/product"
 	"carthedge/internal/secure"
@@ -189,13 +191,17 @@ func (s *Service) List(ctx context.Context, bizID, bizCode string, limit, offset
 }
 
 func (s *Service) SetActive(ctx context.Context, bizID, id string, active bool) error {
-	ct, err := s.pool.Exec(ctx, `update order_links set active=$3 where id=$1 and business_id=$2`, id, bizID, active)
+	var title, token string
+	err := s.pool.QueryRow(ctx, `update order_links set active=$3 where id=$1 and business_id=$2 returning title, token`,
+		id, bizID, active).Scan(&title, &token)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrNotFound
+	}
 	if err != nil {
 		return err
 	}
-	if ct.RowsAffected() == 0 {
-		return ErrNotFound
-	}
+	audit.Target(ctx, id, cmp.Or(title, token))
+	audit.Note(ctx, "on", active)
 	return nil
 }
 

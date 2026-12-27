@@ -14,6 +14,7 @@ import (
 	"carthedge/internal/middleware"
 	"carthedge/internal/notify"
 	"carthedge/internal/shop"
+	"carthedge/internal/team"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -38,7 +39,17 @@ type Alert struct {
 	Path  string // where it opens in the app, e.g. /app/orders?order=<id>
 }
 
-// Seller sends an alert in the background on the owner's chosen channels.
+// heardBy is the switch a helper needs to get each alert on their phone. The
+// kinds not here (the plan running out, say) go to the owner and admins.
+var heardBy = map[string]string{
+	"newOrder": "orders", "returnRequested": "orders", "orderCancelled": "orders", "addressChanged": "orders",
+	"upiClaim": "payments", "duplicatePayment": "payments",
+	"chatHandoff": "chats", "chatQuestion": "chats", "newEnquiry": "chats",
+	"waitlist": "customers", "broadcastStopped": "offers",
+}
+
+// Seller sends an alert in the background: on the owner's chosen channels, and
+// as a phone notification to each helper it concerns.
 func (s *Service) Seller(bizID string, a Alert) {
 	s.notify.Async("alert:"+a.Kind, func() error {
 		ctx := context.Background()
@@ -58,16 +69,22 @@ func (s *Service) Seller(bizID string, a Alert) {
 		if prefs.EmailOn() && email != "" {
 			errs = append(errs, s.notify.Email(email, a.Title, "Hi "+owner+",\n\n"+a.Body+"\n\nOpen it here: "+link+"\n\nCartHedge"))
 		}
-		if prefs.PushOn() {
-			s.pushAll(ctx, bizID, a)
-		}
+		s.pushAll(ctx, bizID, a, prefs.PushOn(), "")
 		return errors.Join(errs...)
 	})
 }
 
-// pushAll reaches every device the seller enabled; dead subscriptions are dropped.
-func (s *Service) pushAll(ctx context.Context, bizID string, a Alert) int {
-	rows, err := s.pool.Query(ctx, `select id, endpoint, p256dh, auth from push_subscriptions where business_id=$1`, bizID)
+// pushAll reaches the devices that turned notifications on: the owner's (when
+// they want pushes at all) and those of helpers this alert concerns, each only
+// while the login it was turned on in lives. session narrows it to one login's
+// device. Dead subscriptions are dropped.
+func (s *Service) pushAll(ctx context.Context, bizID string, a Alert, ownerWants bool, session string) int {
+	rows, err := s.pool.Query(ctx, `select ps.id, ps.endpoint, ps.p256dh, ps.auth from push_subscriptions ps
+		left join staff s on s.id = ps.person `+team.PlanJoin+`
+		where ps.business_id=$1 and ($4 = '' or ps.session_id::text = $4)
+		and (ps.session_id is null or exists (select 1 from login_sessions l where l.person = ps.person and l.id = ps.session_id))
+		and case when s.id is null then $2 else not s.paused and not (`+team.OverSQL+`) and ($4 <> '' or s.role = 'admin' or $3 = any(s.perms)) end`,
+		bizID, ownerWants, heardBy[a.Kind], session)
 	if err != nil {
 		return 0
 	}
@@ -130,16 +147,25 @@ func (s *Service) Subscribe(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	bizID := middleware.BusinessID(r.Context())
+	p := middleware.Who(r.Context())
+	var session any
+	if p.SessionID != "" {
+		session = p.SessionID
+	}
+	// ones left by logins that have ended do not count against the limit
 	var count int
-	s.pool.QueryRow(r.Context(), `select count(*) from push_subscriptions where business_id=$1 and endpoint<>$2`,
+	s.pool.QueryRow(r.Context(), `with gone as (delete from push_subscriptions ps where business_id=$1 and session_id is not null
+			and not exists (select 1 from login_sessions l where l.person = ps.person and l.id = ps.session_id) returning id)
+		select count(*) from push_subscriptions where business_id=$1 and endpoint<>$2 and id not in (select id from gone)`,
 		bizID, in.Endpoint).Scan(&count)
-	if count >= 20 {
-		httpx.Err(w, http.StatusBadRequest, "notifications are on for 20 devices already. Turn one off first")
+	if count >= 40 {
+		httpx.Err(w, http.StatusBadRequest, "notifications are on for 40 devices already. Turn one off first")
 		return
 	}
-	if _, err := s.pool.Exec(r.Context(), `insert into push_subscriptions (business_id, endpoint, p256dh, auth)
-		values ($1,$2,$3,$4) on conflict (endpoint) do update set business_id=excluded.business_id,
-		p256dh=excluded.p256dh, auth=excluded.auth`, bizID, in.Endpoint, in.Keys.P256dh, in.Keys.Auth); err != nil {
+	if _, err := s.pool.Exec(r.Context(), `insert into push_subscriptions (business_id, endpoint, p256dh, auth, person, session_id)
+		values ($1,$2,$3,$4,$5,$6) on conflict (endpoint) do update set business_id=excluded.business_id,
+		p256dh=excluded.p256dh, auth=excluded.auth, person=excluded.person, session_id=excluded.session_id`,
+		bizID, in.Endpoint, in.Keys.P256dh, in.Keys.Auth, p.ID(bizID), session); err != nil {
 		httpx.Err(w, http.StatusInternalServerError, "could not save the subscription")
 		return
 	}
@@ -158,9 +184,12 @@ func (s *Service) Unsubscribe(w http.ResponseWriter, r *http.Request) {
 	httpx.OK(w, httpx.M{"ok": true})
 }
 
-// Test sends a sample notification to every device, so the seller sees it work.
+// Test sends a sample notification to the caller, so they see it work. A login
+// from before team logins has no name of its own, so it reaches the owner's
+// devices.
 func (s *Service) Test(w http.ResponseWriter, r *http.Request) {
 	sent := s.pushAll(r.Context(), middleware.BusinessID(r.Context()), Alert{Kind: "test",
-		Title: "Notifications are on", Body: "New orders, returns and chats that need you will show up here.", Path: "/app/orders"})
+		Title: "Notifications are on", Body: "New orders, returns and chats that need you will show up here.", Path: "/app/orders"},
+		true, middleware.Who(r.Context()).SessionID)
 	httpx.OK(w, httpx.M{"sent": sent})
 }

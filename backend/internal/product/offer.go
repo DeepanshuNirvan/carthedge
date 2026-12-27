@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"carthedge/internal/audit"
 	"carthedge/internal/httpx"
 
 	"github.com/jackc/pgx/v5"
@@ -28,6 +29,7 @@ type Offer struct {
 	MaxPerCustomer int  `json:"maxPerCustomer"` // orders per buyer
 	FirstOrderOnly bool `json:"firstOrderOnly"`
 	Uses           int  `json:"uses"` // orders that used it, cancelled ones excluded
+	Rev            *int `json:"rev"`  // the version an edit was made on (see Product.Rev)
 }
 
 func (in *Offer) validate() (productIDs, expiresAt any, err error) {
@@ -76,9 +78,9 @@ func (s *Service) CreateOffer(ctx context.Context, bizID string, in Offer) (*Off
 	}
 	err = s.pool.QueryRow(ctx, `insert into offers (business_id, code, kind, value, min_amount, product_ids, active, expires_at,
 		max_discount, max_uses, max_per_customer, first_order_only)
-		values ($1,$2,$3,$4,$5,$6::jsonb,true,$7,$8,$9,$10,$11) returning id`,
+		values ($1,$2,$3,$4,$5,$6::jsonb,true,$7,$8,$9,$10,$11) returning id, rev`,
 		bizID, in.Code, in.Kind, in.Value, in.MinAmount, productIDs, expiresAt,
-		in.MaxDiscount, in.MaxUses, in.MaxPerCustomer, in.FirstOrderOnly).Scan(&in.ID)
+		in.MaxDiscount, in.MaxUses, in.MaxPerCustomer, in.FirstOrderOnly).Scan(&in.ID, &in.Rev)
 	if err != nil {
 		if strings.Contains(err.Error(), "offers_business_id_code_key") {
 			return nil, errors.New("offer code already exists")
@@ -86,6 +88,7 @@ func (s *Service) CreateOffer(ctx context.Context, bizID string, in Offer) (*Off
 		return nil, err
 	}
 	in.Active = true
+	audit.Target(ctx, in.ID, in.Code)
 	return &in, nil
 }
 
@@ -108,39 +111,70 @@ func (s *Service) UpdateOffer(ctx context.Context, bizID, id string, in Offer) e
 	if err != nil {
 		return err
 	}
+	was, _ := s.offer(ctx, bizID, id)
 	ct, err := s.pool.Exec(ctx, `update offers set code=$3, kind=$4, value=$5, min_amount=$6, product_ids=$7::jsonb,
-		expires_at=$8, max_discount=$9, max_uses=$10, max_per_customer=$11, first_order_only=$12, active=$13
-		where id=$1 and business_id=$2`, id, bizID, in.Code, in.Kind, in.Value, in.MinAmount, productIDs, expiresAt,
-		in.MaxDiscount, in.MaxUses, in.MaxPerCustomer, in.FirstOrderOnly, in.Active)
+		expires_at=$8, max_discount=$9, max_uses=$10, max_per_customer=$11, first_order_only=$12, active=$13, rev=rev+1
+		where id=$1 and business_id=$2 and ($14::int is null or rev=$14)`, id, bizID, in.Code, in.Kind, in.Value, in.MinAmount, productIDs, expiresAt,
+		in.MaxDiscount, in.MaxUses, in.MaxPerCustomer, in.FirstOrderOnly, in.Active, in.Rev)
 	if err != nil {
 		if strings.Contains(err.Error(), "offers_business_id_code_key") {
 			return errors.New("offer code already exists")
 		}
 		return err
 	}
-	if ct.RowsAffected() == 0 {
-		return errors.New("offer not found")
-	}
-	return nil
-}
-
-func (s *Service) DeleteOffer(ctx context.Context, bizID, id string) error {
-	ct, err := s.pool.Exec(ctx, `delete from offers where id=$1 and business_id=$2`, id, bizID)
+	now, err := s.offer(ctx, bizID, id)
 	if err != nil {
 		return err
 	}
 	if ct.RowsAffected() == 0 {
-		return errors.New("offer not found")
+		return httpx.Changed(audit.LastBy(ctx, s.pool, bizID, id) + " changed this offer while you were editing it")
 	}
+	audit.Target(ctx, id, now.Code)
+	audit.Changes(ctx, was, now, "code", "kind", "value", "minAmount", "productIds", "expiresAt", "maxDiscount", "maxUses",
+		"maxPerCustomer", "firstOrderOnly", "active")
 	return nil
 }
 
+func (s *Service) DeleteOffer(ctx context.Context, bizID, id string) error {
+	return offerNamed(ctx, id, s.pool.QueryRow(ctx, `delete from offers where id=$1 and business_id=$2 returning code`, id, bizID))
+}
+
+// offerNamed finishes a one-row write that returns the offer's code.
+func offerNamed(ctx context.Context, id string, row pgx.Row) error {
+	var code string
+	if err := row.Scan(&code); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return errOfferGone
+		}
+		return err
+	}
+	audit.Target(ctx, id, code)
+	return nil
+}
+
+var errOfferGone = errors.New("offer not found")
+
+func (s *Service) offer(ctx context.Context, bizID, id string) (*Offer, error) {
+	list, err := s.offers(ctx, `f.business_id=$1 and f.id=$2`, bizID, id)
+	if err != nil {
+		return nil, err
+	}
+	if len(list) == 0 {
+		return nil, errOfferGone
+	}
+	return &list[0], nil
+}
+
 func (s *Service) ListOffers(ctx context.Context, bizID string) ([]Offer, error) {
+	return s.offers(ctx, `f.business_id=$1`, bizID)
+}
+
+func (s *Service) offers(ctx context.Context, where string, args ...any) ([]Offer, error) {
 	rows, err := s.pool.Query(ctx, `select f.id, f.code, f.kind, f.value, f.min_amount, f.product_ids, f.active,
 		coalesce(to_char(f.expires_at, 'YYYY-MM-DD"T"HH24:MI:SS"Z"'), ''),
-		f.max_discount, f.max_uses, f.max_per_customer, f.first_order_only,
+		f.max_discount, f.max_uses, f.max_per_customer, f.first_order_only, f.rev,
 		(select count(*) from orders o where o.business_id = f.business_id and o.offer_code = f.code and o.status <> 'cancelled')
-		from offers f where f.business_id=$1 order by f.created_at desc`, bizID)
+		from offers f where `+where+` order by f.created_at desc`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -150,7 +184,7 @@ func (s *Service) ListOffers(ctx context.Context, bizID string) ([]Offer, error)
 		var o Offer
 		var productIDs []byte
 		if err := rows.Scan(&o.ID, &o.Code, &o.Kind, &o.Value, &o.MinAmount, &productIDs, &o.Active, &o.ExpiresAt,
-			&o.MaxDiscount, &o.MaxUses, &o.MaxPerCustomer, &o.FirstOrderOnly, &o.Uses); err != nil {
+			&o.MaxDiscount, &o.MaxUses, &o.MaxPerCustomer, &o.FirstOrderOnly, &o.Rev, &o.Uses); err != nil {
 			return nil, err
 		}
 		if productIDs != nil {
@@ -162,14 +196,9 @@ func (s *Service) ListOffers(ctx context.Context, bizID string) ([]Offer, error)
 }
 
 func (s *Service) SetOfferActive(ctx context.Context, bizID, id string, active bool) error {
-	ct, err := s.pool.Exec(ctx, `update offers set active=$3 where id=$1 and business_id=$2`, id, bizID, active)
-	if err != nil {
-		return err
-	}
-	if ct.RowsAffected() == 0 {
-		return errors.New("offer not found")
-	}
-	return nil
+	audit.Note(ctx, "on", active)
+	return offerNamed(ctx, id, s.pool.QueryRow(ctx, `update offers set active=$3, rev=rev+1 where id=$1 and business_id=$2 returning code`,
+		id, bizID, active))
 }
 
 // ApplyOffer computes the discount (paise) for a cart and buyer, validating

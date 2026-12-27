@@ -1,5 +1,7 @@
 import { Lock } from 'lucide-react';
 import { useBusiness, useUpdateBusiness, useUpdateSettings } from '@/api/business';
+import { isConflict } from '@/api/http';
+import { ConflictDialog } from '../shell/ConflictDialog';
 import { useCan } from '@/api/plans';
 import type { CheckoutRules } from '@/api/types';
 import { toast } from '@/store/ui';
@@ -25,7 +27,7 @@ function describe(kind: string, value: number, max: number, floor: number, what:
  * server prices every order with these; checkout shows the same numbers.
  */
 export function CheckoutCharges() {
-  const { data: business } = useBusiness();
+  const { data: business, refetch } = useBusiness();
   const saveRules = useUpdateSettings('checkout');
   const savePolicies = useUpdateSettings('policies');
   const saveBusiness = useUpdateBusiness();
@@ -35,22 +37,31 @@ export function CheckoutCharges() {
     freeShippingAbove: business.freeShippingAbove,
     codMaxOrder: business.policies.codMaxOrder,
   };
-  const { draft, update, saved } = useDraft<Draft>(source);
+  const { draft, update, saved, reset, rev } = useDraft<Draft>(source, business && `${business.revs.checkout} ${business.revs.policies}`);
   if (!business || !draft) return null;
   const fee = draft.codFee;
   const disc = draft.prepaidDiscount;
+  const closeConflict = () => {
+    saveRules.reset();
+    savePolicies.reset();
+  };
   const busy = saveRules.isPending || savePolicies.isPending || saveBusiness.isPending;
 
-  const onSave = async () => {
+  const onSave = async (over?: boolean) => {
     try {
       const { freeShippingAbove, codMaxOrder, ...rules } = draft;
-      await saveRules.mutateAsync(rules);
-      if (codMaxOrder !== business.policies.codMaxOrder) await savePolicies.mutateAsync({ ...business.policies, codMaxOrder });
+      const [rulesRev, policiesRev] = over ? [] : (rev() ?? '').split(' ');
+      await saveRules.mutateAsync({ doc: rules, rev: rulesRev });
+      if (codMaxOrder !== business.policies.codMaxOrder) {
+        // saved over a colleague's policies, only the COD limit is ours
+        const policies = (over && (await refetch()).data?.policies) || business.policies;
+        await savePolicies.mutateAsync({ doc: { ...policies, codMaxOrder }, rev: policiesRev });
+      }
       if (freeShippingAbove !== business.freeShippingAbove) await saveBusiness.mutateAsync({ freeShippingAbove });
       saved();
       toast('success', 'Checkout charges saved', 'New orders are priced with them from now.');
     } catch (e) {
-      toast('error', 'Could not save', e instanceof Error ? e.message : undefined);
+      if (!isConflict(e)) toast('error', 'Could not save', e instanceof Error ? e.message : undefined);
     }
   };
 
@@ -133,9 +144,21 @@ export function CheckoutCharges() {
           </p>
         )}
 
-        <Button className="self-start" loading={busy} onClick={onSave}>
+        <Button className="self-start" loading={busy} onClick={() => onSave()}>
           Save charges
         </Button>
+        <ConflictDialog
+          error={saveRules.error ?? savePolicies.error}
+          onClose={closeConflict}
+          onOverwrite={() => {
+            closeConflict();
+            void onSave(true);
+          }}
+          onLoadLatest={() => {
+            closeConflict();
+            reset();
+          }}
+        />
       </div>
     </Card>
   );

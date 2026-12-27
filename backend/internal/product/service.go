@@ -1,6 +1,7 @@
 package product
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -14,6 +15,7 @@ import (
 	"time"
 
 	"carthedge/internal/alert"
+	"carthedge/internal/audit"
 	"carthedge/internal/httpx"
 	"carthedge/internal/notify"
 	"carthedge/internal/shop"
@@ -34,6 +36,8 @@ type Variant struct {
 	Sku      string   `json:"sku"`
 	InStock  *bool    `json:"inStock"`  // omitted = in stock
 	StockQty *int     `json:"stockQty"` // omitted = untracked
+	// StockWas is the count an edit was typed over (see Input.StockWas)
+	StockWas *int `json:"stockWas,omitempty"`
 }
 
 func (v Variant) Qty() int {
@@ -79,6 +83,7 @@ type Product struct {
 	PriceUnit string     `json:"priceUnit"` // "per person"; services only
 	Ask       []Question `json:"ask"`       // what the assistant finds out before an enquiry is handed over
 	CreatedAt string     `json:"createdAt"`
+	Rev       int        `json:"rev"` // goes up with every edit; an edit says which one it was made on
 }
 
 // Legal is what India's e-commerce and packaged-goods rules ask a listing to
@@ -213,6 +218,12 @@ type Input struct {
 	PriceKind string     `json:"priceKind"`
 	PriceUnit *string    `json:"priceUnit"`
 	Ask       []Question `json:"ask"`
+	// Rev is the version on the editor's screen: one saved since then is not
+	// overwritten unseen. Omitted (a sheet, a program) = no check.
+	Rev *int `json:"rev"`
+	// StockWas is the count on the editor's screen, sent with a new one: an
+	// order that came in meanwhile must not be counted back into stock
+	StockWas *int `json:"stockWas"`
 }
 
 // qty resolves the tracked quantity; an omitted or negative value (the API
@@ -409,24 +420,27 @@ func (s *Service) Create(ctx context.Context, bizID string, in Input) (*Product,
 	if err := tx.Commit(ctx); err != nil {
 		return nil, err
 	}
+	audit.Target(ctx, id, in.Name)
 	return s.Get(ctx, bizID, id)
 }
 
+// logged are the product fields whose change the shop's activity log keeps.
+var logged = []string{"name", "price", "comparePrice", "resellerPrice", "stockQty", "inStock", "sku", "description", "category",
+	"images", "variants", "options", "details", "trending", "mrp", "hsn", "gstRate", "kind", "priceKind", "priceUnit", "ask",
+	"sizeChart", "originCountry", "manufacturer"}
+
 func (s *Service) Update(ctx context.Context, bizID, id string, in Input) (*Product, error) {
-	var wasInStock bool
-	var storedMRP int
-	var kind, priceKind string
-	if err := s.pool.QueryRow(ctx, `select `+SellableSQL+`, mrp, kind, price_kind from products p where id=$1 and business_id=$2 and active`,
-		id, bizID).Scan(&wasInStock, &storedMRP, &kind, &priceKind); err != nil {
-		return nil, ErrNotFound
+	was, err := s.Get(ctx, bizID, id)
+	if err != nil {
+		return nil, err
 	}
 	// an edit that does not say what the item is (a stock sheet, an older
 	// client) keeps what it was
-	in.defaults(kind, priceKind)
+	in.defaults(was.Kind, was.PriceKind)
 	if err := in.validate(); err != nil {
 		return nil, err
 	}
-	mrp := storedMRP
+	mrp := was.MRP
 	if in.MRP != nil {
 		mrp = *in.MRP
 	}
@@ -441,7 +455,7 @@ func (s *Service) Update(ctx context.Context, bizID, id string, in Input) (*Prod
 	defer tx.Rollback(ctx)
 
 	// an explicit toggle wins; a given count decides (0 = out); neither keeps it
-	_, err = tx.Exec(ctx, `update products set name=$3, description=$4, category=$5, price=$6, reseller_price=$7,
+	ct, err := tx.Exec(ctx, `update products set name=$3, description=$4, category=$5, price=$6, reseller_price=$7,
 		compare_price=$8, sku=$9, images=coalesce($10::jsonb, images),
 		in_stock = coalesce($11, case when $12::int is null then in_stock else $12::int <> 0 end),
 		stock_qty = case when $22 = 'service' then -1 else coalesce($12::int, stock_qty) end,
@@ -449,17 +463,24 @@ func (s *Service) Update(ctx context.Context, bizID, id string, in Input) (*Prod
 		hsn=coalesce($16, hsn), gst_rate=coalesce($17, gst_rate), options=coalesce($18::jsonb, options),
 		mrp=coalesce($19, mrp), origin_country=coalesce($20, origin_country), manufacturer=coalesce($21, manufacturer),
 		kind=$22, price_kind=$23, price_unit=coalesce($24, price_unit), ask=coalesce($25::jsonb, ask),
-		updated_at=now()
-		where id=$1 and business_id=$2`,
+		rev=rev+1, updated_at=now()
+		where id=$1 and business_id=$2 and active and ($26::int is null or rev=$26) and ($27::int is null or $12::int is null or stock_qty=$27)`,
 		id, bizID, in.Name, in.Description, in.Category, in.Price, in.ResellerPrice, in.ComparePrice, in.Sku,
 		jsonParam(in.Images), in.InStock, qtyParam(in.StockQty), in.Trending,
 		jsonParam(in.Details), in.SizeChart, in.HSN, in.GstRate, jsonParam(in.Options),
 		in.MRP, in.OriginCountry, in.Manufacturer,
-		in.Kind, in.PriceKind, in.PriceUnit, jsonParam(in.Ask))
+		in.Kind, in.PriceKind, in.PriceUnit, jsonParam(in.Ask), in.Rev, in.StockWas)
 	if err != nil {
 		return nil, err
 	}
+	if ct.RowsAffected() == 0 {
+		tx.Rollback(ctx) // release before reading on the pool
+		return nil, s.overtaken(ctx, bizID, id, in)
+	}
 	if in.Variants != nil {
+		if err := variantsSold(ctx, tx, id, in.Variants); err != nil {
+			return nil, err
+		}
 		if err := writeVariants(ctx, tx, id, in.Variants, true); err != nil {
 			return nil, err
 		}
@@ -471,17 +492,81 @@ func (s *Service) Update(ctx context.Context, bizID, id string, in Input) (*Prod
 		return nil, err
 	}
 	p, err := s.Get(ctx, bizID, id)
-	if err == nil && !wasInStock && p.InStock {
+	if err != nil {
+		return nil, err
+	}
+	audit.Target(ctx, id, p.Name)
+	audit.Changes(ctx, was, p, logged...)
+	if !was.InStock && p.InStock {
 		s.notifyWaitlist(bizID, id)
 	}
-	return p, err
+	return p, nil
+}
+
+// overtaken says why an edit found nothing to write: the item is gone, someone
+// saved it first, or an order took stock meanwhile.
+func (s *Service) overtaken(ctx context.Context, bizID, id string, in Input) error {
+	now, err := s.Get(ctx, bizID, id)
+	if err != nil {
+		return err
+	}
+	if in.Rev != nil && *in.Rev != now.Rev {
+		return httpx.Changed(audit.LastBy(ctx, s.pool, bizID, id) + " changed this while you were editing it")
+	}
+	return stockMoved("", now.StockQty)
+}
+
+func stockMoved(option string, now int) error {
+	what := "the stock"
+	if option != "" {
+		what = "the stock of " + option
+	}
+	if now < 0 {
+		return httpx.Changed(what + " is no longer counted. Check it and save again")
+	}
+	return httpx.Changed(fmt.Sprintf("%s moved while you were here: %d left now. Check it and save again", what, now))
+}
+
+// variantsSold refuses new counts typed over ones that have moved since. The
+// rows stay locked, so an order placing itself right now waits for the edit.
+func variantsSold(ctx context.Context, tx pgx.Tx, productID string, variants []Variant) error {
+	was := map[string]int{}
+	for _, v := range variants {
+		if v.ID != "" && v.StockQty != nil && v.StockWas != nil {
+			was[v.ID] = *v.StockWas
+		}
+	}
+	if len(was) == 0 {
+		return nil
+	}
+	rows, err := tx.Query(ctx, `select id::text, name, stock_qty from product_variants where product_id=$1 order by id for update`, productID)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	var moved error
+	for rows.Next() {
+		var id, name string
+		var now int
+		if err := rows.Scan(&id, &name, &now); err != nil {
+			return err
+		}
+		if n, ok := was[id]; ok && n != now && moved == nil {
+			moved = stockMoved(name, now)
+		}
+	}
+	return cmp.Or(rows.Err(), moved)
 }
 
 // SetStock updates the in-stock toggle and, when qty is given, the counted
-// quantity. Restocking from zero releases the back-in-stock waitlist.
-func (s *Service) SetStock(ctx context.Context, bizID, id string, inStock *bool, qty *int) error {
+// quantity. Restocking from zero releases the back-in-stock waitlist. was is
+// the count they typed over (nil = not checked, see Input.StockWas).
+func (s *Service) SetStock(ctx context.Context, bizID, id string, inStock *bool, qty, was *int) error {
 	var wasInStock bool
-	err := s.pool.QueryRow(ctx, `select `+SellableSQL+` from products p where id=$1 and business_id=$2 and active`, id, bizID).Scan(&wasInStock)
+	var name string
+	var oldQty, nowQty int
+	err := s.pool.QueryRow(ctx, `select `+SellableSQL+`, name, stock_qty from products p where id=$1 and business_id=$2 and active`,
+		id, bizID).Scan(&wasInStock, &name, &oldQty)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrNotFound
 	}
@@ -500,10 +585,16 @@ func (s *Service) SetStock(ctx context.Context, bizID, id string, inStock *bool,
 			when $3 > 0 and stock_qty = 0 then true -- sold out and restocked
 			else in_stock end),
 		updated_at = now()
-		where id=$1 and business_id=$2 returning `+SellableSQL, id, bizID, qty, inStock).Scan(&nowInStock)
+		where id=$1 and business_id=$2 and active and ($5::int is null or $3::int is null or stock_qty=$5)
+		returning stock_qty, `+SellableSQL, id, bizID, qty, inStock, was).Scan(&nowQty, &nowInStock)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return s.overtaken(ctx, bizID, id, Input{})
+	}
 	if err != nil {
 		return err
 	}
+	audit.Target(ctx, id, name)
+	audit.Changes(ctx, httpx.M{"stockQty": oldQty, "inStock": wasInStock}, httpx.M{"stockQty": nowQty, "inStock": nowInStock}, "stockQty", "inStock")
 	if inStock != nil && *inStock && !nowInStock {
 		return errors.New("every option is sold out: open the product and add stock to one of them")
 	}
@@ -521,25 +612,27 @@ func (s *Service) LowStock(ctx context.Context, bizID string, threshold int) ([]
 }
 
 func (s *Service) SetTrending(ctx context.Context, bizID, id string, trending bool) error {
-	ct, err := s.pool.Exec(ctx, `update products set trending=$3, updated_at=now() where id=$1 and business_id=$2 and active`, id, bizID, trending)
-	if err != nil {
+	return s.named(ctx, id, s.pool.QueryRow(ctx, `update products set trending=$3, updated_at=now()
+		where id=$1 and business_id=$2 and active returning name`, id, bizID, trending))
+}
+
+// named finishes a one-row write that returns the product's name: none = not
+// found, otherwise the log says which product it was.
+func (s *Service) named(ctx context.Context, id string, row pgx.Row) error {
+	var name string
+	if err := row.Scan(&name); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		}
 		return err
 	}
-	if ct.RowsAffected() == 0 {
-		return ErrNotFound
-	}
+	audit.Target(ctx, id, name)
 	return nil
 }
 
 func (s *Service) Delete(ctx context.Context, bizID, id string) error {
-	ct, err := s.pool.Exec(ctx, `update products set active=false, updated_at=now() where id=$1 and business_id=$2`, id, bizID)
-	if err != nil {
-		return err
-	}
-	if ct.RowsAffected() == 0 {
-		return ErrNotFound
-	}
-	return nil
+	return s.named(ctx, id, s.pool.QueryRow(ctx, `update products set active=false, updated_at=now()
+		where id=$1 and business_id=$2 and active returning name`, id, bizID))
 }
 
 func (s *Service) Get(ctx context.Context, bizID, id string) (*Product, error) {
@@ -658,7 +751,7 @@ func (s *Service) query(ctx context.Context, where, order string, args ...any) (
 	rows, err := s.pool.Query(ctx, `select p.id, p.name, p.description, p.category, p.price, p.reseller_price,
 		p.compare_price, p.sku, p.images, `+SellableSQL+`, p.stock_qty, p.trending, p.active, p.created_at,
 		p.details, p.size_chart, p.hsn, p.gst_rate, p.options, p.mrp, p.origin_country, p.manufacturer,
-		p.kind, p.price_kind, p.price_unit, p.ask,
+		p.kind, p.price_kind, p.price_unit, p.ask, p.rev,
 		coalesce(jsonb_agg(jsonb_build_object('id', v.id, 'name', v.name, 'options', v.options, 'price', v.price,
 			'sku', v.sku, 'inStock', v.in_stock, 'stockQty', v.stock_qty) order by v.position, v.name)
 			filter (where v.id is not null), '[]')
@@ -676,7 +769,7 @@ func (s *Service) query(ctx context.Context, where, order string, args ...any) (
 		if err := rows.Scan(&p.ID, &p.Name, &p.Description, &p.Category, &p.Price, &p.ResellerPrice,
 			&p.ComparePrice, &p.Sku, &images, &p.InStock, &p.StockQty, &p.Trending, &p.Active, &createdAt,
 			&details, &p.SizeChart, &p.HSN, &p.GstRate, &options, &p.MRP, &p.OriginCountry, &p.Manufacturer,
-			&p.Kind, &p.PriceKind, &p.PriceUnit, &ask,
+			&p.Kind, &p.PriceKind, &p.PriceUnit, &ask, &p.Rev,
 			&variants); err != nil {
 			return nil, err
 		}
@@ -705,6 +798,8 @@ type BulkResult struct {
 // inventory sheet a stock update rather than a mess.
 func (s *Service) Bulk(ctx context.Context, bizID string, inputs []Input) (BulkResult, error) {
 	var res BulkResult
+	defer func() { audit.Note(ctx, "created", res.Created); audit.Note(ctx, "updated", res.Updated) }()
+	one := audit.Quiet(ctx) // the log gets one line for the lot
 	if len(inputs) > maxImport {
 		return res, fmt.Errorf("import up to %d products at a time", maxImport)
 	}
@@ -727,7 +822,7 @@ func (s *Service) Bulk(ctx context.Context, bizID string, inputs []Input) (BulkR
 			err := s.pool.QueryRow(ctx, `select id from products where business_id=$1 and sku=$2 and active`,
 				bizID, in.Sku).Scan(&id)
 			if err == nil {
-				if _, err := s.Update(ctx, bizID, id, in); err != nil {
+				if _, err := s.Update(one, bizID, id, in); err != nil {
 					return res, fmt.Errorf("row %d: %w", i+1, err)
 				}
 				res.Updated++
@@ -737,7 +832,7 @@ func (s *Service) Bulk(ctx context.Context, bizID string, inputs []Input) (BulkR
 				return res, err
 			}
 		}
-		if _, err := s.Create(ctx, bizID, in); err != nil {
+		if _, err := s.Create(one, bizID, in); err != nil {
 			return res, fmt.Errorf("row %d: %w", i+1, err)
 		}
 		res.Created++
@@ -958,13 +1053,19 @@ func (s *Service) notifyWaitlist(bizID, productID string) {
 		msg := fmt.Sprintf("%s is back in stock at %s! Reply to order before it sells out.", name, bizName)
 		var byHand []string
 		for _, e := range entries {
-			err := s.notify.Offer(ctx, notify.Offer{BusinessID: bizID, Phone: e.phone, Text: msg})
+			// claimed one by one: two people restocking at once must not message
+			// a buyer twice, and a restart loses at most the one in hand
+			ct, err := s.pool.Exec(ctx, `update waitlist set notified_at=now() where id=$1 and notified_at is null`, e.id)
+			if err != nil || ct.RowsAffected() == 0 {
+				continue
+			}
+			err = s.notify.Offer(ctx, notify.Offer{BusinessID: bizID, Phone: e.phone, Text: msg})
 			if notify.OfferStops(err) {
 				byHand = append(byHand, e.phone)
 			} else if err != nil {
-				continue // still waiting; the next restock tries again
+				// still waiting; the next restock tries again
+				s.pool.Exec(ctx, `update waitlist set notified_at=null where id=$1`, e.id)
 			}
-			s.pool.Exec(ctx, `update waitlist set notified_at=now() where id=$1`, e.id)
 		}
 		if len(byHand) > 0 {
 			s.alerts.Seller(bizID, alert.Alert{Kind: "waitlist", Title: "Back in stock · " + name,

@@ -306,6 +306,35 @@ The old import read one simple CSV in a fixed column order: no template, no size
 
 **Left as is, on purpose:** autopay goes on charging the amount the seller agreed to, so a new list price or a GSTIN added later does not reach existing mandates; six open dashboard tabs still use up a browser's connections until HTTP/2 is on; a price raised while a buyer is at the payment step applies to that order; photos uploaded before this change keep their size and location data; the quantity stepper does not know the stock.
 
+### 27 Dec 2026: team logins
+
+Every person in a shop has their own login, sees only what the owner allows, and leaves a line in an activity log. Design and rules: [team-logins-design](../superpowers/specs/2026-12-27-team-logins-design.md). Migration `0029_team`. `team/`, `audit/`, `auth/session.go`, `middleware/person.go`, `middleware/redact.go`, `src/app/team/`.
+
+Fixed on the way. The first group was wrong before this work and only needed two people, or two tabs, to show:
+
+- **BUG-197** Approving and rejecting the same UPI payment in the same moment both answered "done", and two people approving it sent a false "paid twice" alert. The first answer now stands and the second person is told. `payment/service.go`, `order/service.go`
+- **BUG-198** Two people shipping one order could book two pickups with the courier. One at a time now. `order/service.go`
+- **BUG-199** Two people saving the same product, offer or settings page: the second save silently undid the first. It is now refused, with who changed it, and "Save mine over it". `product/`, `business/handler.go`, `ConflictDialog.tsx`
+- **BUG-200** The same refund could be recorded twice, the same order typed in twice from one chat, and one buyer answered twice. Each second one is told what was just done. `aftersale/refunds.go`, `order/service.go`, `messaging/service.go`
+
+Found in this work while testing it, before anyone used it:
+
+- **BUG-201** 60 saves from an old Team screen at once froze the server's database connections for 30 seconds, for every shop. Test: `TestManyStaleTeamEdits`. `audit/audit.go`, `team/team.go`
+- **BUG-202** A login from before this version, once replaced by a newer one, worked again after the owner logged out of the newer one. Test: `TestOldLoginLivesOn`. `auth/session.go`
+
+- **BUG-203** Logging in with a mobile number counted wrong passwords for the number, and any correct login cleared the count. Someone could add your number to a shop of their own, log in there, and go on guessing your password without ever being locked out. Wrong passwords now count for each login. Test: `TestGuessingThroughAnotherShop`. `auth/session.go`
+- **BUG-204** A login with buyers' numbers hidden could still work one out: search on Orders and Customers matched part of a number, so typing it a digit at a time showed which buyer was left. Such a login now finds a buyer by the whole number, or by name or order code. Test: `TestHiddenNumbersStayHidden`. `middleware.SeekPhone`
+
+**Added 28 Dec:** the owner can type a helper's password when making or resetting a login, instead of sending a link. The helper's own mobile number is refused as a password, the log says who set it and never what it is, and setting one signs that person out. Test: `TestOwnerSetsPassword`.
+
+**Attacked 28 Dec** (`server/access_integration_test.go`, reads `router.go`, so a new route is attacked too): 1,287 calls, 117 seller routes with each switch alone, all eight together, the CA and an admin; six kinds of forged or missing login on all 136 closed routes, CartHedge's own admin included; 44 routes with another shop's real ids, comparing every row that shop owns before and after; all answers read for hidden numbers, earnings and bulk prices; an admin trying to promote someone, change another admin or move the payment details. Found BUG-204, nothing else.
+
+**Checked:** 19 integration tests on a real Postgres and Redis (`go test -tags integration ./internal/server/`, server running): every route closed unless it names who may open it, every role, seats and the last one taken by two people, invites, one device, live feed, activity, 8 at once on one item. All 14 app pages for owner, admin, manager, packer, chat helper, CA and custom on a laptop and a phone. Migration on an empty database and from the version before; a seller signed in before the upgrade stays signed in. Speed with 16 requests always running, on a laptop: dashboard 4 to 6 ms, orders 30 to 35 ms, the rest within 5 ms.
+
+**Left as is, on purpose:** hiding buyers' numbers covers every field and list, not a number the buyer types inside a chat message or note; anyone who may see orders sees each order's amount; attendance, payroll, chat assignment and paid extra logins are not built.
+
+**Noticed, older than this work:** products of the demo shop that use the built-in `/demo/` photos cannot be saved again ("photos must be uploaded images or web links"). Real shops upload theirs, so they are not affected.
+
 ## Product gaps noticed (not built — need an owner call)
 
 - Buyer cannot see "only N left" (stock counts are private by design), so an over-quantity cart fails at checkout with "out of stock".

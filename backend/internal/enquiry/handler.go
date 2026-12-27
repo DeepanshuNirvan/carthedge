@@ -70,11 +70,12 @@ func (h *Handler) Quote(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Amount int    `json:"amount"`
 		Note   string `json:"note"`
+		Was    *int   `json:"was"` // the price on their screen
 	}
 	if !httpx.Bind(w, r, &in) {
 		return
 	}
-	e, sent, err := h.svc.Quote(r.Context(), middleware.BusinessID(r.Context()), r.PathValue("id"), in.Amount, in.Note)
+	e, sent, err := h.svc.Quote(r.Context(), middleware.BusinessID(r.Context()), r.PathValue("id"), in.Amount, in.Note, in.Was)
 	if err != nil {
 		respondErr(w, err)
 		return

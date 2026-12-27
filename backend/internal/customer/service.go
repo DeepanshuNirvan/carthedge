@@ -7,7 +7,9 @@ import (
 	"errors"
 	"fmt"
 
+	"carthedge/internal/audit"
 	"carthedge/internal/httpx"
+	"carthedge/internal/middleware"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -118,6 +120,12 @@ func (s *Service) Erase(ctx context.Context, bizID, id string) error {
 		args []any
 	}{
 		{`delete from marketing_consents where business_id=$1 and phone=$2`, []any{bizID, phone}},
+		// the shop's activity log keeps what was done, not to whom
+		{`update activity set target='', detail='{}'::jsonb where business_id=$1 and target_id in (
+			select $3 union all select id::text from enquiries where business_id=$1 and phone=$2
+			union all select id::text from conversations where business_id=$1 and (channel='whatsapp' and contact_id in ($2, '91'||$2)
+			or id in (select conversation_id from orders where customer_id=$3::uuid)))`, []any{bizID, phone, id}},
+		{`update order_events set note='' where status='address_changed' and order_id in (select id from orders where customer_id=$1)`, []any{id}},
 		{`update customers set name='Erased customer', phone='erased-'||id::text, email='', last_address='{}'::jsonb,
 			marketing_opt_in=false, marketing_updated_at=now(), updated_at=now() where id=$1`, []any{id}},
 		// WhatsApp names a chat by the number with its country code; an
@@ -139,6 +147,7 @@ func (s *Service) Erase(ctx context.Context, bizID, id string) error {
 			return err
 		}
 	}
+	audit.Target(ctx, id, "")
 	return tx.Commit(ctx)
 }
 
@@ -163,8 +172,8 @@ func (s *Service) List(ctx context.Context, bizID, search, segment string, riskO
 	where := "business_id = $1"
 	args := []any{bizID}
 	if search != "" {
-		args = append(args, httpx.Contains(search))
-		where += fmt.Sprintf(" and (name ilike $%d or phone like $%d)", len(args), len(args))
+		args = append(args, httpx.Contains(search), middleware.SeekPhone(ctx, search))
+		where += fmt.Sprintf(" and (name ilike $%d or phone like $%d)", len(args)-1, len(args))
 	}
 	if segment != "" {
 		args = append(args, segment)
@@ -200,16 +209,24 @@ func (s *Service) Patch(ctx context.Context, bizID, id, segment string, riskFlag
 	if segment != "" {
 		seg = segment
 	}
-	ct, err := s.pool.Exec(ctx, `update customers set
+	var name string
+	err := s.pool.QueryRow(ctx, `update customers set
 		segment = coalesce($3, segment),
 		risk_flagged = coalesce($4, risk_flagged),
 		updated_at = now()
-		where business_id=$1 and id=$2`, bizID, id, seg, riskFlagged)
+		where business_id=$1 and id=$2 returning name`, bizID, id, seg, riskFlagged).Scan(&name)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrNotFound
+	}
 	if err != nil {
 		return err
 	}
-	if ct.RowsAffected() == 0 {
-		return ErrNotFound
+	audit.Target(ctx, id, name)
+	if segment != "" {
+		audit.Note(ctx, "segment", segment)
+	}
+	if riskFlagged != nil {
+		audit.Note(ctx, "risk", *riskFlagged)
 	}
 	if riskFlagged != nil {
 		return s.markOpenCod(ctx, id, *riskFlagged)

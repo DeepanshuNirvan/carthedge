@@ -52,6 +52,9 @@ export const addressSchema = z.object({
   pincode: pincodeSchema,
 });
 
+/** The owner hides buyers' numbers from this login: there is nothing to call or message. */
+export const hiddenPhone = (phone: string) => phone.includes('•');
+
 /** wa.me chat link for an Indian number in any of the forms sellers type it,
  *  optionally with a message typed in, ready to send. */
 export const whatsappHref = (phone: string, text?: string) =>

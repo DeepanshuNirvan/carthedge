@@ -75,6 +75,18 @@ func Token(n int) string {
 	return string(b)
 }
 
+// PasswordProblem enforces the length rules; bcrypt refuses anything past 72
+// bytes, which used to surface as a 500 "registration failed".
+func PasswordProblem(p string) string {
+	switch {
+	case len(p) < 8:
+		return "password must be at least 8 characters"
+	case len(p) > 72:
+		return "password must be at most 72 characters"
+	}
+	return ""
+}
+
 // Hex returns n random bytes hex-encoded; used for session/refresh tokens.
 func Hex(n int) string {
 	b := make([]byte, n)

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"carthedge/internal/alert"
+	"carthedge/internal/audit"
 	"carthedge/internal/credits"
 	"carthedge/internal/customer"
 	"carthedge/internal/notify"
@@ -167,9 +168,9 @@ func (s *Service) Send(ctx context.Context, bizID, id string) error {
 	if err := s.requireTerms(ctx, bizID); err != nil {
 		return err
 	}
-	var segment, message string
-	err := s.pool.QueryRow(ctx, `select segment, message from broadcasts where id=$1 and business_id=$2 and status in ('draft','scheduled')`,
-		id, bizID).Scan(&segment, &message)
+	var name, segment, message string
+	err := s.pool.QueryRow(ctx, `select name, segment, message from broadcasts where id=$1 and business_id=$2 and status in ('draft','scheduled')`,
+		id, bizID).Scan(&name, &segment, &message)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return errors.New("broadcast not found or already sent")
 	}
@@ -195,19 +196,20 @@ func (s *Service) Send(ctx context.Context, bizID, id string) error {
 	if ct.RowsAffected() == 0 {
 		return errors.New("broadcast not found or already sent")
 	}
+	audit.Target(ctx, id, name)
 	go s.dispatch(id, bizID)
 	return nil
 }
 
 func (s *Service) Delete(ctx context.Context, bizID, id string) error {
-	ct, err := s.pool.Exec(ctx, `delete from broadcasts where id=$1 and business_id=$2 and status in ('draft','scheduled')`, id, bizID)
-	if err != nil {
-		return err
-	}
-	if ct.RowsAffected() == 0 {
+	var name string
+	err := s.pool.QueryRow(ctx, `delete from broadcasts where id=$1 and business_id=$2 and status in ('draft','scheduled')
+		returning name`, id, bizID).Scan(&name)
+	if errors.Is(err, pgx.ErrNoRows) {
 		return errors.New("broadcast not found or already sent")
 	}
-	return nil
+	audit.Target(ctx, id, name)
+	return err
 }
 
 // Audience is who a broadcast can reach: buyers who said yes to offers, per

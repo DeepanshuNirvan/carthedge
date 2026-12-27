@@ -4,6 +4,7 @@ import type { Order, Refund, RefundMethod, ReturnItem, ReturnRequest, ReturnStat
 import { refundMethodLabels, returnReasonLabels, useAfterSaleMutations, useOrderAfterSale } from '@/api/aftersale';
 import { returnReasons } from '@/api/types';
 import { useProduct } from '@/api/products';
+import { useAccess } from '@/api/team';
 import { toast } from '@/store/ui';
 import { cn } from '@/lib/cn';
 import { formatDateTime } from '@/lib/date';
@@ -48,6 +49,7 @@ function RefundDialog({
   onClose,
   order,
   max,
+  left,
   razorpay,
   returnId,
   pending,
@@ -56,6 +58,8 @@ function RefundDialog({
   onClose: () => void;
   order: Order;
   max: number;
+  /** all that can still go back on the order, as this screen shows it */
+  left: number;
   razorpay: boolean;
   returnId?: string;
   pending?: Refund;
@@ -75,7 +79,7 @@ function RefundDialog({
   };
   const submit = () => {
     if (pending) processRefund.mutate({ id: pending.id, method, reference }, done);
-    else refund.mutate({ orderId: order.id, input: { amount: paise, method, reference, returnId } }, done);
+    else refund.mutate({ orderId: order.id, input: { amount: paise, method, reference, returnId, left } }, done);
   };
   return (
     <Modal open={open} onClose={onClose} title={pending ? 'Pay this refund' : 'Refund the buyer'}>
@@ -141,7 +145,8 @@ function ReturnCard({ order, ret, refundable, razorpay }: { order: Order; ret: R
   const [refunding, setRefunding] = useState(false);
   const [sendAs, setSendAs] = useState<Record<number, string>>({});
   const sending = (it: ReturnItem) => sendAs[it.index] ?? (it.exchangeVariantId || it.variantId || '');
-  const can = (s: ReturnStatus) => ret.nextStatuses.includes(s);
+  const { can: may } = useAccess();
+  const can = (s: ReturnStatus) => may('orders') && ret.nextStatuses.includes(s);
   const open = !['completed', 'rejected', 'cancelled'].includes(ret.status);
 
   const move = (status: ReturnStatus, done: string) =>
@@ -201,7 +206,7 @@ function ReturnCard({ order, ret, refundable, razorpay }: { order: Order; ret: R
         </p>
       )}
       <p className="text-[11px] text-low">
-        {ret.source === 'seller' ? 'Logged by you' : 'Raised by the buyer'} {formatDateTime(ret.createdAt)}
+        {ret.source === 'seller' ? 'Logged by the shop' : 'Raised by the buyer'} {formatDateTime(ret.createdAt)}
       </p>
 
       {open && (
@@ -239,7 +244,7 @@ function ReturnCard({ order, ret, refundable, razorpay }: { order: Order; ret: R
               ))}
             </fieldset>
           )}
-          {ret.kind === 'exchange' && !ret.replacementOrderId && ['approved', 'picked_up', 'received'].includes(ret.status) && (
+          {may('orders') && ret.kind === 'exchange' && !ret.replacementOrderId && ['approved', 'picked_up', 'received'].includes(ret.status) && (
             <div className="grid gap-2 sm:grid-cols-[1fr_auto] sm:items-end">
               {ret.items.map((it) => (
                 <div key={it.index} className="empty:hidden sm:col-span-2">
@@ -301,7 +306,7 @@ function ReturnCard({ order, ret, refundable, razorpay }: { order: Order; ret: R
                 Item received
               </Button>
             )}
-            {refundable > 0 && ret.status !== 'requested' && (
+            {may('payments') && refundable > 0 && ret.status !== 'requested' && (
               <Button size="sm" variant="secondary" icon={<Undo2 className="size-4" />} onClick={() => setRefunding(true)}>
                 Refund
               </Button>
@@ -320,6 +325,7 @@ function ReturnCard({ order, ret, refundable, razorpay }: { order: Order; ret: R
           onClose={() => setRefunding(false)}
           order={order}
           max={Math.min(refundable, Math.max(ret.value - ret.refunded, 0) || refundable)}
+          left={refundable}
           razorpay={razorpay}
           returnId={ret.id}
         />
@@ -412,13 +418,14 @@ function LogReturnDialog({ open, onClose, order }: { open: boolean; onClose: () 
 export function AfterSalePanel({ order }: { order: Order }) {
   const { data } = useOrderAfterSale(order.id);
   const { cancelRefund, processRefund } = useAfterSaleMutations();
+  const { can } = useAccess();
   const [logging, setLogging] = useState(false);
   const [refunding, setRefunding] = useState<Refund | 'new' | null>(null);
   if (!data) return null;
   const pending = data.refunds.filter((r) => r.status === 'pending');
   const done = data.refunds.filter((r) => r.status !== 'pending');
-  const canLog = ['shipped', 'delivered'].includes(order.status) && !data.returns.some((r) => ['requested', 'approved', 'picked_up', 'received'].includes(r.status));
-  if (data.returns.length === 0 && data.refunds.length === 0 && !canLog && data.refundable === 0) return null;
+  const canLog = can('orders') && ['shipped', 'delivered'].includes(order.status) && !data.returns.some((r) => ['requested', 'approved', 'picked_up', 'received'].includes(r.status));
+  if (data.returns.length === 0 && data.refunds.length === 0 && !canLog && (data.refundable === 0 || !can('payments'))) return null;
 
   return (
     <section className="flex flex-col gap-3">
@@ -430,7 +437,7 @@ export function AfterSalePanel({ order }: { order: Order }) {
               Log a return
             </Button>
           )}
-          {data.refundable > 0 && pending.length === 0 && (
+          {can('payments') && data.refundable > 0 && pending.length === 0 && (
             <Button size="sm" variant="ghost" icon={<Undo2 className="size-4" />} onClick={() => setRefunding('new')}>
               Refund
             </Button>
@@ -450,7 +457,7 @@ export function AfterSalePanel({ order }: { order: Order }) {
                 : r.reason || 'Send it, then record how it went back.'}
             </p>
           </div>
-          {r.method === 'razorpay' ? (
+          {!can('payments') ? null : r.method === 'razorpay' ? (
             <Button
               size="sm"
               loading={processRefund.isPending}
@@ -471,19 +478,21 @@ export function AfterSalePanel({ order }: { order: Order }) {
               Pay refund
             </Button>
           )}
-          <Button
-            size="sm"
-            variant="ghost"
-            loading={cancelRefund.isPending}
-            onClick={() =>
-              cancelRefund.mutate(r.id, {
-                onSuccess: () => toast('info', 'Refund voided'),
-                onError: (e) => toast('error', 'Could not void', e.message),
-              })
-            }
-          >
-            Void
-          </Button>
+          {can('payments') && (
+            <Button
+              size="sm"
+              variant="ghost"
+              loading={cancelRefund.isPending}
+              onClick={() =>
+                cancelRefund.mutate(r.id, {
+                  onSuccess: () => toast('info', 'Refund voided'),
+                  onError: (e) => toast('error', 'Could not void', e.message),
+                })
+              }
+            >
+              Void
+            </Button>
+          )}
         </div>
       ))}
 
@@ -513,6 +522,7 @@ export function AfterSalePanel({ order }: { order: Order }) {
           onClose={() => setRefunding(null)}
           order={order}
           max={refunding === 'new' ? data.refundable : refunding.amount}
+          left={data.refundable}
           razorpay={data.razorpay}
           pending={refunding === 'new' ? undefined : refunding}
         />

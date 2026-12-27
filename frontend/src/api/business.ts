@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { get, put } from './http';
+import { get, isConflict, put } from './http';
 import type { AiProfile, AlertPrefs, BusinessProfile, CheckoutRules, GstProfile, StorePolicies } from './types';
 
 export type BusinessUpdate = Partial<
@@ -60,8 +60,11 @@ export function useUpdateAiSettings() {
 export function useUpdateSettings<K extends keyof SettingsSections>(section: K) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (doc: SettingsSections[K]) => put<BusinessProfile>(`/api/v1/business/settings/${section}`, doc),
+    /** `rev` is the version the edit started from; without it the save overwrites whatever is there */
+    mutationFn: ({ doc, rev }: { doc: SettingsSections[K]; rev?: string }) =>
+      put<BusinessProfile>(`/api/v1/business/settings/${section}${rev ? `?rev=${rev}` : ''}`, doc),
     onSuccess: (profile) => qc.setQueryData(['business'], profile),
+    onError: (e) => isConflict(e) && qc.invalidateQueries({ queryKey: ['business'] }),
   });
 }
 

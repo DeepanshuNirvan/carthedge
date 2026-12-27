@@ -1,5 +1,7 @@
 import { useState } from 'react';
 import { useBusiness, useUpdateBusiness, useUpdateSettings } from '@/api/business';
+import { isConflict } from '@/api/http';
+import { ConflictDialog } from '../shell/ConflictDialog';
 import { gstRates, type GstProfile } from '@/api/types';
 import { toast } from '@/store/ui';
 import { Card, CardHeader } from '@/ui/Card';
@@ -25,7 +27,7 @@ export function GstTab() {
   const { data: business, isLoading } = useBusiness();
   const save = useUpdateSettings('gst');
   const saveBusiness = useUpdateBusiness();
-  const { draft, update, saved } = useDraft<GstProfile>(business?.gst);
+  const { draft, update, saved, reset, rev } = useDraft<GstProfile>(business?.gst, business?.revs.gst);
   const [gstin, setGstin] = useState<string | null>(null);
 
   if (isLoading || !business || !draft) return <SkeletonRows rows={5} />;
@@ -34,16 +36,16 @@ export function GstTab() {
   const registration = draft.registration || (gstinValue ? 'regular' : 'unregistered');
   const prefix = draft.prefix || business.code.split('-').map((p) => p[0]?.toUpperCase()).join('').slice(0, 4) || 'INV';
 
-  const onSave = async () => {
+  const onSave = async (over?: boolean) => {
     if (gstinError) return;
     try {
+      await save.mutateAsync({ doc: draft, rev: over ? undefined : rev() });
       if (gstinValue !== business.gstin) await saveBusiness.mutateAsync({ gstin: gstinValue });
-      await save.mutateAsync({ ...draft, registration: draft.registration });
       saved();
       setGstin(null);
       toast('success', 'GST details saved', 'New invoices use them.');
     } catch (e) {
-      toast('error', 'Could not save', e instanceof Error ? e.message : undefined);
+      if (!isConflict(e)) toast('error', 'Could not save', e instanceof Error ? e.message : undefined);
     }
   };
 
@@ -93,9 +95,19 @@ export function GstTab() {
               <Textarea rows={2} maxLength={300} placeholder="Goods once sold can be exchanged as per our return policy." value={draft.note} onChange={(e) => update({ note: e.target.value })} />
             </Field>
           </div>
-          <Button className="sm:justify-self-start" loading={save.isPending || saveBusiness.isPending} disabled={!!gstinError} onClick={onSave}>
+          <Button className="sm:justify-self-start" loading={save.isPending || saveBusiness.isPending} disabled={!!gstinError} onClick={() => onSave()}>
             Save GST details
           </Button>
+          <ConflictDialog
+            error={save.error}
+            onClose={save.reset}
+            onOverwrite={() => onSave(true)}
+            onLoadLatest={() => {
+              save.reset();
+              setGstin(null);
+              reset();
+            }}
+          />
         </div>
       </Card>
       <Card>

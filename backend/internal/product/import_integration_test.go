@@ -160,7 +160,7 @@ func TestImportSheetEndToEnd(t *testing.T) {
 		load(t, biz, "Service name,Price type,Price,Option: Look\nMakeup,Starting from,5000,Party\nMakeup,,15000,Bridal\n", ImportOptions{}, ImportResult{Created: 1})
 		off := byName(t, biz, "Kurti")
 		no := false
-		if err := svc.SetStock(ctx, biz, off.ID, &no, nil); err != nil {
+		if err := svc.SetStock(ctx, biz, off.ID, &no, nil, nil); err != nil {
 			t.Fatal(err)
 		}
 		before, _ := svc.List(ctx, biz, Filter{Sort: "name"})

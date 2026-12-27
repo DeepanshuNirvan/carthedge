@@ -1,8 +1,10 @@
 package link
 
 import (
+	"cmp"
 	"net/http"
 
+	"carthedge/internal/audit"
 	"carthedge/internal/httpx"
 	"carthedge/internal/middleware"
 )
@@ -24,6 +26,7 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 		httpx.Err(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	audit.Target(ctx, l.ID, cmp.Or(l.Title, l.Token))
 	httpx.Created(w, l)
 }
 

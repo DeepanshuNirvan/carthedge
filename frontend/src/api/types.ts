@@ -9,6 +9,51 @@ export type Session = Tokens & {
   businessCode: string;
   businessName: string;
   trialEndsAt?: string;
+  person: Person;
+};
+
+// team logins
+/** The switches an owner can give a login; mirrors middleware.Perms in Go. */
+export const allPerms = ['orders', 'payments', 'catalog', 'chats', 'customers', 'sales', 'invoices', 'offers'] as const;
+export type Perm = (typeof allPerms)[number];
+export type Role = 'owner' | 'admin' | 'manager' | 'packer' | 'chat' | 'accountant' | 'custom';
+/** Who is signed in; `id` is absent for the owner. */
+export type Person = { id?: string; name: string; role: Role; perms: Perm[]; hidePhones: boolean };
+/** One of the shops a mobile number opens (a CA has many). */
+export type ShopChoice = { id: string; shop: string; as: Role };
+export type Invite = { shop: string; name: string; role: Role };
+export type Device = { name: string; ip: string; signedInAt: string; lastSeenAt: string };
+export type Member = {
+  id: string;
+  name: string;
+  mobile: string;
+  role: Exclude<Role, 'owner'>;
+  perms: Perm[];
+  hidePhones: boolean;
+  /** waiting: more logins than the plan has; it opens by itself when there is room */
+  status: 'invited' | 'active' | 'paused' | 'waiting';
+  inviteExpiresAt?: string;
+  rev: number;
+  devices: Device[];
+  createdAt: string;
+};
+export type MemberInput = { name: string; mobile: string; role: Member['role']; perms: Perm[]; hidePhones: boolean; rev?: number; /** a new login only: set here instead of by link */ password?: string };
+export type Seats = { used: number; limit: number };
+export type Team = { members: Member[]; ownerDevices: Device[]; seats: Record<'admin' | 'helper' | 'accountant', Seats> };
+export type ActivityChange = { field: string; from: unknown; to: unknown };
+export type ActivityLine = {
+  id: number;
+  /** absent for the owner */
+  staffId?: string;
+  actor: string;
+  role: Role;
+  action: string;
+  targetId?: string;
+  target?: string;
+  detail: Record<string, unknown> & { changes?: ActivityChange[] };
+  ip?: string;
+  device?: string;
+  createdAt: string;
 };
 export type RegisterInput = {
   businessName: string;
@@ -79,6 +124,8 @@ export type BusinessProfile = {
   checkout: CheckoutRules;
   gst: GstProfile;
   alerts: AlertPrefs;
+  /** which version of each settings document this is; sent back with a save */
+  revs: Record<'policies' | 'ai' | 'checkout' | 'gst' | 'alerts', string>;
   /** set while a deleted account waits out its 30-day restore window */
   deletionScheduledAt?: string;
 };
@@ -155,6 +202,9 @@ export type Plan = {
   activeSubscriptions?: number;
   /** buyer chats the assistant answers in a billing period; 0 = no cap */
   aiChats?: number;
+  /** logins: admins counting the owner, and helpers */
+  adminSeats?: number;
+  staffSeats?: number;
 };
 /** A one-time pack of buyer chats or WhatsApp offer messages, valid for `days`. */
 export type Pack = { id: string; kind: 'chats' | 'offers'; qty: number; days: number; price: number; label: string };
@@ -244,6 +294,8 @@ export type Variant = {
   sku: string;
   inStock: boolean;
   stockQty?: number;
+  /** on a save: the count this edit started from, so a sale meanwhile is not undone */
+  stockWas?: number;
 };
 export type ProductDetail = { label: string; value: string };
 /** A product is shipped and counted; a service is something the business does, booked by enquiry. */
@@ -285,6 +337,8 @@ export type Product = {
   /** percent; -1 = the store default */
   gstRate: number;
   ask: ServiceQuestion[];
+  /** goes up with every edit */
+  rev: number;
   createdAt: string;
 } & ProductLegal &
   Pricing;
@@ -310,6 +364,9 @@ export type ProductInput = {
   hsn?: string;
   gstRate?: number;
   ask?: ServiceQuestion[];
+  /** the version and the stock count this edit started from */
+  rev?: number;
+  stockWas?: number;
 } & Partial<ProductLegal> &
   Partial<Pricing>;
 export type Offer = {
@@ -328,6 +385,7 @@ export type Offer = {
   firstOrderOnly?: boolean;
   /** orders that used it, cancelled excluded (seller list only) */
   uses?: number;
+  rev?: number;
 };
 
 // links
@@ -358,7 +416,8 @@ export type LinkCreateInput = {
 export const orderStatuses = ['new', 'confirmed', 'packed', 'shipped', 'delivered', 'rto', 'cancelled'] as const;
 export type OrderStatus = (typeof orderStatuses)[number];
 export type OrderLine = { productId?: string; variantId?: string; name: string; variant?: string; qty: number; price: number };
-export type OrderEvent = { status: string; note: string; createdAt: string };
+/** `actor` is the person of the shop who did it; absent for the buyer and for CartHedge. */
+export type OrderEvent = { status: string; note: string; actor?: string; createdAt: string };
 export type Order = {
   id: string;
   code: string;
@@ -413,6 +472,8 @@ export type OrderCreateInput = {
   paymentMethod: 'cod' | 'prepaid';
   offerCode?: string;
   notes?: string;
+  /** yes, the same order once more */
+  again?: boolean;
 };
 
 // customers
@@ -729,6 +790,9 @@ export type ConversationSummary = {
 export type ChatStage = 'open' | 'confirming' | 'awaiting_seller' | 'handoff';
 
 export type ConversationMessage = {
+  id: string;
+  /** the person of the shop who wrote it */
+  sentBy?: string;
   direction: 'in' | 'out';
   body: string;
   createdAt: string;

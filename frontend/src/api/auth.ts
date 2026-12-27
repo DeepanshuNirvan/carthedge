@@ -1,6 +1,6 @@
 import { get, post, put, request, download } from './http';
 import { disablePush, syncPush } from './push';
-import type { RegisterInput, Session, StoreCodeStatus, Tokens } from './types';
+import type { Invite, RegisterInput, Session, ShopChoice, StoreCodeStatus, Tokens } from './types';
 import { useAuth } from '@/store/auth';
 
 /** Live check for the seller's public store link. Advisory only — the API
@@ -8,11 +8,25 @@ import { useAuth } from '@/store/auth';
 export const checkStoreCode = (code: string, city?: string) =>
   get<StoreCodeStatus>('/api/v1/auth/store-code', { code, city: city ?? '' }, 'none');
 
-export async function login(email: string, password: string) {
-  const session = await post<Session>('/api/v1/auth/login', { email, password }, 'none');
-  useAuth.getState().setSession(session);
-  return session;
+const signedIn = (session: Session) => useAuth.getState().setSession(session);
+
+/**
+ * Signs in by email, or by mobile number (helpers have no email here). A number
+ * that opens several shops answers with them; `pick` is the one chosen.
+ */
+export async function login(who: string, password: string, pick?: string): Promise<ShopChoice[] | null> {
+  const res = await post<Session | { choose: ShopChoice[] }>('/api/v1/auth/login', { email: who, password, pick }, 'none');
+  if ('choose' in res) return res.choose;
+  signedIn(res);
+  return null;
 }
+
+/** Whose login a link from the owner opens. */
+export const invite = (token: string) => get<Invite>('/api/v1/join', { token }, 'none');
+
+/** First use of that link: the helper's own number, and a password they choose. */
+export const join = async (token: string, mobile: string, password: string) =>
+  signedIn(await post<Session>('/api/v1/join', { token, mobile, password }, 'none'));
 
 // Seller mobile verification. The trial is only issued against a number that
 // answered an OTP, which is what stops one person farming trials.
@@ -24,7 +38,7 @@ export const verifySignupOtp = (phone: string, code: string) =>
 
 export async function register(input: RegisterInput) {
   const session = await post<Session>('/api/v1/auth/register', input, 'none');
-  useAuth.getState().setSession(session);
+  signedIn(session);
   return session;
 }
 

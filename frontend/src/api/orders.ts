@@ -3,7 +3,7 @@ import { get, patch, post } from './http';
 import { PAGE_SIZE, usePaged } from './paged';
 import type { AbandonedCheckout, Address, Order, OrderBoard, OrderCreateInput, OrderStatus } from './types';
 
-type OrderFilters = { status?: string; search?: string; payment?: string; risk?: boolean; page?: number; limit?: number };
+type OrderFilters = { status?: string; search?: string; payment?: string; risk?: boolean; customer?: string; page?: number; limit?: number };
 
 export const useOrders = (filters: OrderFilters = {}, enabled = true) =>
   useQuery({
@@ -70,25 +70,26 @@ export function useOrderMutations() {
       },
       onSettled: invalidate,
     }),
+    // these refuse when a colleague got there first: either way, show what is true now
     ship: useMutation({
       mutationFn: ({ id, courierName, trackingId }: { id: string; courierName: string; trackingId: string }) =>
         post<Order>(`/api/v1/orders/${id}/ship`, { courierName, trackingId }),
-      onSuccess: invalidate,
+      onSettled: invalidate,
     }),
     resendCodConfirmation: useMutation({
       mutationFn: (id: string) => post<{ ok: boolean }>(`/api/v1/orders/${id}/resend-confirmation`),
       onSuccess: invalidate,
     }),
-    // seller's verdict on a UPI transfer the buyer reported
+    // seller's verdict on a UPI transfer the buyer reported; `was` is the status it was given on
     confirmPayment: useMutation({
-      mutationFn: ({ id, approved }: { id: string; approved: boolean }) =>
-        post<{ ok: boolean }>(`/api/v1/orders/${id}/payment/confirm`, { approved }),
-      onSuccess: invalidate,
+      mutationFn: ({ id, approved, was }: { id: string; approved: boolean; was: string }) =>
+        post<{ ok: boolean }>(`/api/v1/orders/${id}/payment/confirm`, { approved, was }),
+      onSettled: invalidate,
     }),
     changeAddress: useMutation({
-      mutationFn: ({ id, address }: { id: string; address: Address }) =>
-        patch<Order>(`/api/v1/orders/${id}/address`, { address }),
-      onSuccess: invalidate,
+      mutationFn: ({ id, address, was }: { id: string; address: Address; was: Address }) =>
+        patch<Order>(`/api/v1/orders/${id}/address`, { address, was }),
+      onSettled: invalidate,
     }),
     // each order moves through the same guarded transition; failures are listed, not fatal
     bulkStatus: useMutation({

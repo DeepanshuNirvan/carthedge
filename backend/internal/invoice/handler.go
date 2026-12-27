@@ -10,6 +10,7 @@ import (
 	"time"
 	"unicode"
 
+	"carthedge/internal/audit"
 	"carthedge/internal/customer"
 	"carthedge/internal/gst"
 	"carthedge/internal/httpx"
@@ -123,6 +124,9 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 		httpx.Err(w, status, err.Error())
 		return
 	}
+	audit.Target(ctx, in.OrderID, inv.OrderCode)
+	audit.Note(ctx, "number", inv.InvoiceNumber)
+	audit.Note(ctx, "amount", inv.Total)
 	httpx.Created(w, inv)
 }
 

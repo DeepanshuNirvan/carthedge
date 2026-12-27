@@ -15,6 +15,7 @@ import (
 	"carthedge/internal/ai"
 	"carthedge/internal/alert"
 	"carthedge/internal/analytics"
+	"carthedge/internal/audit"
 	"carthedge/internal/auth"
 	"carthedge/internal/broadcast"
 	"carthedge/internal/business"
@@ -40,6 +41,7 @@ import (
 	"carthedge/internal/secure"
 	"carthedge/internal/server"
 	"carthedge/internal/storage"
+	"carthedge/internal/team"
 	"carthedge/internal/web"
 )
 
@@ -105,7 +107,8 @@ func main() {
 	planSvc := plan.NewService(pool, rdb, cfg, platformRzp, notifier, alerts, log)
 	paySvc := payment.NewService(pool, rdb, orderSvc, cipher, cfg, log)
 	paySvc.SetSubscriptionEvents(planSvc.HandleRazorpayEvent)
-	authSvc := auth.NewService(pool, rdb, cfg, notifier, otpSvc, log)
+	activity := audit.New(pool, log)
+	authSvc := auth.NewService(pool, rdb, cfg, notifier, otpSvc, log, activity, bus.Kick)
 	afterSvc := aftersale.New(pool, orderSvc, alerts, notifier, cipher, bus, log, cfg.PublicBaseURL)
 	afterSvc.SetCreditNoteIssuer(invoice.IssueCreditNote)
 	afterSvc.SetFileURL(store.URL)
@@ -145,7 +148,7 @@ func main() {
 	// orders placed from a DM chat are confirmed and tracked on that chat
 	orderSvc.SetDirectMessenger(messagingSvc.SendToConversation)
 	jobs.New(pool, rdb, orderSvc, notifier, log, cfg.PublicBaseURL, jobs.Extra{
-		PurgeDeleted: authSvc.PurgeDeleted, BillOverage: planSvc.BillOverage, HasFeature: planSvc.HasFeature,
+		PurgeDeleted: authSvc.PurgeDeleted, PruneActivity: activity.Prune, BillOverage: planSvc.BillOverage, HasFeature: planSvc.HasFeature,
 		RollPeriods: planSvc.RollPeriods, UsageAlerts: planSvc.UsageAlerts,
 		// lookups that failed are logged one by one and retried next tick
 		SettlePayments: func(ctx context.Context) (int, error) { n, _ := paySvc.SettlePending(ctx, ""); return n, nil },
@@ -167,7 +170,7 @@ func main() {
 		Service: messagingSvc, Client: metaClient, Rdb: rdb,
 		VerifyToken: cfg.MetaVerifyToken, JWTSecret: cfg.JWTSecret, AppBaseURL: cfg.PublicBaseURL,
 		WhatsAppSellers: cfg.WhatsAppSellers, YCloudWebhookSecret: cfg.YCloudWebhookSecret,
-		WhatsAppMaxSellers: cfg.WhatsAppMaxSellers,
+		WhatsAppMaxSellers: cfg.WhatsAppMaxSellers, Activity: activity,
 		OAuth: messaging.OAuthConfig{
 			AppID: cfg.MetaAppID, AppSecret: cfg.MetaAppSecret,
 			IgAppID: cfg.MetaIgAppID, IgAppSecret: cfg.MetaIgAppSecret,
@@ -181,6 +184,9 @@ func main() {
 	handler := server.New(server.Deps{
 		Cfg: cfg, Log: log, Rdb: rdb,
 		Auth:       auth.NewHandler(authSvc),
+		CheckLogin: authSvc.Check,
+		Team:       team.NewHandler(team.NewService(pool, rdb, bus.Kick, cfg.PublicBaseURL)),
+		Activity:   activity,
 		Business:   business.NewHandler(pool, cipher, cfg.Env == "production", notifier),
 		Plans:      plan.NewHandler(planSvc),
 		PlanSvc:    planSvc,

@@ -11,6 +11,7 @@ import {
   useUpdateCustomer,
 } from '@/api/customers';
 import { useOrders } from '@/api/orders';
+import { useAccess } from '@/api/team';
 import { toast } from '@/store/ui';
 import { formatDate, formatDateTime, timeAgo } from '@/lib/date';
 import { PageHeader } from '../shell/PageHeader';
@@ -31,7 +32,7 @@ const consentSources: Record<ConsentSource, string> = {
   order_page: 'on their order page',
   whatsapp: 'replied on WhatsApp',
   unsubscribe_link: 'with the link in an offer',
-  seller: 'stopped by you',
+  seller: 'stopped by your shop',
 };
 
 /**
@@ -92,7 +93,9 @@ function OffersRecord({ customer }: { customer: Customer }) {
 
 function CustomerDrawer({ customerId, onClose }: { customerId: string | null; onClose: () => void }) {
   const { data: customer } = useCustomer(customerId ?? undefined);
-  const { data: orders } = useOrders({ search: customer?.phone, limit: 20 }, !!customer);
+  const { admin, can } = useAccess();
+  const seesOrders = can('orders', 'payments');
+  const { data: orders } = useOrders({ customer: customer?.id, limit: 20 }, !!customer && seesOrders);
   const update = useUpdateCustomer();
   const erase = useEraseCustomer();
   const [confirmErase, setConfirmErase] = useState(false);
@@ -118,15 +121,17 @@ function CustomerDrawer({ customerId, onClose }: { customerId: string | null; on
             )}
           </div>
 
-          <div className="grid grid-cols-4 divide-x rounded-xl bg-[rgb(var(--field)/0.04)] text-center hairline">
+          <div className="grid auto-cols-fr grid-flow-col divide-x rounded-xl bg-[rgb(var(--field)/0.04)] text-center hairline">
             <div className="p-3.5">
               <p className="text-xl font-semibold tracking-tight tnum text-hi">{customer.ordersCount}</p>
               <p className="text-xs text-low">orders</p>
             </div>
-            <div className="p-3.5">
-              <MoneyText paise={customer.totalSpent} compact className="text-xl font-semibold tracking-tight text-jade-ink" />
-              <p className="text-xs text-low">spent</p>
-            </div>
+            {can('sales') && (
+              <div className="p-3.5">
+                <MoneyText paise={customer.totalSpent} compact className="text-xl font-semibold tracking-tight text-jade-ink" />
+                <p className="text-xs text-low">spent</p>
+              </div>
+            )}
             <div className="p-3.5">
               <p className={`text-xl font-semibold tracking-tight tnum ${customer.codRefusals > 0 ? 'text-danger-ink' : 'text-hi'}`}>
                 {customer.codRefusals}
@@ -180,6 +185,7 @@ function CustomerDrawer({ customerId, onClose }: { customerId: string | null; on
 
           <OffersRecord customer={customer} />
 
+          {seesOrders && (
           <section>
             <h3 className="mb-2 text-[13px] font-semibold text-mid">Order history</h3>
             {!orders ? (
@@ -201,12 +207,15 @@ function CustomerDrawer({ customerId, onClose }: { customerId: string | null; on
               <p className="text-sm text-low">No orders recorded.</p>
             )}
           </section>
+          )}
 
+          {admin && (
           <section className="border-t pt-4">
             <Button variant="dangerGhost" size="sm" icon={<UserX className="size-4" />} onClick={() => setConfirmErase(true)}>
               Erase this buyer's personal data
             </Button>
           </section>
+          )}
 
           <Modal open={confirmErase} onClose={() => setConfirmErase(false)} title="Erase personal data">
             <p className="text-sm leading-relaxed text-mid">
@@ -250,6 +259,7 @@ export default function CustomersPage() {
   const list = useCustomers({ search, segment, risk: riskOnly });
   const { data: customers, isLoading } = list;
   const filtering = !!search || !!segment || riskOnly;
+  const seesSales = useAccess().can('sales');
 
   return (
     <>
@@ -290,7 +300,7 @@ export default function CustomersPage() {
               <Th>Customer</Th>
               <Th className="hidden sm:table-cell">Segment</Th>
               <Th className="text-right">Orders</Th>
-              <Th className="text-right">Spent</Th>
+              {seesSales && <Th className="text-right">Spent</Th>}
               <Th className="hidden text-right sm:table-cell">Refusals</Th>
               <Th className="hidden sm:table-cell">Risk</Th>
               <Th className="hidden sm:table-cell">Last order</Th>
@@ -311,9 +321,11 @@ export default function CustomersPage() {
                   <Badge tone={c.segment === 'reseller' ? 'gold' : 'neutral'} className="capitalize">{c.segment}</Badge>
                 </Td>
                 <Td className="text-right tnum">{c.ordersCount}</Td>
-                <Td className="text-right">
-                  <MoneyText paise={c.totalSpent} compact />
-                </Td>
+                {seesSales && (
+                  <Td className="text-right">
+                    <MoneyText paise={c.totalSpent} compact />
+                  </Td>
+                )}
                 <Td className="hidden text-right tnum sm:table-cell">{c.codRefusals}</Td>
                 <Td className="hidden sm:table-cell">{c.riskFlagged && <AlertTriangle className="size-4 text-danger-ink" aria-label="Risk flagged" />}</Td>
                 <Td className="hidden text-xs text-low sm:table-cell">{c.lastOrderAt ? timeAgo(c.lastOrderAt) : '-'}</Td>

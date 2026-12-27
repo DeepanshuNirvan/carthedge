@@ -6,12 +6,16 @@ import type { AiDraft, ChatCart, ConversationMessage, ConversationSummary, Draft
 import { useAiMutations, useDrafts } from '@/api/ai';
 import { useChannels, useConversation, useConversations, useChannelMutations } from '@/api/messaging';
 import { useCan } from '@/api/plans';
+import { useAccess } from '@/api/team';
 import { useProduct } from '@/api/products';
+import { isConflict } from '@/api/http';
+import { useAuth } from '@/store/auth';
 import { toast } from '@/store/ui';
 import { useCopy } from '@/hooks/useCopy';
 import { timeAgo } from '@/lib/date';
 import { initials } from '@/lib/initials';
 import { cn } from '@/lib/cn';
+import { hiddenPhone } from '@/lib/validators';
 import { paiseToRupees, rupeesToPaise } from '@/lib/money';
 import { PageHeader } from '../shell/PageHeader';
 import { Card, CardHeader } from '@/ui/Card';
@@ -44,7 +48,21 @@ const chatState = (c: Pick<ConversationSummary, 'stage' | 'draftId' | 'aiPaused'
           ? { label: 'AI paused', tone: 'neutral' as const }
           : null;
 
-const authorLabel: Record<string, string> = { ai: 'AI', seller: 'You', system: 'Order update' };
+/** Who wrote a message from the shop's side; a reply with no name came from outside CartHedge or before team logins. */
+const authorOf = (m: ConversationMessage | undefined, me: string | undefined, owner: boolean) =>
+  m?.author === 'ai'
+    ? 'AI'
+    : m?.author === 'system'
+      ? 'Order update'
+      : m?.author === 'seller'
+        ? m.sentBy
+          ? m.sentBy === me
+            ? 'You'
+            : m.sentBy
+          : owner
+            ? 'You'
+            : 'Shop'
+        : '';
 
 function cartLine(cart: ChatCart | undefined) {
   const items = cart?.items ?? [];
@@ -65,6 +83,7 @@ function Inbox({ onOpen }: { onOpen: (id: string) => void }) {
   const { data: convos, isLoading } = chats;
   const { data: channels } = useChannels();
   const connected = channels.some((c) => c.status === 'connected');
+  const { admin } = useAccess();
   return (
     <Card>
       <CardHeader title="Inbox" subtitle="Chats from your Instagram and WhatsApp, saved here automatically" />
@@ -131,10 +150,11 @@ function Inbox({ onOpen }: { onOpen: (id: string) => void }) {
             message={
               connected
                 ? 'You are connected. When a buyer writes to you, the chat shows up here.'
-                : 'Connect Instagram or WhatsApp. Buyer chats then appear here, and their orders as drafts.'
+                : `${admin ? 'Connect' : 'Ask the owner to connect'} Instagram or WhatsApp. Buyer chats then appear here, and their orders as drafts.`
             }
             action={
-              !connected && (
+              !connected &&
+              admin && (
                 <Link to="/app/settings" className={buttonLink('secondary')}>
                   Connect a channel
                 </Link>
@@ -153,6 +173,8 @@ function Inbox({ onOpen }: { onOpen: (id: string) => void }) {
  *  within seconds of the buyer going quiet. */
 function Thread({ messages, replying }: { messages: ConversationMessage[]; replying: boolean }) {
   const end = useRef<HTMLDivElement>(null);
+  const me = useAuth((s) => s.person?.name);
+  const { owner } = useAccess();
   const last = messages[messages.length - 1];
   const composing =
     replying && last?.direction === 'in' && Date.now() - new Date(last.createdAt).getTime() < 90_000;
@@ -164,10 +186,11 @@ function Thread({ messages, replying }: { messages: ConversationMessage[]; reply
     <div className="flex max-h-[22rem] flex-col gap-1.5 overflow-y-auto overscroll-contain rounded-lg bg-[rgb(var(--field)/0.04)] p-3 hairline">
       {messages.map((m, i) => {
         const prev = messages[i - 1];
-        const showAuthor = m.direction === 'out' && authorLabel[m.author] && prev?.author !== m.author;
+        const author = m.direction === 'out' ? authorOf(m, me, owner) : '';
+        const showAuthor = author && (prev?.direction !== 'out' || authorOf(prev, me, owner) !== author);
         return (
           <div key={i} className={cn('flex max-w-[85%] flex-col gap-0.5', m.direction === 'in' ? '' : 'ml-auto items-end')}>
-            {showAuthor && <span className="px-1 pt-1.5 text-[11px] font-medium text-low">{authorLabel[m.author]}</span>}
+            {showAuthor && <span className="px-1 pt-1.5 text-[11px] font-medium text-low">{author}</span>}
             <div
               className={cn(
                 'whitespace-pre-wrap rounded-[18px] px-3.5 py-2 text-sm text-hi',
@@ -281,8 +304,12 @@ function ConversationModal({
               e.preventDefault();
               if (!text.trim() || reply.isPending) return;
               reply.mutate(
-                { id, text },
-                { onSuccess: () => setText(''), onError: (err) => toast('error', 'Reply failed', err.message) },
+                { id, text, seen: conv.messages[conv.messages.length - 1]?.id },
+                {
+                  onSuccess: () => setText(''),
+                  // a colleague answered first: their reply loads above, and what was typed stays
+                  onError: (err) => toast(isConflict(err) ? 'info' : 'error', isConflict(err) ? 'Not sent yet' : 'Reply failed', err.message),
+                },
               );
             }}
           >
@@ -353,8 +380,8 @@ function DraftReview({ draft, onClose }: { draft: AiDraft | null; onClose: () =>
         <Field label="Buyer name">
           <Input value={data.customerName} onChange={(e) => setField({ customerName: e.target.value })} />
         </Field>
-        <Field label="Phone">
-          <Input value={data.phone} onChange={(e) => setField({ phone: e.target.value })} />
+        <Field label="Phone" hint={hiddenPhone(data.phone) ? 'Hidden on your login. The order still gets the full number.' : undefined}>
+          <Input value={data.phone} readOnly={hiddenPhone(data.phone)} onChange={(e) => setField({ phone: e.target.value })} />
         </Field>
         <div className="sm:col-span-2">
           <Field label="Address">
@@ -472,6 +499,7 @@ export default function AiDeskPage() {
   const { data: drafts, isLoading } = useDrafts();
   const { parse, reply: replyMut } = useAiMutations();
   const canReply = useCan('aiReply').allowed;
+  const { admin } = useAccess();
   const { copied, copy } = useCopy();
 
   const doParse = () => {
@@ -604,9 +632,11 @@ export default function AiDeskPage() {
               ) : (
                 <p className="flex flex-wrap items-center gap-2 text-xs text-low">
                   <Lock className="size-3.5" /> The reply assistant needs a higher plan.
-                  <Link to="/app/billing" className="font-medium text-jade-ink hover:underline">
-                    See plans
-                  </Link>
+                  {admin && (
+                    <Link to="/app/billing" className="font-medium text-jade-ink hover:underline">
+                      See plans
+                    </Link>
+                  )}
                 </p>
               )}
               {reply && (

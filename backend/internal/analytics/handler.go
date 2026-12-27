@@ -28,14 +28,14 @@ func NewHandler(pool *pgxpool.Pool, rdb *redis.Client) *Handler {
 }
 
 // Dashboard: today's sales, month revenue, pending orders, COD-at-risk,
-// repeat rate, quota usage and the RTO savings meter. Cached 60s.
+// repeat rate, quota usage and the RTO savings meter. Cached 60s, whole: what a
+// helper may not see (the takings) comes off on the way out.
 func (h *Handler) Dashboard(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	bizID := middleware.BusinessID(ctx)
 	cacheKey := events.DashboardKey(bizID)
 	if cached, err := h.rdb.Get(ctx, cacheKey).Result(); err == nil {
-		w.Header().Set("Content-Type", "application/json")
-		w.Write([]byte(cached))
+		httpx.Raw(w, http.StatusOK, []byte(cached))
 		return
 	}
 
@@ -80,8 +80,7 @@ func (h *Handler) Dashboard(w http.ResponseWriter, r *http.Request) {
 
 	raw, _ := json.Marshal(out)
 	h.rdb.Set(ctx, cacheKey, raw, time.Minute)
-	w.Header().Set("Content-Type", "application/json")
-	w.Write(raw)
+	httpx.Raw(w, http.StatusOK, raw)
 }
 
 // codOutcomes counts the COD parcels that were delivered or refused inside a
@@ -394,7 +393,7 @@ func (h *Handler) exportCSV(w http.ResponseWriter, r *http.Request, bizID string
 			&subtotal, &discount, &prepaid, &shipping, &codFee, &total, &refunded, &invoice, &buyerGstin); err != nil {
 			return // headers are already out; truncate rather than write a broken body
 		}
-		cw.Write([]string{code, createdAt.In(ist).Format("2006-01-02"), cell(name), phone, cell(city), pincode, method, payStatus, status,
+		cw.Write([]string{code, createdAt.In(ist).Format("2006-01-02"), cell(name), middleware.Who(r.Context()).Phone(phone), cell(city), pincode, method, payStatus, status,
 			rupees(subtotal), rupees(discount), rupees(prepaid), rupees(shipping), rupees(codFee), rupees(total), rupees(refunded), invoice, buyerGstin})
 	}
 }

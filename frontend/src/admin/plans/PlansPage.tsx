@@ -22,6 +22,8 @@ type PlanFormState = {
   orderQuota: string;
   perOrderFee: string;
   aiChats: string;
+  adminSeats: string;
+  staffSeats: string;
   features: string;
   capabilities: Capability[];
   isCustom: boolean;
@@ -35,6 +37,8 @@ const empty: PlanFormState = {
   orderQuota: '',
   perOrderFee: '',
   aiChats: '',
+  adminSeats: '1',
+  staffSeats: '0',
   features: '',
   capabilities: [],
   isCustom: false,
@@ -61,6 +65,8 @@ export default function PlansPage() {
             orderQuota: String(plan.orderQuota),
             perOrderFee: paiseToRupees(plan.perOrderFee),
             aiChats: String(plan.aiChats ?? 0),
+            adminSeats: String(plan.adminSeats ?? 1),
+            staffSeats: String(plan.staffSeats ?? 0),
             features: plan.features.join('\n'),
             capabilities: plan.capabilities ?? [],
             isCustom: plan.isCustom,
@@ -83,6 +89,10 @@ export default function PlansPage() {
       toast('error', 'Fill in the code, name, price, quota, fee and buyer chats', 'Use 0 where it does not apply.');
       return;
     }
+    if (Number(form.adminSeats) < 1 || !form.staffSeats) {
+      toast('error', 'Check the logins', 'At least 1 admin (the owner), and 0 or more helpers.');
+      return;
+    }
     const price = rupeesToPaise(form.priceMonthly);
     const fee = rupeesToPaise(form.perOrderFee);
     if (price === null || fee === null) {
@@ -96,6 +106,8 @@ export default function PlansPage() {
       orderQuota: Number(form.orderQuota),
       perOrderFee: fee,
       aiChats: Number(form.aiChats),
+      adminSeats: Number(form.adminSeats),
+      staffSeats: Number(form.staffSeats),
       features: form.features.split('\n').map((f) => f.trim()).filter(Boolean),
       capabilities: form.capabilities,
       isCustom: form.isCustom,
@@ -132,6 +144,7 @@ export default function PlansPage() {
               <Th className="text-right">Price / mo</Th>
               <Th className="hidden text-right sm:table-cell">Orders</Th>
               <Th className="hidden text-right sm:table-cell">Chats</Th>
+              <Th className="hidden text-right lg:table-cell">Logins</Th>
               <Th className="hidden text-right md:table-cell">Per-order fee</Th>
               <Th className="hidden xl:table-cell">Unlocks</Th>
               <Th className="hidden sm:table-cell">Flags</Th>
@@ -151,6 +164,9 @@ export default function PlansPage() {
                 </Td>
                 <Td className="hidden text-right tnum sm:table-cell">{p.orderQuota.toLocaleString('en-IN')}</Td>
                 <Td className="hidden text-right tnum sm:table-cell">{p.aiChats ? p.aiChats.toLocaleString('en-IN') : 'No cap'}</Td>
+                <Td className="hidden text-right tnum lg:table-cell">
+                  {p.adminSeats ?? 1} + {p.staffSeats ?? 0}
+                </Td>
                 <Td className="hidden text-right md:table-cell">
                   <MoneyText paise={p.perOrderFee} />
                 </Td>
@@ -210,6 +226,14 @@ export default function PlansPage() {
           <Field label="Buyer chats a period" hint="0 means no cap. One buyer, up to 12 AI replies in 3 days. Past it the assistant only drafts orders (20% more), then stops until renewal or a chat pack">
             <Input inputMode="numeric" value={form.aiChats} onChange={(e) => setForm({ ...form, aiChats: e.target.value.replace(/\D/g, '') })} />
           </Field>
+          <div className="grid grid-cols-2 content-start gap-3">
+            <Field label="Admins" hint="Counts the owner">
+              <Input inputMode="numeric" value={form.adminSeats} onChange={(e) => setForm({ ...form, adminSeats: e.target.value.replace(/\D/g, '') })} />
+            </Field>
+            <Field label="Helper logins" hint="A CA login is free on every plan">
+              <Input inputMode="numeric" value={form.staffSeats} onChange={(e) => setForm({ ...form, staffSeats: e.target.value.replace(/\D/g, '') })} />
+            </Field>
+          </div>
           <div className="sm:col-span-2">
             <fieldset>
               <legend className="mb-1.5 text-sm font-medium text-hi">Included features</legend>

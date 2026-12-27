@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { Lock } from 'lucide-react';
 import { useCan } from '@/api/plans';
+import { useAccess } from '@/api/team';
 import type { Capability } from '@/api/types';
 import { capabilityLabels } from '@/strings/capabilities';
 import { Card } from '@/ui/Card';
@@ -17,6 +18,7 @@ import { cn } from '@/lib/cn';
  */
 export function FeatureGate({ capability, children }: { capability: Capability; children: ReactNode }) {
   const { allowed, planName, isLoading } = useCan(capability);
+  const { admin } = useAccess();
   if (isLoading) return <Skeleton className="h-64" />;
   if (allowed) return <>{children}</>;
 
@@ -27,13 +29,18 @@ export function FeatureGate({ capability, children }: { capability: Capability; 
         <Lock className="size-6" aria-hidden />
       </span>
       <BulbString count={5} className="mt-4" />
-      <h2 className="mt-4 text-d4 font-semibold text-hi">{meta.label} is not on your plan</h2>
+      <h2 className="mt-4 text-d4 font-semibold text-hi">{meta.label} is not on {admin ? 'your' : 'the shop\'s'} plan</h2>
       <p className="mt-2 text-sm leading-relaxed text-mid">
-        {meta.blurb}. {planName ? `Your ${planName} plan does not include it, ` : ''}upgrade to switch it on right away.
+        {meta.blurb}.{' '}
+        {admin
+          ? `${planName ? `Your ${planName} plan does not include it, ` : ''}upgrade to switch it on right away.`
+          : 'Ask the shop owner if you need it for your work.'}
       </p>
-      <Link to="/app/billing" className={cn('mt-6', buttonLink('primary'))}>
-        See plans
-      </Link>
+      {admin && (
+        <Link to="/app/billing" className={cn('mt-6', buttonLink('primary'))}>
+          See plans
+        </Link>
+      )}
     </Card>
   );
 }

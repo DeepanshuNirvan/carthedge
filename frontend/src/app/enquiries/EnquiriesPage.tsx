@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { ClipboardList, Instagram, MessageCircle, MessagesSquare, Phone, Plus, Send, Trash2 } from 'lucide-react';
 import { enquiryStatuses, type Enquiry, type EnquiryStatus } from '@/api/types';
 import { useEnquiries, useEnquiryMutations } from '@/api/enquiries';
+import { hiddenPhone } from '@/lib/validators';
 import { toast } from '@/store/ui';
 import { formatDateTime, timeAgo } from '@/lib/date';
 import { formatPaise, paiseToRupees, rupeesToPaise } from '@/lib/money';
@@ -41,7 +42,7 @@ const itemText = (e: Enquiry) =>
   e.items.map((it) => `${it.name}${it.option ? ` (${it.option})` : ''}${it.qty > 1 ? ` × ${it.qty}` : ''}`).join(', ');
 
 function SourceBadge({ source }: { source: Enquiry['source'] }) {
-  if (source === 'manual') return <Badge>Added by you</Badge>;
+  if (source === 'manual') return <Badge>Added by hand</Badge>;
   const Icon = source === 'instagram' ? Instagram : MessageCircle;
   return (
     <Badge>
@@ -103,7 +104,7 @@ function QuoteBox({ enquiry }: { enquiry: Enquiry }) {
       return;
     }
     quote.mutate(
-      { id: enquiry.id, amount: paise, note },
+      { id: enquiry.id, amount: paise, note, was: enquiry.quotedAmount },
       {
         onSuccess: ({ sent }) =>
           sent
@@ -149,16 +150,28 @@ function QuoteBox({ enquiry }: { enquiry: Enquiry }) {
 
 function EnquirySheet({ enquiry, onClose }: { enquiry: Enquiry | null; onClose: () => void }) {
   const { update, remove } = useEnquiryMutations();
-  const [notes, setNotes] = useState('');
+  // null until this person types: a colleague's notes then show as they come, and never wipe typed ones
+  const [typed, setTyped] = useState<string | null>(null);
+  const [startedFrom, setStartedFrom] = useState('');
   const [confirmErase, setConfirmErase] = useState(false);
-  useEffect(() => setConfirmErase(false), [enquiry?.id]);
-  useEffect(() => setNotes(enquiry?.sellerNotes ?? ''), [enquiry?.id, enquiry?.sellerNotes]);
+  useEffect(() => {
+    setConfirmErase(false);
+    setTyped(null);
+  }, [enquiry?.id]);
+  const saved = enquiry?.sellerNotes ?? '';
+  const notes = typed ?? saved;
 
   const save = (patch: Parameters<typeof update.mutate>[0]['patch'], done: string) =>
     enquiry &&
     update.mutate(
       { id: enquiry.id, patch },
-      { onSuccess: () => toast('success', done), onError: (e) => toast('error', 'Could not save', e.message) },
+      {
+        onSuccess: () => {
+          toast('success', done);
+          if (patch.sellerNotes !== undefined) setTyped(null);
+        },
+        onError: (e) => toast('error', 'Could not save', e.message),
+      },
     );
 
   return (
@@ -188,7 +201,9 @@ function EnquirySheet({ enquiry, onClose }: { enquiry: Enquiry | null; onClose: 
 
           <section>
             <h3 className="mb-2 text-[13px] font-semibold text-mid">Reach them</h3>
-            {enquiry.phone ? (
+            {enquiry.phone && hiddenPhone(enquiry.phone) ? (
+              <p className="text-sm text-mid">{enquiry.phone}. The owner keeps buyers&apos; numbers hidden on your login.</p>
+            ) : enquiry.phone ? (
               <div className="flex flex-wrap gap-2">
                 <a href={`tel:+91${enquiry.phone}`} className={buttonLink('secondary')}>
                   <Phone className="size-4" aria-hidden /> Call {enquiry.phone}
@@ -217,7 +232,7 @@ function EnquirySheet({ enquiry, onClose }: { enquiry: Enquiry | null; onClose: 
                   key={s}
                   aria-pressed={enquiry.status === s}
                   disabled={update.isPending}
-                  onClick={() => enquiry.status !== s && save({ status: s }, `Moved to ${statusLabels[s].toLowerCase()}`)}
+                  onClick={() => enquiry.status !== s && save({ status: s, statusWas: enquiry.status }, `Moved to ${statusLabels[s].toLowerCase()}`)}
                   className={cn(
                     'inline-flex min-h-10 items-center rounded-full px-4 text-[13px] font-medium transition-colors duration-micro',
                     enquiry.status === s ? 'bg-hi text-bg' : 'neu text-mid hover:text-hi',
@@ -230,11 +245,30 @@ function EnquirySheet({ enquiry, onClose }: { enquiry: Enquiry | null; onClose: 
           </section>
 
           <section className="flex flex-col gap-2">
-            <Field label="Your notes" optional hint="Only you see these">
-              <Textarea rows={3} maxLength={2000} value={notes} onChange={(e) => setNotes(e.target.value)} />
+            <Field label="Notes" optional hint="Only your shop sees these">
+              <Textarea
+                rows={3}
+                maxLength={2000}
+                value={notes}
+                onChange={(e) => {
+                  if (typed === null) setStartedFrom(saved);
+                  setTyped(e.target.value);
+                }}
+              />
             </Field>
-            {notes !== enquiry.sellerNotes && (
-              <Button variant="secondary" size="sm" className="self-start" loading={update.isPending} onClick={() => save({ sellerNotes: notes }, 'Notes saved')}>
+            {typed !== null && saved !== startedFrom && (
+              <p className="whitespace-pre-wrap text-xs leading-relaxed text-gold-ink">
+                {saved ? `Someone else saved this meanwhile: “${saved}”. Saving yours replaces it.` : 'Someone else cleared these notes meanwhile.'}
+              </p>
+            )}
+            {notes !== saved && (
+              <Button
+                variant="secondary"
+                size="sm"
+                className="self-start"
+                loading={update.isPending}
+                onClick={() => save({ sellerNotes: notes, notesWas: saved }, 'Notes saved')}
+              >
                 Save notes
               </Button>
             )}

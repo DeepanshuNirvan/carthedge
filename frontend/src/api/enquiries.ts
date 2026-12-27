@@ -12,7 +12,12 @@ export const useEnquiries = (status: EnquiryStatus, enabled = true) =>
     enabled,
   });
 
-export type EnquiryPatch = Partial<Pick<Enquiry, 'status' | 'quotedAmount' | 'quoteNote' | 'sellerNotes'>>;
+/** The `…Was` fields are what the screen showed, so a colleague's change is not overwritten unseen. */
+export type EnquiryPatch = Partial<Pick<Enquiry, 'status' | 'quotedAmount' | 'quoteNote' | 'sellerNotes'>> & {
+  statusWas?: EnquiryStatus;
+  quotedWas?: number;
+  notesWas?: string;
+};
 
 export function useEnquiryMutations() {
   const qc = useQueryClient();
@@ -24,7 +29,7 @@ export function useEnquiryMutations() {
     }),
     update: useMutation({
       mutationFn: ({ id, patch: body }: { id: string; patch: EnquiryPatch }) => patch<Enquiry>(`/api/v1/enquiries/${id}`, body),
-      onSuccess: invalidate,
+      onSettled: invalidate,
     }),
     /** Erases one enquiry, for a buyer who asks for their details to go. */
     remove: useMutation({
@@ -33,9 +38,9 @@ export function useEnquiryMutations() {
     }),
     /** Saves the price and sends it on the buyer's chat; `sent` is false when the chat could not carry it. */
     quote: useMutation({
-      mutationFn: ({ id, amount, note }: { id: string; amount: number; note: string }) =>
-        post<{ enquiry: Enquiry; sent: boolean }>(`/api/v1/enquiries/${id}/quote`, { amount, note }),
-      onSuccess: invalidate,
+      mutationFn: ({ id, amount, note, was }: { id: string; amount: number; note: string; was: number }) =>
+        post<{ enquiry: Enquiry; sent: boolean }>(`/api/v1/enquiries/${id}/quote`, { amount, note, was }),
+      onSettled: invalidate,
     }),
   };
 }

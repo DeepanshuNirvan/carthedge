@@ -163,7 +163,7 @@ func (h *Handler) BuyerAddress(w http.ResponseWriter, r *http.Request) {
 		httpx.Err(w, status, err.Error())
 		return
 	}
-	if _, err := h.orders.ChangeAddress(r.Context(), bizID, o.ID, in.Address, "buyer"); err != nil {
+	if _, err := h.orders.ChangeAddress(r.Context(), bizID, o.ID, in.Address, "buyer", nil); err != nil {
 		httpx.ErrOrInternal(w, http.StatusBadRequest, err)
 		return
 	}

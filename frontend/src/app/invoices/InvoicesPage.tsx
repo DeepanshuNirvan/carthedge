@@ -6,6 +6,7 @@ import type { CreditNote, Invoice } from '@/api/types';
 import { useInvoice, useInvoices } from '@/api/invoices';
 import { useBusiness } from '@/api/business';
 import { useOrder } from '@/api/orders';
+import { useAccess } from '@/api/team';
 import { InvoiceDocument } from './InvoiceDocument';
 import { GstDocument } from './GstDocument';
 import { formatDate } from '@/lib/date';
@@ -75,6 +76,7 @@ function InvoiceView({ id, onClose }: { id: string | null; onClose: () => void }
 }
 
 export default function InvoicesPage() {
+  const { can, edits } = useAccess();
   const list = useInvoices();
   const { data: invoices, isLoading } = list;
   // ?open= lets the order drawer link straight to an invoice it just created
@@ -90,7 +92,9 @@ export default function InvoicesPage() {
     <>
       <PageHeader
         title="Invoices"
-        subtitle="GST bills for your orders, numbered fresh each April. Open an order to create one. Refunds add a credit note."
+        subtitle={`GST bills for your orders, numbered fresh each April. ${
+          can('orders') && edits ? 'Open an order to create one.' : 'Tap one to print it or save a PDF.'
+        } Refunds add a credit note.`}
       />
       {isLoading ? (
         <Skeleton className="h-64" />

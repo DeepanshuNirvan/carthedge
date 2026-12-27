@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"strings"
 
+	"carthedge/internal/audit"
 	"carthedge/internal/httpx"
 	"carthedge/internal/invoice"
 	"carthedge/internal/middleware"
@@ -33,6 +34,13 @@ func (h *Handler) Current(w http.ResponseWriter, r *http.Request) {
 	sub, err := h.svc.Current(ctx, bizID)
 	if err != nil {
 		httpx.Err(w, http.StatusNotFound, "no subscription found")
+		return
+	}
+	// a helper's app needs what the plan opens, not what it costs
+	if !middleware.Who(ctx).Admin() {
+		httpx.OK(w, httpx.M{"subscription": httpx.M{"planCode": sub.PlanCode, "planName": sub.PlanName, "status": sub.Status,
+			"startsAt": sub.StartsAt, "endsAt": sub.EndsAt, "resetsAt": sub.ResetsAt, "capabilities": sub.Capabilities,
+			"aiStopped": sub.AIStopped, "aiDraftsStopped": sub.AIDraftsStopped}})
 		return
 	}
 	// surface what renewal will actually cost, quota overage and GST included
@@ -68,6 +76,7 @@ func (h *Handler) Checkout(w http.ResponseWriter, r *http.Request) {
 		httpx.Err(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	audit.Target(r.Context(), "", in.PlanCode)
 	httpx.OK(w, out)
 }
 
@@ -84,6 +93,7 @@ func (h *Handler) Topup(w http.ResponseWriter, r *http.Request) {
 		httpx.Err(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	audit.Target(r.Context(), "", in.Pack)
 	httpx.OK(w, out)
 }
 

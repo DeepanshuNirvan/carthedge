@@ -17,10 +17,54 @@ import (
 type M map[string]any
 
 func JSON(w http.ResponseWriter, status int, v any) {
+	if f := filterOf(w); f != nil {
+		raw, err := json.Marshal(v)
+		if err != nil {
+			raw, status = []byte(`{"error":"something went wrong on our side"}`), http.StatusInternalServerError
+		}
+		Raw(w, status, raw)
+		return
+	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	json.NewEncoder(w).Encode(v)
 }
+
+// Raw answers with a JSON document that is already encoded. What the person
+// asking may not see is taken out here and in JSON, so every JSON answer of a
+// seller route must go through one of the two.
+func Raw(w http.ResponseWriter, status int, raw []byte) {
+	if f := filterOf(w); f != nil {
+		raw = f.FilterJSON(raw)
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	w.Write(raw)
+}
+
+// jsonFilter is a response writer that hides part of the documents sent
+// through it (middleware.Person.Redact).
+type jsonFilter interface{ FilterJSON([]byte) []byte }
+
+func filterOf(w http.ResponseWriter) jsonFilter {
+	for w != nil {
+		if f, ok := w.(jsonFilter); ok {
+			return f
+		}
+		u, ok := w.(interface{ Unwrap() http.ResponseWriter })
+		if !ok {
+			return nil
+		}
+		w = u.Unwrap()
+	}
+	return nil
+}
+
+// Changed is an edit made on top of a version someone else has replaced since:
+// nothing was saved, and the message says who changed it.
+type Changed string
+
+func (c Changed) Error() string { return string(c) }
 
 func OK(w http.ResponseWriter, v any) { JSON(w, http.StatusOK, v) }
 
@@ -189,6 +233,11 @@ func Internal(err error) bool {
 // ErrOrInternal answers err as a 4xx with its own text, or — when it is an
 // infrastructure failure — logs it and answers a plain 500.
 func ErrOrInternal(w http.ResponseWriter, status int, err error) {
+	var changed Changed
+	if errors.As(err, &changed) {
+		JSON(w, http.StatusConflict, M{"error": string(changed), "code": "changed"})
+		return
+	}
 	if errors.Is(err, context.Canceled) {
 		slog.Warn("client went away before the answer", "err", err)
 		Err(w, http.StatusInternalServerError, "something went wrong on our side. Try again in a moment")

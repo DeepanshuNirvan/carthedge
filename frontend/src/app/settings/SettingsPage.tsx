@@ -8,6 +8,7 @@ import { Check, Instagram, Landmark, MessageCircle, ShieldCheck, Store } from 'l
 import { useBusiness, useUpdateBusiness, useUpdatePayments } from '@/api/business';
 import { getChannelConnectUrl, useChannelsInfo, useChannelMutations } from '@/api/messaging';
 import { useCan } from '@/api/plans';
+import { useAccess } from '@/api/team';
 import { loadFacebook, whatsappSignup } from '@/hooks/useWhatsAppSignup';
 import { uploadFile } from '@/api/uploads';
 import { toast } from '@/store/ui';
@@ -311,9 +312,12 @@ function ProfileSection() {
   const {
     register,
     handleSubmit,
-    formState: { errors },
+    reset,
+    formState: { errors, dirtyFields },
   } = useForm<ProfileForm>({
     resolver: zodResolver(profileSchema),
+    // what a colleague saves meanwhile fills in around the fields being typed in
+    resetOptions: { keepDirtyValues: true },
     values: business && {
       name: business.name,
       ownerName: business.ownerName,
@@ -350,8 +354,12 @@ function ProfileSection() {
       />
       <form
         onSubmit={handleSubmit((data) =>
-          update.mutate(data, {
-            onSuccess: () => toast('success', 'Profile saved'),
+          // only what was typed here: two people on this page must not undo each other
+          update.mutate(Object.fromEntries(Object.entries(data).filter(([k]) => dirtyFields[k as keyof ProfileForm])), {
+            onSuccess: () => {
+              toast('success', 'Profile saved');
+              reset(data);
+            },
             onError: (e) => toast('error', 'Save failed', e.message),
           }),
         )}
@@ -428,6 +436,7 @@ function ProfileSection() {
 
 function PaymentsSection() {
   const { data: business } = useBusiness();
+  const { owner } = useAccess();
   const updateBusiness = useUpdateBusiness();
   const updatePayments = useUpdatePayments();
   const quickSave = (input: Parameters<typeof updateBusiness.mutate>[0], done: string) =>
@@ -476,6 +485,13 @@ function PaymentsSection() {
         >
           {modeNote}
         </p>
+        {!owner && (
+          <p className="text-sm leading-relaxed text-mid">
+            Only the shop owner can change the UPI ID and Razorpay keys, so the shop&apos;s money always lands in the owner&apos;s
+            account.
+          </p>
+        )}
+        {owner && (
         <form
           onSubmit={handleSubmit((data) =>
             updatePayments.mutate(
@@ -507,6 +523,7 @@ function PaymentsSection() {
             Save payment settings
           </Button>
         </form>
+        )}
 
         <div className="grid gap-4 border-t pt-5 sm:grid-cols-3">
           <span className="flex items-center gap-2.5 text-sm text-hi sm:col-span-3 lg:col-span-1">
@@ -545,7 +562,7 @@ function PaymentsSection() {
               defaultValue={String(business.baselineRtoPercent)}
               onBlur={(e) => {
                 const n = Number(e.target.value);
-                if (!Number.isInteger(n) || n < 0 || n > 90) return toast('error', 'Enter 0–90');
+                if (!Number.isInteger(n) || n < 0 || n > 90) return toast('error', 'Enter 0 to 90');
                 if (n !== business.baselineRtoPercent) quickSave({ baselineRtoPercent: n }, 'Baseline saved');
               }}
             />
@@ -569,12 +586,22 @@ type Tab = (typeof tabs)[number]['value'];
 export default function SettingsPage() {
   // the tab lives in the URL: alerts and other pages can link straight to it
   const [params, setParams] = useSearchParams();
+  const { admin } = useAccess();
   const asked = params.get('tab');
   const tab: Tab = tabs.some((t) => t.value === asked) ? (asked as Tab) : 'store';
   const show = (t: Tab) => {
     params.set('tab', t);
     setParams(params, { replace: true });
   };
+
+  // the shop's settings are the owner's and admins'; everyone has their own login to look after
+  if (!admin)
+    return (
+      <>
+        <PageHeader title="My login" />
+        <AccountTab />
+      </>
+    );
 
   return (
     <>

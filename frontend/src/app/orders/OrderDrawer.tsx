@@ -3,8 +3,10 @@ import { Link } from 'react-router-dom';
 import { AlertTriangle, BellRing, FileText, IndianRupee, Lock, MapPin, MessageCircle, Pencil, Phone, Printer, Truck } from 'lucide-react';
 import type { Address, Order, OrderStatus } from '@/api/types';
 import { orderStatuses } from '@/api/types';
+import { isConflict } from '@/api/http';
 import { useOrder, useOrderMutations } from '@/api/orders';
 import { useCan } from '@/api/plans';
+import { useAccess } from '@/api/team';
 import { useBusiness } from '@/api/business';
 import { InvoiceDialog } from '../invoices/InvoiceDialog';
 import { AfterSalePanel } from './AfterSalePanel';
@@ -17,7 +19,7 @@ import { Field, Input, Select } from '@/ui/Input';
 import { MoneyText } from '@/ui/MoneyText';
 import { Badge, StatusChip, statusName } from '@/ui/Badge';
 import { SkeletonRows } from '@/ui/Skeleton';
-import { whatsappHref } from '@/lib/validators';
+import { hiddenPhone, whatsappHref } from '@/lib/validators';
 import { formatPaise } from '@/lib/money';
 import { appUrl } from '../shell/ShareActions';
 
@@ -68,13 +70,16 @@ function AddressEditor({ orderId, address, onDone }: { orderId: string; address:
           loading={changeAddress.isPending}
           onClick={() =>
             changeAddress.mutate(
-              { id: orderId, address: a },
+              { id: orderId, address: a, was: address },
               {
                 onSuccess: () => {
                   toast('success', 'Address updated', 'The buyer has been told.');
                   onDone();
                 },
-                onError: (e) => toast('error', 'Address not changed', e.message),
+                onError: (e) => {
+                  toast('error', 'Address not changed', e.message);
+                  if (isConflict(e)) onDone(); // the new one is on the order now
+                },
               },
             )
           }
@@ -94,6 +99,9 @@ export function OrderDrawer({ orderId, onClose }: { orderId: string | null; onCl
   const { data: business } = useBusiness();
   const { setStatus, ship, resendCodConfirmation, confirmPayment } = useOrderMutations();
   const canInvoice = useCan('invoices').allowed;
+  const { can } = useAccess();
+  const mayPack = can('orders');
+  const mayBill = can('payments');
   const [courierName, setCourierName] = useState('');
   const [trackingId, setTrackingId] = useState('');
   const [nextStatus, setNextStatus] = useState<OrderStatus | ''>('');
@@ -121,6 +129,7 @@ export function OrderDrawer({ orderId, onClose }: { orderId: string | null; onCl
   // money owed before delivery that no gateway or buyer has reported yet
   const canMarkPaid =
     !!order &&
+    mayBill &&
     ['pending', 'failed'].includes(order.paymentStatus) &&
     ['new', 'confirmed', 'packed', 'shipped'].includes(order.status) &&
     (order.paymentMethod === 'prepaid' || order.tokenAmount > 0);
@@ -181,6 +190,7 @@ export function OrderDrawer({ orderId, onClose }: { orderId: string | null; onCl
                 </p>
               </div>
               {/* the seller's next move is usually a message: one tap to the buyer's chat or phone */}
+              {!hiddenPhone(order.customerPhone) && (
               <div className="flex shrink-0 gap-1">
                 <a
                   href={whatsappHref(order.customerPhone, buyerUpdate(order, business?.name ?? 'us'))}
@@ -199,13 +209,14 @@ export function OrderDrawer({ orderId, onClose }: { orderId: string | null; onCl
                   <Phone className="size-4" />
                 </a>
               </div>
+              )}
             </div>
             <div className="mt-1.5 flex items-start gap-1.5 text-xs leading-relaxed text-mid">
               <MapPin className="mt-0.5 size-3.5 shrink-0" />
               <span className="flex-1">
                 {[order.address.line, order.address.city, order.address.state, order.address.pincode].filter(Boolean).join(', ')}
               </span>
-              {['new', 'confirmed', 'packed'].includes(order.status) && !editingAddress && (
+              {mayPack && ['new', 'confirmed', 'packed'].includes(order.status) && !editingAddress && (
                 <button
                   type="button"
                   onClick={() => setEditingAddress(true)}
@@ -291,7 +302,7 @@ export function OrderDrawer({ orderId, onClose }: { orderId: string | null; onCl
                 loading={confirmPayment.isPending}
                 onClick={() =>
                   confirmPayment.mutate(
-                    { id: order.id, approved: true },
+                    { id: order.id, approved: true, was: order.paymentStatus },
                     {
                       onSuccess: () => toast('success', 'Marked as paid', 'The buyer has been notified.'),
                       onError: (e) => toast('error', 'Could not mark it paid', e.message),
@@ -312,18 +323,25 @@ export function OrderDrawer({ orderId, onClose }: { orderId: string | null; onCl
               <p className="flex items-center gap-2 text-sm font-medium text-gold-ink">
                 <IndianRupee className="size-4" aria-hidden /> Buyer reported a UPI payment
               </p>
+              {!mayBill ? (
+                <p className="mt-1.5 text-xs leading-relaxed text-mid">
+                  The owner, or someone they let confirm payments, checks that the money came. Wait for that before you pack.
+                </p>
+              ) : (
               <p className="mt-1.5 text-xs leading-relaxed text-mid">
                 Reference <span className="font-mono text-hi">{order.paymentRef}</span> for{' '}
                 <MoneyText paise={order.paymentMethod === 'cod' ? order.tokenAmount : order.total} className="text-xs" />. Check your bank or UPI app before you confirm.
                 Confirming marks the order paid and messages the buyer.
               </p>
+              )}
+              {mayBill && (
               <div className="mt-3 flex flex-wrap gap-2">
                 <Button
                   size="sm"
                   loading={confirmPayment.isPending}
                   onClick={() =>
                     confirmPayment.mutate(
-                      { id: order.id, approved: true },
+                      { id: order.id, approved: true, was: order.paymentStatus },
                       {
                         onSuccess: () => toast('success', 'Payment confirmed', 'The buyer has been notified.'),
                         onError: (e) => toast('error', 'Could not confirm', e.message),
@@ -339,7 +357,7 @@ export function OrderDrawer({ orderId, onClose }: { orderId: string | null; onCl
                   loading={confirmPayment.isPending}
                   onClick={() =>
                     confirmPayment.mutate(
-                      { id: order.id, approved: false },
+                      { id: order.id, approved: false, was: order.paymentStatus },
                       {
                         onSuccess: () => toast('info', 'Marked unpaid', 'The buyer can try the payment again.'),
                         onError: (e) => toast('error', 'Could not update', e.message),
@@ -350,10 +368,12 @@ export function OrderDrawer({ orderId, onClose }: { orderId: string | null; onCl
                   Not received
                 </Button>
               </div>
+              )}
             </section>
           )}
 
           {/* actions */}
+          {mayPack && (
           <section className="grid gap-4 rounded-xl bg-[rgb(var(--field)/0.045)] p-4 hairline">
             <div className="grid gap-2 sm:grid-cols-[1fr_auto] sm:items-end">
               <Field label="Status">
@@ -418,7 +438,7 @@ export function OrderDrawer({ orderId, onClose }: { orderId: string | null; onCl
               >
                 <Printer className="size-4" /> Packing slip
               </a>
-              {order.invoiceId ? (
+              {!can('invoices') ? null : order.invoiceId ? (
                 <Link
                   to={`/app/invoices?open=${order.invoiceId}`}
                   className="inline-flex h-9 items-center gap-1.5 rounded-full px-4 text-[13px] font-semibold text-hi neu"
@@ -439,6 +459,7 @@ export function OrderDrawer({ orderId, onClose }: { orderId: string | null; onCl
               )}
             </div>
           </section>
+          )}
 
           <AfterSalePanel order={order} />
 
@@ -453,7 +474,10 @@ export function OrderDrawer({ orderId, onClose }: { orderId: string | null; onCl
                       aria-hidden
                       className="absolute -left-[26px] top-1 size-2.5 rounded-full bg-jade-500 ring-4 ring-surface"
                     />
-                    <p className="text-sm font-medium text-hi">{statusName(ev.status)}</p>
+                    <p className="text-sm font-medium text-hi">
+                      {statusName(ev.status)}
+                      {ev.actor && <span className="font-normal text-mid"> by {ev.actor}</span>}
+                    </p>
                     {ev.note && <p className="text-xs text-mid first-letter:uppercase">{ev.note}</p>}
                     <p className="mt-0.5 text-xs text-low">{formatDateTime(ev.createdAt)}</p>
                   </li>

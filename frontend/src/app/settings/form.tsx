@@ -5,26 +5,32 @@ import { Switch } from '@/ui/Switch';
 
 /**
  * A local copy of one settings document. It follows the server until the
- * seller edits it, then holds their edits until saved (or reset).
+ * seller edits it, then holds their edits until saved (or reset). `rev` is the
+ * version the copy was taken from: a save sends it back, so a colleague's
+ * change in between is not undone unseen.
  */
-export function useDraft<T>(source: T | undefined) {
+export function useDraft<T>(source: T | undefined, rev?: string) {
   const [draft, setDraft] = useState<T | undefined>(source);
   const dirty = useRef(false);
+  const latest = useRef({ source, rev });
+  latest.current = { source, rev };
+  const from = useRef(rev);
+  const follow = () => {
+    dirty.current = false;
+    from.current = latest.current.rev;
+    setDraft(latest.current.source);
+  };
   // compared by value: callers build the source object during render, and an
   // identity dependency would reset the draft on every render (a render loop)
   const key = JSON.stringify(source);
   useEffect(() => {
-    if (!dirty.current) setDraft(source);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key]);
+    if (!dirty.current) follow();
+  }, [key, rev]);
   const update = (patch: Partial<T>) => {
     dirty.current = true;
     setDraft((d) => (d ? { ...d, ...patch } : d));
   };
-  const saved = () => {
-    dirty.current = false;
-  };
-  return { draft, update, saved, isDirty: () => dirty.current };
+  return { draft, update, saved: follow, reset: follow, rev: () => from.current };
 }
 
 /** A switch with its title and one line of what it does. */

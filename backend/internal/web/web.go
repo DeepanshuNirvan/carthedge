@@ -158,7 +158,7 @@ func (h *Handler) serve(w http.ResponseWriter, r *http.Request) {
 // no matter how well-formed it looks.
 func knownRoute(seg []string) bool {
 	switch {
-	case len(seg) == 1 && (seg[0] == "" || seg[0] == "contact" || seg[0] == "services" || seg[0] == "reset-password" || seg[0] == "track"):
+	case len(seg) == 1 && (seg[0] == "" || seg[0] == "contact" || seg[0] == "services" || seg[0] == "reset-password" || seg[0] == "join" || seg[0] == "track"):
 		return true
 	// legal pages: Meta's crawler checks these before publishing the app, and a
 	// 404 status fails that check even though the shell still renders
@@ -192,7 +192,7 @@ const (
 func (h *Handler) metaFor(ctx context.Context, path string) meta {
 	seg := strings.Split(strings.Trim(path, "/"), "/")
 	switch {
-	case seg[0] == "app", seg[0] == "admin", seg[0] == "o", seg[0] == "track", seg[0] == "reset-password":
+	case seg[0] == "app", seg[0] == "admin", seg[0] == "o", seg[0] == "track", seg[0] == "reset-password", seg[0] == "join":
 		return meta{Title: siteName, Description: defaultDesc, NoIndex: true}
 
 	// a buyer's own stop link: one person's page, never indexed
@@ -689,7 +689,7 @@ func (h *Handler) robots(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	w.Write([]byte("User-agent: *\n" +
 		"Disallow: /app\nDisallow: /admin\nDisallow: /l/\nDisallow: /o/\nDisallow: /track\n" +
-		"Disallow: /reset-password\nDisallow: /unsubscribe/\nDisallow: /api/\nDisallow: /p/\n\n" +
+		"Disallow: /reset-password\nDisallow: /join\nDisallow: /unsubscribe/\nDisallow: /api/\nDisallow: /p/\n\n" +
 		"Sitemap: " + h.baseURL + "/sitemap.xml\n"))
 }
 

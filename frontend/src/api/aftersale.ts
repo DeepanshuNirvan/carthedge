@@ -41,6 +41,8 @@ export type RefundInput = {
   reason?: string;
   returnId?: string;
   pending?: boolean;
+  /** what was left to refund on this screen, so two people cannot both refund it */
+  left?: number;
 };
 
 export function useAfterSaleMutations() {
@@ -60,12 +62,12 @@ export function useAfterSaleMutations() {
     setStatus: useMutation({
       mutationFn: ({ id, input }: { id: string; input: ReturnStatusInput }) =>
         post<ReturnRequest>(`/api/v1/returns/${id}/status`, input),
-      onSuccess: invalidate,
+      onSettled: invalidate,
     }),
     replacement: useMutation({
       mutationFn: ({ id, ...input }: { id: string; shipping: number; items: { productId: string; variantId: string; qty: number }[] }) =>
         post<Order>(`/api/v1/returns/${id}/replacement`, input),
-      onSuccess: invalidate,
+      onSettled: invalidate,
     }),
     refund: useMutation({
       mutationFn: ({ orderId, input }: { orderId: string; input: RefundInput }) =>

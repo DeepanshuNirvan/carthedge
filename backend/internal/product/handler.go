@@ -78,6 +78,7 @@ func (h *Handler) SetStock(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		InStock  *bool `json:"inStock"`
 		StockQty *int  `json:"stockQty"`
+		StockWas *int  `json:"stockWas"`
 	}
 	if !httpx.Bind(w, r, &in) {
 		return
@@ -86,7 +87,7 @@ func (h *Handler) SetStock(w http.ResponseWriter, r *http.Request) {
 		httpx.Err(w, http.StatusBadRequest, "inStock or stockQty is required")
 		return
 	}
-	if err := h.svc.SetStock(r.Context(), middleware.BusinessID(r.Context()), r.PathValue("id"), in.InStock, in.StockQty); err != nil {
+	if err := h.svc.SetStock(r.Context(), middleware.BusinessID(r.Context()), r.PathValue("id"), in.InStock, in.StockQty, in.StockWas); err != nil {
 		respondErr(w, err)
 		return
 	}
@@ -282,7 +283,7 @@ func (h *Handler) UpdateOffer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := h.svc.UpdateOffer(r.Context(), middleware.BusinessID(r.Context()), r.PathValue("id"), in); err != nil {
-		httpx.Err(w, http.StatusBadRequest, err.Error())
+		httpx.ErrOrInternal(w, http.StatusBadRequest, err)
 		return
 	}
 	httpx.OK(w, httpx.M{"ok": true})
@@ -315,5 +316,5 @@ func respondErr(w http.ResponseWriter, err error) {
 		httpx.Err(w, http.StatusNotFound, err.Error())
 		return
 	}
-	httpx.Err(w, http.StatusBadRequest, err.Error())
+	httpx.ErrOrInternal(w, http.StatusBadRequest, err)
 }

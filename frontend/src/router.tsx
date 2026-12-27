@@ -14,6 +14,7 @@ const LegalPage = lazy(() => import('./marketing/pages/LegalPage'));
 const AppRoot = lazy(() => import('./app/AppRoot'));
 const AdminRoot = lazy(() => import('./admin/AdminRoot'));
 const ResetPasswordPage = lazy(() => import('./app/auth/ResetPasswordPage'));
+const JoinPage = lazy(() => import('./app/auth/JoinPage'));
 const StorePage = lazy(() => import('./store-front/storefront/StorePage'));
 const ProductPage = lazy(() => import('./store-front/product/ProductPage'));
 const StorePoliciesPage = lazy(() => import('./store-front/policies/StorePoliciesPage'));
@@ -42,6 +43,8 @@ export const router = createBrowserRouter([
   { path: '/data-deletion', element: wrap(<LegalPage doc="dataDeletion" />) },
   // the forgot-password email links here, outside the /app guard
   { path: '/reset-password', element: wrap(<ResetPasswordPage />) },
+  // the link an owner shares with a new helper
+  { path: '/join', element: wrap(<JoinPage />) },
   { path: '/app/*', element: wrap(<AppRoot />) },
   { path: '/admin/*', element: wrap(<AdminRoot />) },
   { path: '/s/:businessCode', element: wrap(<StorePage />) },

@@ -10,6 +10,7 @@ import (
 	"carthedge/internal/httpx"
 	"carthedge/internal/middleware"
 	"carthedge/internal/otp"
+	"carthedge/internal/secure"
 	"carthedge/internal/shop"
 )
 
@@ -47,7 +48,7 @@ func (h *Handler) Register(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	in.Phone = phone
-	if msg := passwordProblem(in.Password); msg != "" {
+	if msg := secure.PasswordProblem(in.Password); msg != "" {
 		httpx.Err(w, http.StatusBadRequest, msg)
 		return
 	}
@@ -76,7 +77,7 @@ func (h *Handler) Register(w http.ResponseWriter, r *http.Request) {
 		httpx.Err(w, http.StatusBadRequest, "enter a UPI ID like yourname@okhdfcbank")
 		return
 	}
-	session, err := h.svc.Register(r.Context(), in, middleware.ClientIP(r))
+	session, err := h.svc.Register(r.Context(), in, clientOf(r))
 	switch {
 	case err == nil:
 		httpx.Created(w, session)
@@ -167,19 +168,33 @@ func (h *Handler) VerifySignupOtp(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Email    string `json:"email"`
+		Email    string `json:"email"` // or a mobile number: helpers have no email here
 		Password string `json:"password"`
+		Pick     string `json:"pick"` // the shop chosen, when the number opens several
 	}
 	if !httpx.Bind(w, r, &in) {
 		return
 	}
-	session, err := h.svc.Login(r.Context(), in.Email, in.Password)
+	var session *Session
+	var err error
+	c := clientOf(r)
+	if mobile, ok := httpx.NormalizePhone(in.Email); ok {
+		session, err = h.svc.LoginByMobile(r.Context(), mobile, in.Password, in.Pick, r, c)
+	} else {
+		session, err = h.svc.Login(r.Context(), in.Email, in.Password, r, c)
+	}
 	if err != nil {
+		var choose ErrChoose
+		var out middleware.SignedOut
 		// This endpoint is unauthenticated, so it must never echo the raw error.
 		// It used to: during a database outage it answered a wrong-password 401
 		// whose body carried the connection string — DB user, database name and
 		// host IPs — to anyone who asked. Infra failures are now a plain 500.
 		switch {
+		case errors.As(err, &choose):
+			httpx.OK(w, httpx.M{"choose": choose})
+		case errors.As(err, &out):
+			httpx.JSON(w, http.StatusForbidden, httpx.M{"error": out.Msg, "code": out.Code})
 		case errors.Is(err, ErrBadLogin):
 			httpx.Err(w, http.StatusUnauthorized, ErrBadLogin.Error())
 		case errors.Is(err, ErrSuspended), errors.Is(err, ErrDefaultPassword):
@@ -195,6 +210,49 @@ func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
 	httpx.OK(w, session)
 }
 
+// Me is who is signed in and what they may open. The app asks again whenever
+// it is told that changed.
+func (h *Handler) Me(w http.ResponseWriter, r *http.Request) {
+	httpx.OK(w, middleware.Who(r.Context()))
+}
+
+// Invite shows whose login a link opens.
+func (h *Handler) Invite(w http.ResponseWriter, r *http.Request) {
+	in, err := h.svc.Invite(r.Context(), r.URL.Query().Get("token"))
+	if err != nil {
+		httpx.ErrOrInternal(w, http.StatusNotFound, err)
+		return
+	}
+	httpx.OK(w, in)
+}
+
+// Join sets the helper's password and signs them in.
+func (h *Handler) Join(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Token    string `json:"token"`
+		Mobile   string `json:"mobile"`
+		Password string `json:"password"`
+	}
+	if !httpx.Bind(w, r, &in) {
+		return
+	}
+	mobile, ok := httpx.NormalizePhone(in.Mobile)
+	if !ok {
+		httpx.Err(w, http.StatusBadRequest, "enter your 10-digit mobile number")
+		return
+	}
+	if msg := secure.PasswordProblem(in.Password); msg != "" {
+		httpx.Err(w, http.StatusBadRequest, msg)
+		return
+	}
+	session, err := h.svc.Join(r.Context(), in.Token, mobile, in.Password, r, clientOf(r))
+	if err != nil {
+		httpx.ErrOrInternal(w, http.StatusBadRequest, err)
+		return
+	}
+	httpx.OK(w, session)
+}
+
 func (h *Handler) Refresh(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		RefreshToken string `json:"refreshToken"`
@@ -202,7 +260,12 @@ func (h *Handler) Refresh(w http.ResponseWriter, r *http.Request) {
 	if !httpx.Bind(w, r, &in) {
 		return
 	}
-	tokens, err := h.svc.Refresh(r.Context(), in.RefreshToken)
+	tokens, err := h.svc.Refresh(r.Context(), in.RefreshToken, clientOf(r))
+	var out middleware.SignedOut
+	if errors.As(err, &out) {
+		httpx.JSON(w, http.StatusUnauthorized, httpx.M{"error": out.Msg, "code": out.Code})
+		return
+	}
 	if errors.Is(err, ErrBadRefresh) {
 		httpx.Err(w, http.StatusUnauthorized, err.Error())
 		return
@@ -247,7 +310,7 @@ func (h *Handler) ResetPassword(w http.ResponseWriter, r *http.Request) {
 	if !httpx.Bind(w, r, &in) {
 		return
 	}
-	if msg := passwordProblem(in.Password); msg != "" {
+	if msg := secure.PasswordProblem(in.Password); msg != "" {
 		httpx.Err(w, http.StatusBadRequest, msg)
 		return
 	}
@@ -258,8 +321,8 @@ func (h *Handler) ResetPassword(w http.ResponseWriter, r *http.Request) {
 	httpx.OK(w, httpx.M{"ok": true})
 }
 
-// ChangePassword is the signed-in seller setting a new password; every other
-// device is signed out and this one gets fresh tokens.
+// ChangePassword is the signed-in person setting a new password; their other
+// devices are signed out and this one gets fresh tokens.
 func (h *Handler) ChangePassword(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		CurrentPassword string `json:"currentPassword"`
@@ -268,7 +331,7 @@ func (h *Handler) ChangePassword(w http.ResponseWriter, r *http.Request) {
 	if !httpx.Bind(w, r, &in) {
 		return
 	}
-	if msg := passwordProblem(in.NewPassword); msg != "" {
+	if msg := secure.PasswordProblem(in.NewPassword); msg != "" {
 		httpx.Err(w, http.StatusBadRequest, msg)
 		return
 	}
@@ -276,9 +339,10 @@ func (h *Handler) ChangePassword(w http.ResponseWriter, r *http.Request) {
 		httpx.Err(w, http.StatusBadRequest, "choose a new password, not the current one")
 		return
 	}
-	tokens, err := h.svc.ChangePassword(r.Context(), middleware.BusinessID(r.Context()), in.CurrentPassword, in.NewPassword)
+	tokens, err := h.svc.ChangePassword(r.Context(), middleware.BusinessID(r.Context()), in.CurrentPassword, in.NewPassword,
+		clientOf(r))
 	if err != nil {
-		httpx.Err(w, http.StatusBadRequest, err.Error())
+		httpx.ErrOrInternal(w, http.StatusBadRequest, err)
 		return
 	}
 	httpx.OK(w, tokens)
@@ -287,7 +351,7 @@ func (h *Handler) ChangePassword(w http.ResponseWriter, r *http.Request) {
 // EndOtherSessions signs out every other device.
 func (h *Handler) EndOtherSessions(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	tokens, err := h.svc.EndOtherSessions(ctx, middleware.BusinessID(ctx), middleware.BusinessCode(ctx))
+	tokens, err := h.svc.EndOtherSessions(ctx, middleware.BusinessID(ctx), clientOf(r))
 	if err != nil {
 		httpx.Err(w, http.StatusInternalServerError, "could not sign out other devices")
 		return
@@ -332,16 +396,4 @@ func (h *Handler) RestoreAccount(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpx.OK(w, httpx.M{"ok": true})
-}
-
-// passwordProblem enforces the length rules; bcrypt refuses anything past 72
-// bytes, which used to surface as a 500 "registration failed".
-func passwordProblem(p string) string {
-	switch {
-	case len(p) < 8:
-		return "password must be at least 8 characters"
-	case len(p) > 72:
-		return "password must be at most 72 characters"
-	}
-	return ""
 }

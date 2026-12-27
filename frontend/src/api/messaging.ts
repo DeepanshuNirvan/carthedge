@@ -87,9 +87,10 @@ export function useChannelMutations() {
       },
     }),
     reply: useMutation({
-      mutationFn: ({ id, text }: { id: string; text: string }) =>
-        post<{ ok: boolean }>(`/api/v1/conversations/${id}/reply`, { text }),
-      onSuccess: (_r, v) => {
+      /** `seen` is the newest message on screen: a colleague's reply after it is shown before ours goes out */
+      mutationFn: ({ id, text, seen }: { id: string; text: string; seen?: string }) =>
+        post<{ ok: boolean }>(`/api/v1/conversations/${id}/reply`, { text, seen }),
+      onSettled: (_r, _e, v) => {
         qc.invalidateQueries({ queryKey: ['conversation', v.id] });
         qc.invalidateQueries({ queryKey: ['conversations'] });
       },

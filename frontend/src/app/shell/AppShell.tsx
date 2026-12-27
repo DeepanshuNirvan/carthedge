@@ -1,36 +1,20 @@
 import { useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { motion, useReducedMotion } from 'framer-motion';
-import {
-  BarChart3,
-  Bot,
-  ClipboardList,
-  ExternalLink,
-  FileText,
-  KanbanSquare,
-  LayoutDashboard,
-  LayoutGrid,
-  Link2,
-  Lock,
-  LogOut,
-  Package,
-  Podcast,
-  Settings,
-  Lightbulb,
-  Users,
-  Wallet,
-} from 'lucide-react';
+import { ExternalLink, KeyRound, LayoutGrid, Lock, LogOut, Settings, Wallet } from 'lucide-react';
 import { useAuth } from '@/store/auth';
 import { useSupport } from '@/store/support';
 import { toast, useUi } from '@/store/ui';
 import { useSubscription } from '@/api/plans';
 import { useBusiness } from '@/api/business';
-import type { Capability, Sells } from '@/api/types';
-import { catalogWords } from '@/lib/catalog';
+import { useAccess, useMe } from '@/api/team';
+import type { Capability } from '@/api/types';
+import { roles } from '@/strings/team';
 import { logout, restoreAccount } from '@/api/auth';
 import { daysLeft, formatDate, formatDateTime } from '@/lib/date';
 import { useQueryClient } from '@tanstack/react-query';
 import { useLiveAlerts } from './useLiveAlerts';
+import { useNav } from './nav';
 import { cn } from '@/lib/cn';
 import { LogoMark } from '@/marketing/Wordmark';
 import { ThemeToggle } from '@/ui/ThemeToggle';
@@ -41,63 +25,6 @@ import { Dropdown, DropdownItem } from '@/ui/Dropdown';
 import { LaneGround } from '@/ui/LaneGround';
 import { NotLoaded } from '@/ui/NotLoaded';
 import { Modal, Sheet } from '@/ui/Modal';
-
-type NavItem = { to: string; label: string; icon: typeof LayoutDashboard; end?: boolean; cap?: Capability };
-
-const orders: NavItem = { to: '/app/orders', label: 'Orders', icon: KanbanSquare };
-const enquiries: NavItem = { to: '/app/enquiries', label: 'Enquiries', icon: ClipboardList };
-
-/**
- * The workspace menu, worded for what the business sells. A product seller sees
- * exactly the menu they always had. A services business gets Enquiries where
- * Orders was (orders still exist for custom payment links, lower down), and one
- * that sells both gets both.
- */
-function navFor(sells: Sells | undefined) {
-  const catalog: NavItem = { to: '/app/products', label: catalogWords(sells).title, icon: Package };
-  const work = sells === 'services' ? [enquiries, catalog, orders] : sells === 'both' ? [orders, enquiries, catalog] : [orders, catalog];
-  const groups: { title: string; items: NavItem[] }[] = [
-  {
-    title: 'Sell',
-    items: [
-      { to: '/app', label: 'Dashboard', icon: LayoutDashboard, end: true },
-      ...work,
-      { to: '/app/links', label: 'Links', icon: Link2 },
-      { to: '/app/customers', label: 'Customers', icon: Users },
-    ],
-  },
-  {
-    title: 'Assistant',
-    items: [
-      { to: '/app/ai', label: 'AI Desk', icon: Bot, cap: 'ai' },
-      { to: '/app/insights', label: 'Insights', icon: Lightbulb },
-      { to: '/app/broadcasts', label: 'Broadcasts', icon: Podcast, cap: 'broadcasts' },
-    ],
-  },
-  {
-    title: 'Money',
-    items: [
-      { to: '/app/invoices', label: 'Invoices', icon: FileText, cap: 'invoices' },
-      { to: '/app/analytics', label: 'Analytics', icon: BarChart3 },
-      { to: '/app/billing', label: 'Billing', icon: Wallet },
-      { to: '/app/settings', label: 'Settings', icon: Settings },
-    ],
-  },
-  ];
-  const navItems = groups.flatMap((g) => g.items);
-  // the four daily destinations get a native-style tab bar; the rest live behind "More".
-  // Only a services-only business swaps Orders for Enquiries: a product seller
-  // who adds a first service (which makes them "both") keeps the bar they know.
-  const daily = ['/app', sells === 'services' ? '/app/enquiries' : '/app/orders', '/app/products', '/app/ai'];
-  const tabItems = navItems.filter((i) => daily.includes(i.to));
-  return { groups, tabItems, moreItems: navItems.filter((i) => !tabItems.includes(i)) };
-}
-
-/** The menu for the signed-in business; the product menu until its profile has loaded. */
-function useNav() {
-  const { data: business } = useBusiness();
-  return navFor(business?.sells);
-}
 
 function useLocked() {
   const { data: sub } = useSubscription();
@@ -141,6 +68,7 @@ function BottomTabs({ onMore }: { onMore: () => void }) {
           )}
         </NavLink>
       ))}
+      {moreItems.length > 0 && (
       <button
         onClick={onMore}
         className={cn(
@@ -152,6 +80,7 @@ function BottomTabs({ onMore }: { onMore: () => void }) {
         <LayoutGrid className="relative size-[21px]" aria-hidden strokeWidth={1.9} />
         <span className="relative">More</span>
       </button>
+      )}
     </nav>
   );
 }
@@ -208,7 +137,8 @@ function SideNav() {
 
 function PlanCard() {
   const { data: sub } = useSubscription();
-  if (!sub) return null;
+  const { admin } = useAccess();
+  if (!sub || !admin) return null;
   const left = daysLeft(sub.endsAt);
   return (
     <Link
@@ -233,32 +163,41 @@ function PlanCard() {
 
 function TrialBanner() {
   const { data: sub } = useSubscription();
+  const { admin, can } = useAccess();
   if (!sub) return null;
   const left = daysLeft(sub.endsAt);
   if (sub.status === 'expired' || (sub.status !== 'trial' && left === 0)) {
     return (
       <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1 bg-bg bg-gradient-to-r from-danger/12 to-danger/12 px-4 py-2 text-center text-xs font-medium text-danger-ink">
-        Your subscription has expired and your store is paused.
-        <Link to="/app/billing" className="-my-2 py-2 underline underline-offset-2">
-          Renew now
-        </Link>
+        {admin ? (
+          <>
+            Your subscription has expired and your store is paused.
+            <Link to="/app/billing" className="-my-2 py-2 underline underline-offset-2">
+              Renew now
+            </Link>
+          </>
+        ) : (
+          'The shop\'s CartHedge plan has ended and the store is paused. Tell the owner to renew it.'
+        )}
       </div>
     );
   }
-  if (sub.aiStopped) {
+  if (sub.aiStopped && can('chats')) {
     // buyers are waiting on the assistant: the most expensive silence in the product
     return (
       <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1 bg-bg bg-gradient-to-r from-gold-400/14 to-gold-400/14 px-4 py-2 text-center text-xs font-medium text-gold-ink">
         {sub.aiDraftsStopped
           ? 'Your AI chats are used up: the assistant has stopped reading new chats.'
           : 'Your AI chats are used up: new chats get no reply, only an order draft for you to approve.'}
-        <Link to="/app/billing#topup" className="-my-2 py-2 underline underline-offset-2">
-          Add chats
-        </Link>
+        {admin && (
+          <Link to="/app/billing#topup" className="-my-2 py-2 underline underline-offset-2">
+            Add chats
+          </Link>
+        )}
       </div>
     );
   }
-  if (sub.status === 'trial') {
+  if (sub.status === 'trial' && admin) {
     return (
       <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1 bg-bg bg-gradient-to-r from-gold-400/12 to-gold-400/12 px-4 py-2 text-center text-xs font-medium text-gold-ink lg:hidden">
         Trial: {left} {left === 1 ? 'day' : 'days'} left.
@@ -274,7 +213,19 @@ function TrialBanner() {
 /** Soft paywall: mounted by the 402 interceptor via ui store. */
 function PaywallGate() {
   const { paywallOpen, setPaywall } = useUi();
+  const { admin } = useAccess();
   const navigate = useNavigate();
+  if (!admin)
+    return (
+      <Modal open={paywallOpen} onClose={() => setPaywall(false)} title="The shop's plan has ended">
+        <p className="text-sm leading-relaxed text-mid">
+          This opens again as soon as the shop owner renews CartHedge. Nothing you did is lost.
+        </p>
+        <Button className="mt-5" onClick={() => setPaywall(false)}>
+          OK
+        </Button>
+      </Modal>
+    );
   return (
     <Modal open={paywallOpen} onClose={() => setPaywall(false)} title="Subscription needed">
       <p className="text-sm leading-relaxed text-mid">
@@ -323,7 +274,18 @@ function SupportBanner() {
 function RestoreGate({ when, onSignOut }: { when?: string; onSignOut: () => void }) {
   const qc = useQueryClient();
   const setDeleted = useUi((s) => s.setAccountDeleted);
+  const { owner } = useAccess();
   const [busy, setBusy] = useState(false);
+  if (!owner)
+    return (
+      <div className="mx-auto flex max-w-md flex-col items-start gap-4 py-16">
+        <h1 className="text-d4 font-semibold text-hi">This shop is closed</h1>
+        <p className="text-sm leading-relaxed text-mid">The owner closed it{when ? `, and its data will be erased on ${formatDate(when)}` : ''}. Only the owner can open it again.</p>
+        <Button variant="ghost" onClick={onSignOut}>
+          Sign out
+        </Button>
+      </div>
+    );
   return (
     <div className="mx-auto flex max-w-md flex-col items-start gap-4 py-16">
       <h1 className="text-d4 font-semibold text-hi">Your account is scheduled for deletion</h1>
@@ -402,6 +364,9 @@ export function AppShell() {
   const { data: business } = useBusiness();
   const deletedFlag = useUi((s) => s.accountDeleted);
   const deleted = deletedFlag || !!business?.deletionScheduledAt;
+  const { owner, admin } = useAccess();
+  const person = owner ? null : auth.person;
+  useMe();
   useLiveAlerts();
 
   const signOut = async () => {
@@ -458,13 +423,22 @@ export function AppShell() {
               </a>
             )}
             <ThemeToggle />
-            <Dropdown trigger={<Avatar name={businessName ?? 'Seller'} className="size-9" />}>
+            <Dropdown trigger={<Avatar name={person?.name ?? businessName ?? 'Seller'} className="size-9" />}>
+              {/* a shared counter computer: say whose login this is */}
+              {person && (
+                <p className="border-b px-3 pb-2 pt-1 text-sm font-medium text-hi">
+                  {person.name}
+                  <span className="block text-xs font-normal text-low">{roles[person.role].label}</span>
+                </p>
+              )}
               <DropdownItem onClick={() => navigate('/app/settings')}>
-                <Settings className="size-4" /> Settings
+                {admin ? <Settings className="size-4" /> : <KeyRound className="size-4" />} {admin ? 'Settings' : 'My login'}
               </DropdownItem>
-              <DropdownItem onClick={() => navigate('/app/billing')}>
-                <Wallet className="size-4" /> Billing
-              </DropdownItem>
+              {admin && (
+                <DropdownItem onClick={() => navigate('/app/billing')}>
+                  <Wallet className="size-4" /> Billing
+                </DropdownItem>
+              )}
               <DropdownItem danger onClick={signOut}>
                 <LogOut className="size-4" /> Sign out
               </DropdownItem>

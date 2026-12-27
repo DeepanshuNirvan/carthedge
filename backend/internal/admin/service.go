@@ -368,6 +368,9 @@ func (s *Service) AssignPlan(ctx context.Context, bizID, planCode string, custom
 // (through the WhatsApp partner) instead of their own card.
 var Capabilities = []string{"ai", "aiReply", "broadcasts", "offers", "invoices", "courier", "waitlist", "recovery", "waManaged"}
 
+// maxSeats keeps a typing slip from selling a thousand logins.
+const maxSeats = 200
+
 type PlanInput struct {
 	Code         string   `json:"code"`
 	Name         string   `json:"name"`
@@ -381,6 +384,9 @@ type PlanInput struct {
 	// AIChats is the buyer chats a period includes (0 = no cap); omitted on an
 	// update keeps the stored one, so an older client never lifts the cap
 	AIChats *int `json:"aiChats"`
+	// logins the plan includes (admins count the owner); omitted the same way
+	AdminSeats *int `json:"adminSeats"`
+	StaffSeats *int `json:"staffSeats"`
 }
 
 func (in *PlanInput) validate() error {
@@ -394,6 +400,9 @@ func (in *PlanInput) validate() error {
 	if max(in.PriceMonthly, in.OrderQuota, in.PerOrderFee) > httpx.MaxMoney || (in.AIChats != nil && *in.AIChats > httpx.MaxMoney) {
 		return errors.New("that amount is too large")
 	}
+	if in.AdminSeats != nil && (*in.AdminSeats < 1 || *in.AdminSeats > maxSeats) || in.StaffSeats != nil && (*in.StaffSeats < 0 || *in.StaffSeats > maxSeats) {
+		return fmt.Errorf("a plan has 1 to %d admin logins and up to %d helpers", maxSeats, maxSeats)
+	}
 	for _, c := range in.Capabilities {
 		if !slices.Contains(Capabilities, c) {
 			return fmt.Errorf("unknown capability %q", c)
@@ -404,7 +413,7 @@ func (in *PlanInput) validate() error {
 
 func (s *Service) Plans(ctx context.Context) ([]httpx.M, error) {
 	rows, err := s.pool.Query(ctx, `select p.id, p.code, p.name, p.price_monthly, p.order_quota, p.per_order_fee,
-		p.features, p.capabilities, p.is_custom, p.active, p.ai_chats,
+		p.features, p.capabilities, p.is_custom, p.active, p.ai_chats, p.admin_seats, p.staff_seats,
 		(select count(*) from subscriptions s where s.plan_id = p.id and s.ends_at > now())
 		from plans p order by p.is_custom, p.price_monthly`)
 	if err != nil {
@@ -414,10 +423,10 @@ func (s *Service) Plans(ctx context.Context) ([]httpx.M, error) {
 	out := []httpx.M{}
 	for rows.Next() {
 		var id, code, name string
-		var price, quota, fee, aiChats, subs int
+		var price, quota, fee, aiChats, adminSeats, staffSeats, subs int
 		var features, capabilities []byte
 		var isCustom, active bool
-		if err := rows.Scan(&id, &code, &name, &price, &quota, &fee, &features, &capabilities, &isCustom, &active, &aiChats, &subs); err != nil {
+		if err := rows.Scan(&id, &code, &name, &price, &quota, &fee, &features, &capabilities, &isCustom, &active, &aiChats, &adminSeats, &staffSeats, &subs); err != nil {
 			return nil, err
 		}
 		var feats, caps []string
@@ -425,7 +434,8 @@ func (s *Service) Plans(ctx context.Context) ([]httpx.M, error) {
 		json.Unmarshal(capabilities, &caps)
 		out = append(out, httpx.M{"id": id, "code": code, "name": name, "priceMonthly": price,
 			"orderQuota": quota, "perOrderFee": fee, "features": feats, "capabilities": caps,
-			"isCustom": isCustom, "active": active, "aiChats": aiChats, "activeSubscriptions": subs})
+			"isCustom": isCustom, "active": active, "aiChats": aiChats, "adminSeats": adminSeats, "staffSeats": staffSeats,
+			"activeSubscriptions": subs})
 	}
 	return out, rows.Err()
 }
@@ -440,9 +450,9 @@ func (s *Service) CreatePlan(ctx context.Context, in PlanInput) error {
 	if in.AIChats != nil {
 		aiChats = *in.AIChats
 	}
-	_, err := s.pool.Exec(ctx, `insert into plans (code, name, price_monthly, order_quota, per_order_fee, features, capabilities, is_custom, ai_chats, active)
-		values ($1,$2,$3,$4,$5,$6::jsonb,$7::jsonb,$8,$9,$10)`, in.Code, in.Name, in.PriceMonthly, in.OrderQuota,
-		in.PerOrderFee, string(features), string(caps), in.IsCustom, aiChats, in.Active == nil || *in.Active)
+	_, err := s.pool.Exec(ctx, `insert into plans (code, name, price_monthly, order_quota, per_order_fee, features, capabilities, is_custom, ai_chats, active, admin_seats, staff_seats)
+		values ($1,$2,$3,$4,$5,$6::jsonb,$7::jsonb,$8,$9,$10,coalesce($11, 1),coalesce($12, 0))`, in.Code, in.Name, in.PriceMonthly, in.OrderQuota,
+		in.PerOrderFee, string(features), string(caps), in.IsCustom, aiChats, in.Active == nil || *in.Active, in.AdminSeats, in.StaffSeats)
 	if err != nil {
 		return errors.New("plan code already exists")
 	}
@@ -458,8 +468,8 @@ func (s *Service) UpdatePlan(ctx context.Context, id string, in PlanInput) error
 	active := in.Active == nil || *in.Active
 	ct, err := s.pool.Exec(ctx, `update plans set code=$2, name=$3, price_monthly=$4, order_quota=$5,
 		per_order_fee=$6, features=$7::jsonb, capabilities=$8::jsonb, is_custom=$9, active=$10,
-		ai_chats=coalesce($11, ai_chats) where id=$1`,
-		id, in.Code, in.Name, in.PriceMonthly, in.OrderQuota, in.PerOrderFee, string(features), string(caps), in.IsCustom, active, in.AIChats)
+		ai_chats=coalesce($11, ai_chats), admin_seats=coalesce($12, admin_seats), staff_seats=coalesce($13, staff_seats) where id=$1`,
+		id, in.Code, in.Name, in.PriceMonthly, in.OrderQuota, in.PerOrderFee, string(features), string(caps), in.IsCustom, active, in.AIChats, in.AdminSeats, in.StaffSeats)
 	if err != nil {
 		return errors.New("plan code already exists")
 	}

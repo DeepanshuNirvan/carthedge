@@ -10,6 +10,8 @@ import (
 	"fmt"
 	"strings"
 
+	"carthedge/internal/audit"
+
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 )
@@ -133,14 +135,15 @@ func (s *Service) ConsentHistory(ctx context.Context, bizID, id string) ([]Conse
 // StopMarketing is the seller turning offers off for a buyer who asked them
 // to. A seller can never turn them on: only the buyer's own yes counts.
 func (s *Service) StopMarketing(ctx context.Context, bizID, id string, proof Proof) error {
-	var phone string
-	err := s.pool.QueryRow(ctx, `select phone from customers where business_id=$1 and id=$2`, bizID, id).Scan(&phone)
+	var phone, name string
+	err := s.pool.QueryRow(ctx, `select phone, name from customers where business_id=$1 and id=$2`, bizID, id).Scan(&phone, &name)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrNotFound
 	}
 	if err != nil {
 		return err
 	}
+	audit.Target(ctx, id, name)
 	return RecordConsent(ctx, s.pool, Consent{BusinessID: bizID, Phone: phone, OptIn: false, Source: SourceSeller,
 		Wording: "Stopped by the seller at the buyer's request", Proof: proof})
 }

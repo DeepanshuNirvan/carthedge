@@ -15,8 +15,10 @@ import (
 	"time"
 
 	"carthedge/internal/alert"
+	"carthedge/internal/audit"
 	"carthedge/internal/customer"
 	"carthedge/internal/events"
+	"carthedge/internal/middleware"
 	"carthedge/internal/notify"
 	"carthedge/internal/order"
 	"carthedge/internal/product"
@@ -271,6 +273,9 @@ func (s *Service) Request(ctx context.Context, bizID, orderID, bizCode, source s
 	if in.Kind == "exchange" {
 		what = "exchange"
 	}
+	audit.Target(ctx, orderID, o.Code)
+	audit.Note(ctx, "return", code)
+	audit.Note(ctx, "kind", in.Kind)
 	s.event(ctx, orderID, "return_requested", fmt.Sprintf("%s %s requested (%s) by the %s", code, what, reasonLabel(in.Reason), source))
 	if source == "buyer" {
 		s.alerts.Seller(bizID, alert.Alert{Kind: "returnRequested",
@@ -324,6 +329,12 @@ func (s *Service) SetStatus(ctx context.Context, bizID, id string, in StatusInpu
 	}
 	if err != nil {
 		return nil, err
+	}
+	audit.Target(ctx, orderID, orderCode)
+	if status == in.Status { // a colleague, or the same tap twice
+		audit.Skip(ctx)
+		tx.Rollback(ctx) // release before reading on the pool
+		return s.Get(ctx, bizID, id)
 	}
 	if !slices.Contains(returnFlow[status], in.Status) {
 		return nil, fmt.Errorf("cannot move a %s request to %s", strings.ReplaceAll(status, "_", " "), strings.ReplaceAll(in.Status, "_", " "))
@@ -380,6 +391,8 @@ func (s *Service) SetStatus(ctx context.Context, bizID, id string, in StatusInpu
 	if err != nil {
 		return nil, err
 	}
+	audit.Note(ctx, "return", r.Code)
+	audit.Note(ctx, "to", in.Status)
 	s.event(ctx, orderID, "return_"+in.Status, strings.TrimSpace(r.Code+" "+strings.ReplaceAll(in.Status, "_", " ")+". "+in.Note))
 	if msg := s.buyerMessage(ctx, bizID, r, in); msg != "" {
 		s.orders.TellBuyer("aftersale", bizID, r.OrderCode, convID, phone, msg)
@@ -520,6 +533,8 @@ func (s *Service) CreateReplacement(ctx context.Context, bizID, id string, in Re
 		return nil, err
 	}
 	repl, err := s.orders.Announce(ctx, params, placed)
+	audit.Target(ctx, orderID, origCode)
+	audit.Note(ctx, "replacement", placed.Code)
 	if err != nil {
 		return nil, err
 	}
@@ -611,7 +626,7 @@ func (s *Service) ForOrder(ctx context.Context, bizID, orderID string) ([]Return
 }
 
 func (s *Service) event(ctx context.Context, orderID, status, note string) {
-	s.pool.Exec(ctx, `insert into order_events (order_id, status, note) values ($1,$2,$3)`, orderID, status, note)
+	s.pool.Exec(ctx, `insert into order_events (order_id, status, note, actor) values ($1,$2,$3,$4)`, orderID, status, note, middleware.Actor(ctx))
 }
 
 var reasonLabels = map[string]string{

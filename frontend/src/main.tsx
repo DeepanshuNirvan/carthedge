@@ -6,6 +6,7 @@ import { RouterProvider } from 'react-router-dom';
 import { ThemeProvider } from './theme/ThemeProvider';
 import { router } from './router';
 import { ApiError } from './api/http';
+import { loginOf, useAuth } from './store/auth';
 import { initAnalytics } from './lib/analytics';
 import { ConsentBanner } from './ui/ConsentBanner';
 import './theme/fonts.css';
@@ -28,6 +29,15 @@ const queryClient = new QueryClient({
       },
     },
   },
+});
+
+// what one login loaded is not for the next: a helper signing in on the owner's
+// computer must not find the owner's figures still on it, nor keep what a
+// switched-off page had loaded
+useAuth.subscribe((now, was) => {
+  if (loginOf(now) === loginOf(was)) return;
+  if (now.refreshToken) void queryClient.resetQueries();
+  else queryClient.clear();
 });
 
 // a tab left open while a new version goes out asks for a script that is gone:

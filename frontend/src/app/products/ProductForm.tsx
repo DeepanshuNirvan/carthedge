@@ -6,6 +6,7 @@ import { Building2, ImagePlus, Plus, Trash2, X } from 'lucide-react';
 import { gstRates, type ItemKind, type PriceKind, type Product, type ProductInput } from '@/api/types';
 import { useProductMutations } from '@/api/products';
 import { useBusiness } from '@/api/business';
+import { get, isConflict } from '@/api/http';
 import { uploadFile } from '@/api/uploads';
 import { toast } from '@/store/ui';
 import { rupeesToPaise, paiseToRupees } from '@/lib/money';
@@ -15,6 +16,7 @@ import { Button, IconButton } from '@/ui/Button';
 import { Switch } from '@/ui/Switch';
 import { Tabs } from '@/ui/Tabs';
 import { FileDropzone } from '@/ui/FileDropzone';
+import { ConflictDialog } from '../shell/ConflictDialog';
 import { checkOptions, emptyOptions, optionsFrom, optionsInput, OptionsEditor, type OptionsState } from './OptionsEditor';
 
 /** Room for a few photos of every colour as well as the general shots. */
@@ -96,6 +98,9 @@ const toInput = (v: ProductFormValues, dirty: Dirty | null, options: OptionsStat
   inStock: !dirty || dirty.inStock ? v.inStock : undefined,
   trending: v.trending,
   stockQty: !dirty || dirty.stockQty ? qtyOf(v.stockQty) : undefined,
+  // what this edit started from: a colleague's save or a sale meanwhile is shown, not undone
+  rev: editing?.rev,
+  stockWas: editing?.stockQty,
   ...optionsInput(options, v.images, editing),
   details: v.details.filter((d) => d.label.trim() || d.value.trim()),
   sizeChart: v.sizeChart,
@@ -124,7 +129,11 @@ const priceKinds: { value: PriceKind; label: string }[] = [
 
 const countries = ['India', 'China', 'Bangladesh', 'Vietnam', 'Sri Lanka', 'Nepal', 'Thailand', 'Indonesia', 'Turkey', 'Italy'];
 
-export function ProductForm({ open, onClose, editing }: { open: boolean; onClose: () => void; editing: Product | null }) {
+export function ProductForm({ open, onClose, editing: opened }: { open: boolean; onClose: () => void; editing: Product | null }) {
+  // the item as it stands after a colleague changed it, once asked for
+  const [latest, setLatest] = useState<Product | null>(null);
+  useEffect(() => setLatest(null), [opened]);
+  const editing = latest ?? opened;
   const { create, update } = useProductMutations();
   const { data: business } = useBusiness();
   const {
@@ -228,11 +237,24 @@ export function ProductForm({ open, onClose, editing }: { open: boolean; onClose
     setValue('manufacturer', [business.name, place].filter(Boolean).join(', '), { shouldDirty: true });
   };
 
-  const onSubmit = (values: ProductFormValues) => {
+  const loadLatest = async () => {
+    update.reset();
+    try {
+      if (editing) setLatest(await get<Product>(`/api/v1/products/${editing.id}`));
+    } catch (e) {
+      toast('error', 'Could not load it', e instanceof Error ? e.message : undefined);
+    }
+  };
+
+  const onSubmit = (values: ProductFormValues, over?: boolean) => {
     const optionsProblem = checkOptions(options, !isService && values.mrp ? rupeesToPaise(values.mrp) : null);
     setOptionsError(optionsProblem);
     if (optionsProblem) return;
     const input = toInput(values, editing ? dirtyFields : null, options, editing);
+    if (over) {
+      input.rev = input.stockWas = undefined;
+      input.variants?.forEach((v) => (v.stockWas = undefined));
+    }
     const mutation = editing ? update : create;
     const payload = editing ? { id: editing.id, input } : input;
     // both mutations share success/error handling
@@ -246,13 +268,13 @@ export function ProductForm({ open, onClose, editing }: { open: boolean; onClose
           setOptions(emptyOptions);
         }
       },
-      onError: (e: Error) => toast('error', `Could not save the ${noun}`, e.message),
+      onError: (e: Error) => !isConflict(e) && toast('error', `Could not save the ${noun}`, e.message),
     });
   };
 
   return (
     <Modal open={open} onClose={onClose} title={`${editing ? 'Edit' : 'Add'} ${noun}`} wide>
-      <form onSubmit={handleSubmit(onSubmit)} className="grid gap-4 sm:grid-cols-2" noValidate>
+      <form onSubmit={handleSubmit((values) => onSubmit(values))} className="grid gap-4 sm:grid-cols-2" noValidate>
         {/* the choice only exists for a business that sells both, or to fix an item listed as the wrong kind */}
         {(business?.sells === 'both' || (editing && (editing.kind === 'service') !== (business?.sells === 'services'))) && (
           <div className="sm:col-span-2">
@@ -579,6 +601,12 @@ export function ProductForm({ open, onClose, editing }: { open: boolean; onClose
           </Button>
         </div>
       </form>
+      <ConflictDialog
+        error={update.error}
+        onClose={update.reset}
+        onOverwrite={handleSubmit((values) => onSubmit(values, true))}
+        onLoadLatest={loadLatest}
+      />
     </Modal>
   );
 }

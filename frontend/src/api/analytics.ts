@@ -13,15 +13,17 @@ export const useDashboard = () =>
     refetchInterval: 60_000,
   });
 
-export const useSales = (days: number) =>
+export const useSales = (days: number, enabled = true) =>
   useQuery({
+    enabled,
     queryKey: ['analytics', 'sales', days],
     queryFn: () => get<{ series: SalesPoint[] }>('/api/v1/analytics/sales', { days }),
     select: (d) => fillDays(d.series ?? [], days),
   });
 
-export const useTopProducts = (days = 30) =>
+export const useTopProducts = (days = 30, enabled = true) =>
   useQuery({
+    enabled,
     queryKey: ['analytics', 'products', days],
     queryFn: () => get<{ products: TopProduct[] }>('/api/v1/analytics/products', { days }),
     select: (d) => d.products ?? [],

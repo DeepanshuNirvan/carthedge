@@ -4,6 +4,7 @@ import { CheckCheck, Clock, Podcast, Send, ShieldCheck, Trash2 } from 'lucide-re
 import type { Broadcast } from '@/api/types';
 import { useBroadcastAudience, useBroadcastMutations, useBroadcasts } from '@/api/broadcasts';
 import { useBusiness } from '@/api/business';
+import { useAccess } from '@/api/team';
 import { toast } from '@/store/ui';
 import { formatDate, formatDateTime, timeAgo } from '@/lib/date';
 import { PageHeader } from '../shell/PageHeader';
@@ -67,6 +68,7 @@ export default function BroadcastsPage() {
   const { data: audience } = useBroadcastAudience();
   const { data: business } = useBusiness();
   const { create, send, remove, acceptTerms } = useBroadcastMutations();
+  const { admin } = useAccess();
   const [name, setName] = useState('');
   const [message, setMessage] = useState('');
   const [segment, setSegment] = useState<Broadcast['segment']>('all');
@@ -151,12 +153,12 @@ export default function BroadcastsPage() {
                 <span>
                   <span className="font-medium text-hi">{audience?.blocker ?? 'Offers go out from your own WhatsApp number'}.</span> You can
                   still write and save drafts, and buyers&apos; yes or no to offers keeps being recorded.{' '}
-                  {/Billing/.test(audience?.blocker ?? '') && (
+                  {admin && /Billing/.test(audience?.blocker ?? '') && (
                     <Link to="/app/billing#topup" className="font-medium text-jade-ink hover:underline">
                       Add messages
                     </Link>
                   )}
-                  {/Settings/.test(audience?.blocker ?? '') && (
+                  {admin && /Settings/.test(audience?.blocker ?? '') && (
                     <Link to="/app/settings" className="font-medium text-jade-ink hover:underline">
                       Open Settings
                     </Link>
@@ -225,7 +227,12 @@ export default function BroadcastsPage() {
               </div>
             )}
 
-            {audience && !accepted && !paused && (
+            {audience && !accepted && !paused && !admin && (
+              <p className="rounded-lg p-3.5 text-sm leading-snug text-mid neu">
+                Ask the shop owner to open this page and accept the broadcast rules first. You can save a draft until then.
+              </p>
+            )}
+            {audience && !accepted && !paused && admin && (
               <label className="flex cursor-pointer items-start gap-3 rounded-lg p-3.5 neu">
                 <input type="checkbox" className="mt-0.5 size-4 shrink-0 accent-jade-500" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} />
                 <span className="text-sm leading-snug text-mid">
@@ -271,9 +278,11 @@ export default function BroadcastsPage() {
               {short && (
                 <span className="text-xs text-gold-ink">
                   {reach.toLocaleString('en-IN')} buyers, {audience!.credits.toLocaleString('en-IN')} messages left: it stops when they run out.{' '}
-                  <Link to="/app/billing#topup" className="font-medium underline">
-                    Add messages
-                  </Link>
+                  {admin && (
+                    <Link to="/app/billing#topup" className="font-medium underline">
+                      Add messages
+                    </Link>
+                  )}
                 </span>
               )}
             </div>

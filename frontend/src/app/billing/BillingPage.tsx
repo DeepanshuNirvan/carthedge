@@ -551,7 +551,7 @@ export default function BillingPage() {
         </div>
         <p className="mt-2 text-xs text-low">
           {sub?.autopay !== 'active' &&
-            'A new plan starts the moment you pay, with its own features and limits. Days left carry over: free days in full, paid days at the new plan’s price when it is higher.'}
+            'A new plan starts the moment you pay, with its own features and limits. Days left carry over: free days in full, paid days at the new plan’s price when it is higher. On a smaller plan, the logins you added last wait until there is room.'}
           {gstRate > 0 && ' Prices are before GST; every payment comes with a GST invoice.'}
         </p>
 

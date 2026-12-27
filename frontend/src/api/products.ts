@@ -53,7 +53,7 @@ export function useProductMutations() {
     setStock: useMutation({
       mutationFn: ({ id, inStock }: { id: string; inStock: boolean }) =>
         patch<{ ok: boolean }>(`/api/v1/products/${id}/stock`, { inStock }),
-      onSuccess: invalidate,
+      onSettled: invalidate,
     }),
     setTrending: useMutation({
       mutationFn: ({ id, trending }: { id: string; trending: boolean }) =>
@@ -85,7 +85,7 @@ export function useOfferMutations() {
     }),
     update: useMutation({
       mutationFn: ({ id, input }: { id: string; input: Omit<Offer, 'id'> }) => put<{ ok: boolean }>(`/api/v1/offers/${id}`, input),
-      onSuccess: invalidate,
+      onSettled: invalidate, // refused because a colleague changed it: show theirs
     }),
     remove: useMutation({
       mutationFn: (id: string) => del<{ ok: boolean }>(`/api/v1/offers/${id}`),

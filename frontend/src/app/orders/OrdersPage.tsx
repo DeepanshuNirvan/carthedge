@@ -6,6 +6,7 @@ import { orderStatuses } from '@/api/types';
 import { useQueryClient } from '@tanstack/react-query';
 import { useOrderBoard, useOrderList, useOrderMutations, useOrders } from '@/api/orders';
 import { useReturns } from '@/api/aftersale';
+import { useAccess } from '@/api/team';
 import { PageHeader } from '../shell/PageHeader';
 import { OrderDrawer } from './OrderDrawer';
 import { BulkBar, DroppedView, ReturnsView } from './OrdersExtras';
@@ -47,15 +48,19 @@ const atRisk = (o: Order) =>
   (o.riskFlagged || (!o.codConfirmedAt && o.paymentStatus !== 'token_paid'));
 
 function OrderCard({ order, onOpen }: { order: Order; onOpen: () => void }) {
+  const { can } = useAccess();
   return (
     <button
-      draggable
+      draggable={can('orders')}
       onDragStart={(e) => {
         e.dataTransfer.setData('text/order-id', order.id);
         e.dataTransfer.effectAllowed = 'move';
       }}
       onClick={onOpen}
-      className="panel w-full cursor-grab rounded-md p-3.5 text-left transition-[transform,box-shadow] duration-micro ease-enter hover:-translate-y-0.5 hover:shadow-raised active:cursor-grabbing active:scale-[0.99]"
+      className={cn(
+        'panel w-full rounded-md p-3.5 text-left transition-[transform,box-shadow] duration-micro ease-enter hover:-translate-y-0.5 hover:shadow-raised active:scale-[0.99]',
+        can('orders') && 'cursor-grab active:cursor-grabbing',
+      )}
     >
       <div className="flex items-center justify-between gap-2">
         <p className="truncate text-sm font-medium text-hi">{order.customerName}</p>
@@ -153,6 +158,7 @@ export default function OrdersPage() {
   );
   const { data: tableOrders, isLoading: tableLoading } = list;
   const { setStatus } = useOrderMutations();
+  const mayPack = useAccess().can('orders');
   const qc = useQueryClient();
   const boardRef = useRef<HTMLDivElement>(null);
   const [edges, setEdges] = useState({ left: false, right: false });
@@ -229,11 +235,11 @@ export default function OrdersPage() {
         subtitle={
           view === 'board' ? (
             <>
-              <span className="lg:hidden">Tap a card to open it and move it along</span>
-              <span className="hidden lg:inline">Click a card to open it, or drag it to another column</span>
+              <span className="lg:hidden">{mayPack ? 'Tap a card to open it and move it along' : 'Tap a card to open it'}</span>
+              <span className="hidden lg:inline">{mayPack ? 'Click a card to open it, or drag it to another column' : 'Click a card to open it'}</span>
             </>
           ) : view === 'table' ? (
-            'Tick orders to move, print or cancel them together'
+            mayPack ? 'Tick orders to move, print or cancel them together' : 'Every order, newest first'
           ) : view === 'returns' ? (
             'Return and exchange requests from buyers and from you'
           ) : (
@@ -392,6 +398,7 @@ export default function OrdersPage() {
             <Table>
               <thead>
                 <tr>
+                  {mayPack && (
                   <Th className="w-10">
                     <input
                       type="checkbox"
@@ -401,6 +408,7 @@ export default function OrdersPage() {
                       onChange={(e) => setSelected(e.target.checked ? tableOrders.slice(0, 100).map((o) => o.id) : [])}
                     />
                   </Th>
+                  )}
                   <Th className="hidden sm:table-cell">Order</Th>
                   <Th>Buyer</Th>
                   <Th className="hidden sm:table-cell">Items</Th>
@@ -412,6 +420,7 @@ export default function OrdersPage() {
               <tbody>
                 {tableOrders.map((o) => (
                   <Tr key={o.id} onClick={() => setOpenOrderId(o.id)} className="cursor-pointer">
+                    {mayPack && (
                     <Td onClick={(e) => e.stopPropagation()} className="w-10 pr-0 sm:pr-4">
                       <input
                         type="checkbox"
@@ -421,6 +430,7 @@ export default function OrdersPage() {
                         onChange={(e) => setSelected((s) => (e.target.checked ? [...s, o.id] : s.filter((x) => x !== o.id)))}
                       />
                     </Td>
+                    )}
                     <Td className="hidden font-mono text-xs sm:table-cell">{o.code}</Td>
                     <Td>
                       <p className="break-words font-medium text-hi">{o.customerName}</p>
@@ -454,7 +464,7 @@ export default function OrdersPage() {
         </>
       )}
 
-      {view === 'table' && selected.length > 0 && <BulkBar ids={selected} onClear={() => setSelected([])} />}
+      {mayPack && view === 'table' && selected.length > 0 && <BulkBar ids={selected} onClear={() => setSelected([])} />}
 
       <OrderDrawer orderId={openOrderId} onClose={() => setOpenOrderId(null)} />
 

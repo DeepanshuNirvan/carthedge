@@ -26,6 +26,8 @@ const (
 	adminIDKey
 	featuresKey
 	impersonatorKey
+	personKey
+	recheckKey
 )
 
 // RevokedKey holds the moment (unix ms) a seller's sessions were ended — a
@@ -115,9 +117,10 @@ func parseToken(r *http.Request, secret string) (jwt.MapClaims, error) {
 	return claims, nil
 }
 
-// Auth validates a seller Bearer JWT and puts business id/code on the context.
-// rdb may be nil (tests): revocation is then not checked.
-func Auth(secret string, rdb *redis.Client) Middleware {
+// Auth validates a seller Bearer JWT and puts the business and the person
+// behind it on the context. rdb and check may be nil (tests): revocation and
+// the device rule are then not checked, and helpers cannot sign in.
+func Auth(secret string, rdb *redis.Client, check SessionCheck) Middleware {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			claims, err := parseToken(r, secret)
@@ -125,34 +128,50 @@ func Auth(secret string, rdb *redis.Client) Middleware {
 				httpx.Err(w, http.StatusUnauthorized, err.Error())
 				return
 			}
-			bizID, _ := claims["sub"].(string)
-			bizCode, _ := claims["biz"].(string)
-			role, _ := claims["role"].(string)
+			str := func(k string) string { v, _ := claims[k].(string); return v }
+			bizID, bizCode, staffID := str("sub"), str("biz"), str("staff")
+			sessionID, slot := str("sid"), str("slot")
 			// access tokens always carry the store code; the OAuth state shares
-			// the secret and the sub claim, and must not pass for a login
-			if bizID == "" || bizCode == "" || role != "" {
+			// the secret and the sub claim, and must not pass for a login. A
+			// helper's token names its role, which older builds refuse whole
+			helper := str("role") == "staff" && staffID != "" && sessionID != "" && check != nil
+			if bizID == "" || bizCode == "" || (str("role") != "" || staffID != "") && !helper {
 				httpx.Err(w, http.StatusUnauthorized, "invalid token claims")
 				return
 			}
+			// a password change or "log out everywhere" ends owner logins from
+			// before team logins, which have no row in login_sessions to lose.
 			// iat is whole seconds: a token from the same second as the
 			// revocation is let through, so the fresh one issued with it works
-			if iat, ok := claims["iat"].(float64); ok && rdb != nil {
+			if iat, ok := claims["iat"].(float64); ok && rdb != nil && sessionID == "" {
 				if revoked, err := rdb.Get(r.Context(), RevokedKey(bizID)).Int64(); err == nil && int64(iat)*1000+999 < revoked {
-					httpx.Err(w, http.StatusUnauthorized, "this session was signed out. Log in again")
+					httpx.JSON(w, http.StatusUnauthorized, httpx.M{"error": "this session was signed out. Log in again", "code": "signedOut"})
 					return
 				}
 			}
+			person := owner(sessionID, slot)
 			ctx := context.WithValue(r.Context(), bizIDKey, bizID)
 			ctx = context.WithValue(ctx, bizCodeKey, bizCode)
 			// a support session opened by an admin reads, never writes
-			if admin, _ := claims["imp"].(string); admin != "" {
+			if admin := str("imp"); admin != "" {
 				if r.Method != http.MethodGet && r.Method != http.MethodHead {
 					httpx.JSON(w, http.StatusForbidden, httpx.M{"error": "support view is read-only", "code": "readOnly"})
 					return
 				}
 				ctx = context.WithValue(ctx, impersonatorKey, admin)
+			} else if check != nil {
+				if sessionID == "" {
+					slot = DeviceSlot(r)
+				}
+				if person, err = check(ctx, bizID, staffID, sessionID, slot); err != nil {
+					refuse(w, err)
+					return
+				}
+				ctx = context.WithValue(ctx, recheckKey, func() (*Person, error) {
+					return check(r.Context(), bizID, staffID, sessionID, slot)
+				})
 			}
-			next.ServeHTTP(w, r.WithContext(ctx))
+			next.ServeHTTP(w, r.WithContext(context.WithValue(ctx, personKey, person)))
 		})
 	}
 }
@@ -188,9 +207,9 @@ func Logging(log *slog.Logger) Middleware {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			start := time.Now()
-			rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
+			rec := &Recorder{ResponseWriter: w, Status: http.StatusOK}
 			next.ServeHTTP(rec, r)
-			log.Info("http", "method", r.Method, "path", r.URL.Path, "status", rec.status, "durMs", time.Since(start).Milliseconds())
+			log.Info("http", "method", r.Method, "path", r.URL.Path, "status", rec.Status, "durMs", time.Since(start).Milliseconds())
 		})
 	}
 }
@@ -221,7 +240,7 @@ func CORS(origins []string) Middleware {
 			if origin != "" && (allowAll || allowed[origin]) {
 				w.Header().Set("Access-Control-Allow-Origin", origin)
 				w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
-				w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type")
+				w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type, X-Device")
 			}
 			if r.Method == http.MethodOptions {
 				w.WriteHeader(http.StatusNoContent)
@@ -296,6 +315,15 @@ func RateLimit(rdb *redis.Client, name string, limit int, window time.Duration, 
 // AI routes, where one seller must not be able to burn the whole budget.
 func BusinessKey(r *http.Request) string { return BusinessID(r.Context()) }
 
+// PersonKey rate-limits each login of a shop on its own: one helper's wrong
+// passwords must not lock the owner out of changing theirs.
+func PersonKey(r *http.Request) string {
+	if p := Who(r.Context()); p != nil {
+		return p.ID(BusinessID(r.Context()))
+	}
+	return BusinessID(r.Context())
+}
+
 // ClientIP keys rate limits. Render serves through Cloudflare, which overwrites
 // CF-Connecting-IP with the address it saw; X-Forwarded-For keeps whatever the
 // client sent in front of the proxies' entries, so it is never trusted here.
@@ -310,22 +338,23 @@ func ClientIP(r *http.Request) string {
 	return host
 }
 
-type statusRecorder struct {
+// Recorder remembers the status a handler answered with.
+type Recorder struct {
 	http.ResponseWriter
-	status int
+	Status int
 }
 
-func (r *statusRecorder) WriteHeader(code int) {
-	r.status = code
+func (r *Recorder) WriteHeader(code int) {
+	r.Status = code
 	r.ResponseWriter.WriteHeader(code)
 }
 
 // Flush and Unwrap keep the SSE stream working through this wrapper:
 // http.Flusher and http.ResponseController both look for them.
-func (r *statusRecorder) Flush() {
+func (r *Recorder) Flush() {
 	if f, ok := r.ResponseWriter.(http.Flusher); ok {
 		f.Flush()
 	}
 }
 
-func (r *statusRecorder) Unwrap() http.ResponseWriter { return r.ResponseWriter }
+func (r *Recorder) Unwrap() http.ResponseWriter { return r.ResponseWriter }

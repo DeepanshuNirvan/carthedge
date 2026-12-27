@@ -3,6 +3,8 @@ import { Link } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Bot, Lock, RotateCcw, Send } from 'lucide-react';
 import { useBusiness, useUpdateAiSettings, useUpdateSettings } from '@/api/business';
+import { isConflict } from '@/api/http';
+import { ConflictDialog } from '../shell/ConflictDialog';
 import { useCan } from '@/api/plans';
 import { practiceTurn } from '@/api/ai';
 import type { AiProfile, ChatCart, ChatStage, OpenDay } from '@/api/types';
@@ -104,12 +106,23 @@ const blankDays = (): OpenDay[] => Array.from({ length: 7 }, (_, i) => ({ open: 
 function ProfileCard() {
   const { data: business } = useBusiness();
   const save = useUpdateSettings('ai');
-  const { draft, update, saved } = useDraft<AiProfile>(business?.aiProfile);
+  const { draft, update, saved, reset, rev } = useDraft<AiProfile>(business?.aiProfile, business?.revs.ai);
   if (!business || !draft) return <SkeletonRows rows={5} />;
   const days = draft.hours.days?.length === 7 ? draft.hours.days : blankDays();
   const setDay = (i: number, patch: Partial<OpenDay>) =>
     update({ hours: { ...draft.hours, days: days.map((d, j) => (j === i ? { ...d, ...patch } : d)) } });
   const handles = draft.handles;
+  const onSave = (over?: boolean) =>
+    save.mutate(
+      { doc: { ...draft, hours: { ...draft.hours, days } }, rev: over ? undefined : rev() },
+      {
+        onSuccess: () => {
+          saved();
+          toast('success', 'Assistant settings saved');
+        },
+        onError: (e) => !isConflict(e) && toast('error', 'Could not save', e.message),
+      },
+    );
   const setHandle = (k: keyof AiProfile['handles'], v: boolean) => update({ handles: { ...handles, [k]: v } });
 
   return (
@@ -219,24 +232,18 @@ function ProfileCard() {
           )}
         </fieldset>
 
-        <Button
-          className="self-start"
-          loading={save.isPending}
-          onClick={() =>
-            save.mutate(
-              { ...draft, hours: { ...draft.hours, days } },
-              {
-                onSuccess: () => {
-                  saved();
-                  toast('success', 'Assistant settings saved');
-                },
-                onError: (e) => toast('error', 'Could not save', e.message),
-              },
-            )
-          }
-        >
+        <Button className="self-start" loading={save.isPending} onClick={() => onSave()}>
           Save assistant settings
         </Button>
+        <ConflictDialog
+          error={save.error}
+          onClose={save.reset}
+          onOverwrite={() => onSave(true)}
+          onLoadLatest={() => {
+            save.reset();
+            reset();
+          }}
+        />
       </div>
     </Card>
   );

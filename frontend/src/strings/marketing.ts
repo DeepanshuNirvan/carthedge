@@ -341,7 +341,7 @@ export const features = {
         { title: 'Keys kept locked', copy: 'Your Razorpay keys and your Instagram and WhatsApp connections are stored encrypted.' },
         { title: 'Official Instagram and WhatsApp', copy: 'Connected through the official APIs, with no password sharing. Every incoming message is checked to be genuine.' },
         { title: 'Your business, walled off', copy: 'Each store is kept separate. No seller can ever see another seller’s orders or buyers.' },
-        { title: 'Sessions you control', copy: 'Changing your password signs out every other device at once.' },
+        { title: 'A login for each helper', copy: 'They see only what you allow, every change carries their name, and one tap takes the login away.' },
         { title: 'Consent on record', copy: 'Every buyer’s yes or no to offers is kept with the words, the place and the time.' },
         { title: 'Ready for India’s data law', copy: 'Export everything in one file, erase a buyer on request, or delete your account with 30 days to undo it.' },
       ],
@@ -421,6 +421,7 @@ export const guides = {
     { q: 'What happens after the trial?', a: 'Pick a plan inside the app. Until then your data stays safe and the store simply pauses.' },
     { q: 'What counts as an order or a chat?', a: 'Every order your store takes counts, from chats, links or the storefront, except cancelled ones. A chat is one buyer: up to 12 AI replies within 3 days. A longer chat counts as two. Replies you type yourself are free. Billing shows both, live.' },
     { q: 'What if I go over my plan?', a: 'Orders keep coming in. Each extra order costs ₹2, added to your next renewal. When your chats run out, the assistant stops replying but keeps drafting orders for a while, then waits until you add a chat pack or renew.' },
+    { q: 'Can my staff have their own login?', a: 'Yes, from the Growth plan. You choose what each person sees: a packing helper can see orders and not your sales. Every change is saved with their name, and one tap takes a login away. Your CA gets a free login on every plan, to read invoices and sales.' },
   ],
 };
 

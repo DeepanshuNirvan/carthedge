@@ -3,9 +3,13 @@ package order
 import (
 	"errors"
 	"net/http"
+	"slices"
 	"sync"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgtype"
+
+	"carthedge/internal/audit"
 	"carthedge/internal/customer"
 	"carthedge/internal/httpx"
 	"carthedge/internal/middleware"
@@ -26,10 +30,15 @@ func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	customer := q.Get("customer")
+	if customer != "" && new(pgtype.UUID).Scan(customer) != nil {
+		httpx.Err(w, http.StatusBadRequest, "unknown customer")
+		return
+	}
 	limit, offset := httpx.Page(r)
 	orders, err := h.svc.List(r.Context(), middleware.BusinessID(r.Context()), ListFilter{
 		Status: q.Get("status"), Search: q.Get("search"), Payment: q.Get("payment"),
-		Source: q.Get("source"), RiskOnly: q.Get("risk") == "true",
+		Source: q.Get("source"), RiskOnly: q.Get("risk") == "true", CustomerID: customer,
 		From: q.Get("from"), To: q.Get("to"), Limit: limit, Offset: offset,
 	})
 	if err != nil {
@@ -74,6 +83,7 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 		Notes         string           `json:"notes"`
 		BuyerGstin    string           `json:"buyerGstin"`
 		BuyerCompany  string           `json:"buyerCompany"`
+		Again         bool             `json:"again"` // yes, the same order once more
 	}
 	if !httpx.Bind(w, r, &in) {
 		return
@@ -92,10 +102,15 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 		Name: in.Name, Phone: phone, Email: in.Email, Address: in.Address,
 		Refs: in.Items, CustomLines: in.CustomItems,
 		PaymentMethod: in.PaymentMethod, OfferCode: in.OfferCode, Notes: in.Notes,
-		BuyerGstin: in.BuyerGstin, BuyerCompany: in.BuyerCompany,
+		BuyerGstin: in.BuyerGstin, BuyerCompany: in.BuyerCompany, Again: in.Again,
 	})
+	var twin Duplicate
+	if errors.As(err, &twin) {
+		httpx.JSON(w, http.StatusConflict, httpx.M{"error": twin.Error(), "code": "duplicateOrder", "orderCode": twin.Code})
+		return
+	}
 	if err != nil {
-		httpx.Err(w, http.StatusBadRequest, err.Error())
+		httpx.ErrOrInternal(w, http.StatusBadRequest, err)
 		return
 	}
 	httpx.Created(w, o)
@@ -104,12 +119,13 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 // ChangeAddress is the seller correcting where an order goes, before it ships.
 func (h *Handler) ChangeAddress(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Address customer.Address `json:"address"`
+		Address customer.Address  `json:"address"`
+		Was     *customer.Address `json:"was"` // the one on their screen
 	}
 	if !httpx.Bind(w, r, &in) {
 		return
 	}
-	o, err := h.svc.ChangeAddress(r.Context(), middleware.BusinessID(r.Context()), r.PathValue("id"), in.Address, "seller")
+	o, err := h.svc.ChangeAddress(r.Context(), middleware.BusinessID(r.Context()), r.PathValue("id"), in.Address, "seller", in.Was)
 	if err != nil {
 		respondErr(w, err)
 		return
@@ -154,6 +170,8 @@ func (h *Handler) BulkStatus(w http.ResponseWriter, r *http.Request) {
 	// run at once. ponytail: 4 workers keep a 100-order move quick without
 	// taking more than a few pool connections from everyone else.
 	results := make([]result, len(ids))
+	codes := make([]string, len(ids))
+	ctx := audit.Quiet(r.Context()) // one line for the lot, not the last one's
 	sem := make(chan struct{}, 4)
 	var wg sync.WaitGroup
 	for i, id := range ids {
@@ -165,7 +183,8 @@ func (h *Handler) BulkStatus(w http.ResponseWriter, r *http.Request) {
 		sem <- struct{}{}
 		go func(i int, id string) {
 			defer func() { <-sem; wg.Done() }()
-			if _, err := h.svc.SetStatus(r.Context(), bizID, id, in.Status, in.Note); err != nil {
+			o, err := h.svc.SetStatus(ctx, bizID, id, in.Status, in.Note)
+			if err != nil {
 				msg := err.Error()
 				if httpx.Internal(err) {
 					msg = "could not update this order. Try again"
@@ -173,7 +192,7 @@ func (h *Handler) BulkStatus(w http.ResponseWriter, r *http.Request) {
 				results[i] = result{ID: id, Error: msg}
 				return
 			}
-			results[i] = result{ID: id, OK: true}
+			results[i], codes[i] = result{ID: id, OK: true}, o.Code
 		}(i, id)
 	}
 	wg.Wait()
@@ -183,6 +202,11 @@ func (h *Handler) BulkStatus(w http.ResponseWriter, r *http.Request) {
 			done++
 		}
 	}
+	if done == 0 {
+		audit.Skip(r.Context())
+	}
+	audit.Note(r.Context(), "to", in.Status)
+	audit.Note(r.Context(), "orders", slices.DeleteFunc(codes, func(c string) bool { return c == "" }))
 	httpx.OK(w, httpx.M{"updated": done, "results": results})
 }
 

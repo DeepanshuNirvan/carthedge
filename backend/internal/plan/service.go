@@ -69,6 +69,9 @@ type Plan struct {
 	Capabilities []string `json:"capabilities"`
 	IsCustom     bool     `json:"isCustom"`
 	AIChats      int      `json:"aiChats"` // buyer chats a period; 0 = no cap
+	// logins the plan includes: admins count the owner, a CA's is free on top
+	AdminSeats int `json:"adminSeats"`
+	StaffSeats int `json:"staffSeats"`
 }
 
 type Subscription struct {
@@ -107,7 +110,7 @@ type Subscription struct {
 
 func (s *Service) List(ctx context.Context) ([]Plan, error) {
 	rows, err := s.pool.Query(ctx, `select id, code, name, price_monthly, order_quota, per_order_fee,
-		features, capabilities, is_custom, ai_chats
+		features, capabilities, is_custom, ai_chats, admin_seats, staff_seats
 		from plans where active and not is_custom order by price_monthly`)
 	if err != nil {
 		return nil, err
@@ -118,7 +121,7 @@ func (s *Service) List(ctx context.Context) ([]Plan, error) {
 		var p Plan
 		var features, caps []byte
 		if err := rows.Scan(&p.ID, &p.Code, &p.Name, &p.PriceMonthly, &p.OrderQuota, &p.PerOrderFee,
-			&features, &caps, &p.IsCustom, &p.AIChats); err != nil {
+			&features, &caps, &p.IsCustom, &p.AIChats, &p.AdminSeats, &p.StaffSeats); err != nil {
 			return nil, err
 		}
 		json.Unmarshal(features, &p.Features)

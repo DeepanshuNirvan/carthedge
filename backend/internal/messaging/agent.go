@@ -10,11 +10,15 @@ import (
 
 	"carthedge/internal/ai"
 	"carthedge/internal/alert"
+	"carthedge/internal/audit"
 	"carthedge/internal/enquiry"
 	"carthedge/internal/httpx"
+	"carthedge/internal/middleware"
 	"carthedge/internal/order"
 	"carthedge/internal/product"
 	"carthedge/internal/shop"
+
+	"github.com/jackc/pgx/v5"
 )
 
 const (
@@ -439,9 +443,13 @@ func (s *Service) send(ctx context.Context, convID, author, text string) error {
 	if ch.billing == "partner" && !s.can(ctx, bizID, "waManaged") {
 		return errAddonOff
 	}
+	by := ""
+	if author == "seller" {
+		by = middleware.Actor(ctx) // which of them, when a shop has several
+	}
 	var msgID string
-	if err := s.pool.QueryRow(ctx, `insert into conversation_messages (conversation_id, direction, body, author)
-		values ($1,'out',$2,$3) returning id`, convID, text, author).Scan(&msgID); err != nil {
+	if err := s.pool.QueryRow(ctx, `insert into conversation_messages (conversation_id, direction, body, author, sent_by)
+		values ($1,'out',$2,$3,$4) returning id`, convID, text, author, by).Scan(&msgID); err != nil {
 		return err
 	}
 	var metaID string
@@ -507,13 +515,16 @@ func (s *Service) SetAIPaused(ctx context.Context, bizID, convID string, paused 
 		// "until I resume it": a date no chat will reach
 		q = `update conversations set ai_paused_until=now() + interval '100 years' where id=$1 and business_id=$2`
 	}
-	ct, err := s.pool.Exec(ctx, q, convID, bizID)
+	var name string
+	err := s.pool.QueryRow(ctx, q+` returning contact_name`, convID, bizID).Scan(&name)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return errors.New("conversation not found")
+	}
 	if err != nil {
 		return err
 	}
-	if ct.RowsAffected() == 0 {
-		return errors.New("conversation not found")
-	}
+	audit.Target(ctx, convID, name)
+	audit.Note(ctx, "on", !paused)
 	return nil
 }
 

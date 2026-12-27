@@ -4,6 +4,7 @@ import { AlertTriangle, FileUp, Flame, Package, Pencil, Plus, Search, Share2, Tr
 import type { Product } from '@/api/types';
 import { useLowStock, useProductMutations, useProducts } from '@/api/products';
 import { useBusiness } from '@/api/business';
+import { useAccess } from '@/api/team';
 import { toast } from '@/store/ui';
 import { PageHeader } from '../shell/PageHeader';
 import { ShareActions, productUrl } from '../shell/ShareActions';
@@ -186,6 +187,7 @@ export default function ProductsPage() {
   const filtering = !!search || !!category || trendingOnly;
   const { data: business } = useBusiness();
   const { remove } = useProductMutations();
+  const { admin } = useAccess();
 
   const categories = [...new Set([...(found ?? []).map((p) => p.category), category])].filter(Boolean);
   const words = catalogWords(business?.sells);
@@ -215,12 +217,14 @@ export default function ProductsPage() {
       {takesEnquiries(business?.sells) && !business?.whatsapp && !business?.instagram && (
         <div className="mb-5 flex flex-wrap items-center gap-x-4 gap-y-3 rounded-xl bg-gold-400/10 p-4 ring-1 ring-inset ring-gold-400/22">
           <p className="min-w-0 flex-1 basis-60 text-sm text-hi">
-            Buyers have no way to ask about your services yet. Add your WhatsApp number or Instagram handle and every
-            service gets an Ask button.
+            Buyers have no way to ask about your services yet. {admin ? 'Add your' : "Ask the owner to add the shop's"} WhatsApp
+            number or Instagram handle and every service gets an Ask button.
           </p>
-          <Link to="/app/settings" className={buttonLink('secondary')}>
-            Add a contact
-          </Link>
+          {admin && (
+            <Link to="/app/settings" className={buttonLink('secondary')}>
+              Add a contact
+            </Link>
+          )}
         </div>
       )}
 

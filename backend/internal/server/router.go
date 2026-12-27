@@ -11,6 +11,7 @@ import (
 	"carthedge/internal/ai"
 	"carthedge/internal/alert"
 	"carthedge/internal/analytics"
+	"carthedge/internal/audit"
 	"carthedge/internal/auth"
 	"carthedge/internal/broadcast"
 	"carthedge/internal/business"
@@ -29,6 +30,7 @@ import (
 	"carthedge/internal/product"
 	"carthedge/internal/publicapi"
 	"carthedge/internal/storage"
+	"carthedge/internal/team"
 	"carthedge/internal/web"
 
 	"github.com/redis/go-redis/v9"
@@ -39,6 +41,9 @@ type Deps struct {
 	Log        *slog.Logger
 	Rdb        *redis.Client
 	Auth       *auth.Handler
+	CheckLogin middleware.SessionCheck
+	Team       *team.Handler
+	Activity   *audit.Service
 	Business   *business.Handler
 	Plans      *plan.Handler
 	PlanSvc    *plan.Service
@@ -65,11 +70,25 @@ type Deps struct {
 func New(d Deps) http.Handler {
 	mux := http.NewServeMux()
 
-	authed := middleware.Auth(d.Cfg.JWTSecret, d.Rdb)
+	// every seller route says who may use it. can names the switches that open
+	// it, any one of them is enough; owner is for the three things nobody else
+	// does (payment details, the full export, closing the account). What a
+	// person changes goes to the shop's activity log on the way out.
+	signedIn := middleware.Auth(d.Cfg.JWTSecret, d.Rdb, d.CheckLogin)
+	record := d.Activity.Requests(actions, quiet)
+	can := func(need ...string) middleware.Middleware {
+		return func(next http.Handler) http.Handler {
+			return middleware.Chain(next, signedIn, middleware.Allow(need...), record)
+		}
+	}
+	owner, admin, anyone := can(), can(middleware.AdminOnly), can(middleware.Anyone)
 	adminAuthed := middleware.AdminAuth(d.Cfg.JWTSecret, d.Rdb)
 	active := middleware.Middleware(d.PlanSvc.RequireActive)
 	byIP := func(name string, limit int, window time.Duration) middleware.Middleware {
 		return middleware.RateLimit(d.Rdb, name, limit, window, middleware.ClientIP)
+	}
+	byPerson := func(name string, limit int, window time.Duration) middleware.Middleware {
+		return middleware.RateLimit(d.Rdb, name, limit, window, middleware.PersonKey)
 	}
 	byBusiness := func(name string, limit int, window time.Duration) middleware.Middleware {
 		return middleware.RateLimit(d.Rdb, name, limit, window, middleware.BusinessKey)
@@ -98,168 +117,183 @@ func New(d Deps) http.Handler {
 	handle("POST /api/v1/auth/forgot-password", d.Auth.ForgotPassword, byIP("forgot", 5, time.Minute))
 	handle("POST /api/v1/auth/reset-password", d.Auth.ResetPassword, byIP("reset", 10, time.Minute))
 
-	// account: reachable when the plan lapsed or the account awaits deletion
-	handle("PUT /api/v1/auth/password", d.Auth.ChangePassword, authed, byBusiness("changePassword", 10, time.Hour))
-	handle("POST /api/v1/auth/sessions/revoke", d.Auth.EndOtherSessions, authed, byBusiness("revokeSessions", 10, time.Hour))
-	handle("GET /api/v1/account/export", d.Auth.Export, authed, byBusiness("export", 5, time.Hour))
-	handle("POST /api/v1/account/delete", d.Auth.DeleteAccount, authed, byBusiness("deleteAccount", 5, time.Hour))
-	handle("POST /api/v1/account/restore", d.Auth.RestoreAccount, authed)
+	// a helper's login link: whose it is, then their password
+	handle("GET /api/v1/join", d.Auth.Invite, byIP("invite", 30, time.Minute))
+	handle("POST /api/v1/join", d.Auth.Join, byIP("join", 10, time.Minute))
+	handle("GET /api/v1/me", d.Auth.Me, anyone)
 
-	// owner alerts on this device (web push)
-	handle("GET /api/v1/push/key", d.Alerts.PushKey, authed)
-	handle("POST /api/v1/push/subscriptions", d.Alerts.Subscribe, authed, byBusiness("pushSubscribe", 30, time.Hour))
-	handle("DELETE /api/v1/push/subscriptions", d.Alerts.Unsubscribe, authed)
-	handle("POST /api/v1/push/test", d.Alerts.Test, authed, byBusiness("pushTest", 10, time.Hour))
+	// account: reachable when the plan lapsed or the account awaits deletion
+	handle("PUT /api/v1/auth/password", d.Auth.ChangePassword, anyone, byPerson("changePassword", 10, time.Hour))
+	handle("POST /api/v1/auth/sessions/revoke", d.Auth.EndOtherSessions, anyone, byPerson("revokeSessions", 10, time.Hour))
+	handle("GET /api/v1/account/export", d.Auth.Export, owner, byBusiness("export", 5, time.Hour))
+	handle("POST /api/v1/account/delete", d.Auth.DeleteAccount, owner, byBusiness("deleteAccount", 5, time.Hour))
+	handle("POST /api/v1/account/restore", d.Auth.RestoreAccount, owner)
+
+	// the people with a login to this shop, and what each of them did
+	handle("GET /api/v1/team", d.Team.List, admin, active)
+	handle("POST /api/v1/team", d.Team.Add, admin, active, byBusiness("teamAdd", 60, time.Hour))
+	handle("PUT /api/v1/team/{id}", d.Team.Update, admin, active)
+	handle("POST /api/v1/team/{id}/pause", d.Team.Pause, admin, active)
+	handle("POST /api/v1/team/{id}/link", d.Team.NewLink, admin, active, byBusiness("teamAdd", 60, time.Hour))
+	handle("PUT /api/v1/team/{id}/password", d.Team.SetPassword, admin, active, byBusiness("teamAdd", 60, time.Hour))
+	handle("DELETE /api/v1/team/{id}", d.Team.Remove, admin, active)
+	handle("GET /api/v1/activity", d.Activity.List, admin, active)
+	// alerts on this device (web push)
+	handle("GET /api/v1/push/key", d.Alerts.PushKey, anyone)
+	handle("POST /api/v1/push/subscriptions", d.Alerts.Subscribe, anyone, byPerson("pushSubscribe", 30, time.Hour))
+	handle("DELETE /api/v1/push/subscriptions", d.Alerts.Unsubscribe, anyone)
+	handle("POST /api/v1/push/test", d.Alerts.Test, anyone, byPerson("pushTest", 10, time.Hour))
 
 	// business profile & settings
-	handle("GET /api/v1/business", d.Business.Get, authed)
-	handle("PUT /api/v1/business", d.Business.Update, authed)
-	handle("PUT /api/v1/business/payments", d.Business.UpdatePayments, authed)
-	handle("PUT /api/v1/business/ai", d.Business.UpdateAI, authed)
+	handle("GET /api/v1/business", d.Business.Get, anyone)
+	handle("PUT /api/v1/business", d.Business.Update, admin)
+	handle("PUT /api/v1/business/payments", d.Business.UpdatePayments, owner)
+	handle("PUT /api/v1/business/ai", d.Business.UpdateAI, admin)
 	// policies | ai | checkout | gst | alerts
-	handle("PUT /api/v1/business/settings/{section}", d.Business.UpdateSettings, authed)
+	handle("PUT /api/v1/business/settings/{section}", d.Business.UpdateSettings, admin)
 
 	// plans & subscription (reachable when expired, so sellers can pay)
 	handle("GET /api/v1/plans", d.Plans.List)
-	handle("GET /api/v1/subscription", d.Plans.Current, authed)
-	handle("GET /api/v1/subscription/quote", d.Plans.Quote, authed)
-	handle("POST /api/v1/subscription/checkout", d.Plans.Checkout, authed, byBusiness("checkout", 30, time.Hour))
-	handle("POST /api/v1/subscription/topup", d.Plans.Topup, authed, byBusiness("checkout", 30, time.Hour))
-	handle("POST /api/v1/subscription/verify", d.Plans.Verify, authed)
-	handle("POST /api/v1/subscription/cancel", d.Plans.Cancel, authed)
-	handle("POST /api/v1/plans/custom-request", d.Plans.CustomRequest, authed, byBusiness("customRequest", 5, time.Hour))
-	handle("GET /api/v1/subscription/invoices", d.Invoices.PlatformInvoices, authed)
-	handle("POST /api/v1/subscription/autopay", d.Plans.StartAutopay, authed, byBusiness("autopay", 10, time.Hour))
-	handle("POST /api/v1/subscription/autopay/verify", d.Plans.VerifyAutopay, authed)
-	handle("DELETE /api/v1/subscription/autopay", d.Plans.CancelAutopay, authed)
+	handle("GET /api/v1/subscription", d.Plans.Current, anyone)
+	handle("GET /api/v1/subscription/quote", d.Plans.Quote, admin)
+	handle("POST /api/v1/subscription/checkout", d.Plans.Checkout, admin, byBusiness("checkout", 30, time.Hour))
+	handle("POST /api/v1/subscription/topup", d.Plans.Topup, admin, byBusiness("checkout", 30, time.Hour))
+	handle("POST /api/v1/subscription/verify", d.Plans.Verify, admin)
+	handle("POST /api/v1/subscription/cancel", d.Plans.Cancel, admin)
+	handle("POST /api/v1/plans/custom-request", d.Plans.CustomRequest, admin, byBusiness("customRequest", 5, time.Hour))
+	handle("GET /api/v1/subscription/invoices", d.Invoices.PlatformInvoices, admin)
+	handle("POST /api/v1/subscription/autopay", d.Plans.StartAutopay, admin, byBusiness("autopay", 10, time.Hour))
+	handle("POST /api/v1/subscription/autopay/verify", d.Plans.VerifyAutopay, admin)
+	handle("DELETE /api/v1/subscription/autopay", d.Plans.CancelAutopay, admin)
 
 	// catalog
-	handle("GET /api/v1/products", d.Products.List, authed, active)
-	handle("POST /api/v1/products", d.Products.Create, authed, active)
-	handle("POST /api/v1/products/bulk", d.Products.Bulk, authed, active)
-	handle("POST /api/v1/products/import/preview", d.Products.ImportPreview, authed, active, byBusiness("importPreview", 120, time.Hour))
-	handle("POST /api/v1/products/import", d.Products.ImportSheet, authed, active, byBusiness("import", 300, time.Hour))
-	handle("GET /api/v1/products/import/template", d.Products.ImportTemplate, authed, active)
-	handle("GET /api/v1/products/export", d.Products.ExportSheet, authed, active, byBusiness("export", 60, time.Hour))
-	handle("GET /api/v1/products/{id}", d.Products.Get, authed, active)
-	handle("PUT /api/v1/products/{id}", d.Products.Update, authed, active)
-	handle("DELETE /api/v1/products/{id}", d.Products.Delete, authed, active)
-	handle("PATCH /api/v1/products/{id}/stock", d.Products.SetStock, authed, active)
-	handle("PATCH /api/v1/products/{id}/trending", d.Products.SetTrending, authed, active)
-	handle("GET /api/v1/products/low-stock", d.Products.LowStock, authed, active)
+	handle("GET /api/v1/products", d.Products.List, can("catalog", "orders", "chats", "offers"), active)
+	handle("POST /api/v1/products", d.Products.Create, can("catalog"), active)
+	handle("POST /api/v1/products/bulk", d.Products.Bulk, can("catalog"), active)
+	handle("POST /api/v1/products/import/preview", d.Products.ImportPreview, can("catalog"), active, byBusiness("importPreview", 120, time.Hour))
+	handle("POST /api/v1/products/import", d.Products.ImportSheet, can("catalog"), active, byBusiness("import", 300, time.Hour))
+	handle("GET /api/v1/products/import/template", d.Products.ImportTemplate, can("catalog"), active)
+	handle("GET /api/v1/products/export", d.Products.ExportSheet, can("catalog"), active, byBusiness("export", 60, time.Hour))
+	handle("GET /api/v1/products/{id}", d.Products.Get, can("catalog", "orders", "chats", "offers"), active)
+	handle("PUT /api/v1/products/{id}", d.Products.Update, can("catalog"), active)
+	handle("DELETE /api/v1/products/{id}", d.Products.Delete, can("catalog"), active)
+	handle("PATCH /api/v1/products/{id}/stock", d.Products.SetStock, can("catalog"), active)
+	handle("PATCH /api/v1/products/{id}/trending", d.Products.SetTrending, can("catalog"), active)
+	handle("GET /api/v1/products/low-stock", d.Products.LowStock, can("catalog", "orders"), active)
 	offers := middleware.RequireFeature("offers")
-	handle("GET /api/v1/offers", d.Products.ListOffers, authed, active, offers)
-	handle("POST /api/v1/offers", d.Products.CreateOffer, authed, active, offers)
-	handle("PATCH /api/v1/offers/{id}", d.Products.SetOfferActive, authed, active, offers)
-	handle("PUT /api/v1/offers/{id}", d.Products.UpdateOffer, authed, active, offers)
-	handle("DELETE /api/v1/offers/{id}", d.Products.DeleteOffer, authed, active, offers)
+	handle("GET /api/v1/offers", d.Products.ListOffers, can("offers", "orders", "chats"), active, offers)
+	handle("POST /api/v1/offers", d.Products.CreateOffer, can("offers"), active, offers)
+	handle("PATCH /api/v1/offers/{id}", d.Products.SetOfferActive, can("offers"), active, offers)
+	handle("PUT /api/v1/offers/{id}", d.Products.UpdateOffer, can("offers"), active, offers)
+	handle("DELETE /api/v1/offers/{id}", d.Products.DeleteOffer, can("offers"), active, offers)
 
 	// links
-	handle("GET /api/v1/links", d.Links.List, authed, active)
-	handle("POST /api/v1/links", d.Links.Create, authed, active)
-	handle("PATCH /api/v1/links/{id}", d.Links.SetActive, authed, active)
+	handle("GET /api/v1/links", d.Links.List, can("orders", "chats", "catalog"), active)
+	handle("POST /api/v1/links", d.Links.Create, can("orders", "chats", "catalog"), active)
+	handle("PATCH /api/v1/links/{id}", d.Links.SetActive, can("orders", "chats", "catalog"), active)
 
 	// orders
-	handle("GET /api/v1/orders", d.Orders.List, authed, active)
-	handle("GET /api/v1/orders/board", d.Orders.Board, authed, active)
+	handle("GET /api/v1/orders", d.Orders.List, can("orders", "payments"), active)
+	handle("GET /api/v1/orders/board", d.Orders.Board, can("orders", "payments"), active)
 	// every order messages a buyer from CartHedge's own WhatsApp number
-	handle("POST /api/v1/orders", d.Orders.Create, authed, active, byBusiness("orderCreate", 200, time.Hour))
-	handle("GET /api/v1/orders/{id}", d.Orders.Get, authed, active)
-	handle("PATCH /api/v1/orders/{id}/status", d.Orders.SetStatus, authed, active)
-	handle("POST /api/v1/orders/{id}/ship", d.Orders.Ship, authed, active)
-	handle("POST /api/v1/orders/{id}/resend-confirmation", d.Orders.ResendCodConfirmation, authed, active)
+	handle("POST /api/v1/orders", d.Orders.Create, can("orders"), active, byBusiness("orderCreate", 200, time.Hour))
+	// an invoice from before GST snapshots is drawn from its order
+	handle("GET /api/v1/orders/{id}", d.Orders.Get, can("orders", "payments", "invoices"), active)
+	handle("PATCH /api/v1/orders/{id}/status", d.Orders.SetStatus, can("orders"), active)
+	handle("POST /api/v1/orders/{id}/ship", d.Orders.Ship, can("orders"), active)
+	handle("POST /api/v1/orders/{id}/resend-confirmation", d.Orders.ResendCodConfirmation, can("orders"), active)
 	// seller's verdict on a UPI transfer a buyer says they made
-	handle("POST /api/v1/orders/{id}/payment/confirm", d.PaySvc.ConfirmUpi, authed, active)
-	handle("POST /api/v1/orders/bulk-status", d.Orders.BulkStatus, authed, active, byBusiness("bulkStatus", 30, time.Minute))
-	handle("GET /api/v1/orders/abandoned", d.Orders.Abandoned, authed, active)
-	handle("PATCH /api/v1/orders/{id}/address", d.Orders.ChangeAddress, authed, active)
+	handle("POST /api/v1/orders/{id}/payment/confirm", d.PaySvc.ConfirmUpi, can("payments"), active)
+	handle("POST /api/v1/orders/bulk-status", d.Orders.BulkStatus, can("orders"), active, byBusiness("bulkStatus", 30, time.Minute))
+	handle("GET /api/v1/orders/abandoned", d.Orders.Abandoned, can("orders"), active)
+	handle("PATCH /api/v1/orders/{id}/address", d.Orders.ChangeAddress, can("orders"), active)
 
 	// after-sales: returns, exchanges, refunds
-	handle("GET /api/v1/orders/{id}/aftersale", d.AfterSale.HandleOrderView, authed, active)
-	handle("POST /api/v1/orders/{id}/returns", d.AfterSale.HandleCreate, authed, active)
-	handle("POST /api/v1/orders/{id}/refunds", d.AfterSale.HandleRefund, authed, active, byBusiness("refund", 30, time.Minute))
-	handle("GET /api/v1/returns", d.AfterSale.HandleList, authed, active)
-	handle("GET /api/v1/returns/{id}", d.AfterSale.HandleGet, authed, active)
-	handle("POST /api/v1/returns/{id}/status", d.AfterSale.HandleStatus, authed, active)
-	handle("POST /api/v1/returns/{id}/replacement", d.AfterSale.HandleReplacement, authed, active)
-	handle("GET /api/v1/refunds/pending", d.AfterSale.HandlePendingRefunds, authed, active)
-	handle("POST /api/v1/refunds/{id}/process", d.AfterSale.HandleProcessRefund, authed, active, byBusiness("refund", 30, time.Minute))
-	handle("POST /api/v1/refunds/{id}/cancel", d.AfterSale.HandleCancelRefund, authed, active)
+	handle("GET /api/v1/orders/{id}/aftersale", d.AfterSale.HandleOrderView, can("orders", "payments"), active)
+	handle("POST /api/v1/orders/{id}/returns", d.AfterSale.HandleCreate, can("orders"), active)
+	handle("POST /api/v1/orders/{id}/refunds", d.AfterSale.HandleRefund, can("payments"), active, byBusiness("refund", 30, time.Minute))
+	handle("GET /api/v1/returns", d.AfterSale.HandleList, can("orders", "payments"), active)
+	handle("GET /api/v1/returns/{id}", d.AfterSale.HandleGet, can("orders", "payments"), active)
+	handle("POST /api/v1/returns/{id}/status", d.AfterSale.HandleStatus, can("orders"), active)
+	handle("POST /api/v1/returns/{id}/replacement", d.AfterSale.HandleReplacement, can("orders"), active)
+	handle("GET /api/v1/refunds/pending", d.AfterSale.HandlePendingRefunds, can("payments"), active)
+	handle("POST /api/v1/refunds/{id}/process", d.AfterSale.HandleProcessRefund, can("payments"), active, byBusiness("refund", 30, time.Minute))
+	handle("POST /api/v1/refunds/{id}/cancel", d.AfterSale.HandleCancelRefund, can("payments"), active)
 
 	// live order board (SSE; EventSource passes the JWT as ?accessToken=)
 	handle("GET "+middleware.SSEPath, func(w http.ResponseWriter, r *http.Request) {
 		d.Events.Stream(w, r, middleware.BusinessID(r.Context()))
-	}, authed, active)
+	}, anyone, active)
 
 	// customers
-	handle("GET /api/v1/customers", d.Customers.List, authed, active)
-	handle("GET /api/v1/customers/{id}", d.Customers.Get, authed, active)
-	handle("PATCH /api/v1/customers/{id}", d.Customers.Patch, authed, active)
+	handle("GET /api/v1/customers", d.Customers.List, can("customers"), active)
+	handle("GET /api/v1/customers/{id}", d.Customers.Get, can("customers"), active)
+	handle("PATCH /api/v1/customers/{id}", d.Customers.Patch, can("customers"), active)
 	// a buyer's DPDP erasure request
-	handle("POST /api/v1/customers/{id}/erase", d.Customers.Erase, authed, active)
+	handle("POST /api/v1/customers/{id}/erase", d.Customers.Erase, admin, active)
 	// WhatsApp offers: the buyer's yes/no record, and stopping them on request
-	handle("GET /api/v1/customers/{id}/consents", d.Customers.Consents, authed, active)
-	handle("POST /api/v1/customers/{id}/marketing/stop", d.Customers.StopMarketing, authed, active)
+	handle("GET /api/v1/customers/{id}/consents", d.Customers.Consents, can("customers"), active)
+	handle("POST /api/v1/customers/{id}/marketing/stop", d.Customers.StopMarketing, can("customers"), active)
 
 	// enquiries: what a chat about a service ends in, and the owner's pipeline
-	handle("GET /api/v1/enquiries", d.Enquiries.List, authed, active)
-	handle("POST /api/v1/enquiries", d.Enquiries.Create, authed, active, byBusiness("enquiryCreate", 60, time.Minute))
-	handle("PATCH /api/v1/enquiries/{id}", d.Enquiries.Update, authed, active)
-	handle("DELETE /api/v1/enquiries/{id}", d.Enquiries.Delete, authed, active)
+	handle("GET /api/v1/enquiries", d.Enquiries.List, can("chats"), active)
+	handle("POST /api/v1/enquiries", d.Enquiries.Create, can("chats"), active, byBusiness("enquiryCreate", 60, time.Minute))
+	handle("PATCH /api/v1/enquiries/{id}", d.Enquiries.Update, can("chats"), active)
+	handle("DELETE /api/v1/enquiries/{id}", d.Enquiries.Delete, can("chats"), active)
 	// sends a message to the buyer, so it is capped like the other sends
-	handle("POST /api/v1/enquiries/{id}/quote", d.Enquiries.Quote, authed, active, byBusiness("enquiryQuote", 30, time.Minute))
+	handle("POST /api/v1/enquiries/{id}/quote", d.Enquiries.Quote, can("chats"), active, byBusiness("enquiryQuote", 30, time.Minute))
 
 	// analytics & reports
-	handle("GET /api/v1/dashboard", d.Analytics.Dashboard, authed, active)
-	handle("GET /api/v1/analytics/sales", d.Analytics.Sales, authed, active)
-	handle("GET /api/v1/analytics/products", d.Analytics.TopProducts, authed, active)
-	handle("GET /api/v1/insights", d.Analytics.Insights, authed, active)
-	handle("GET /api/v1/reports/monthly", d.Analytics.MonthlyReport, authed, active)
+	handle("GET /api/v1/dashboard", d.Analytics.Dashboard, anyone, active)
+	handle("GET /api/v1/analytics/sales", d.Analytics.Sales, can("sales"), active)
+	handle("GET /api/v1/analytics/products", d.Analytics.TopProducts, can("sales"), active)
+	handle("GET /api/v1/insights", d.Analytics.Insights, can("sales"), active)
+	handle("GET /api/v1/reports/monthly", d.Analytics.MonthlyReport, can("sales"), active)
 
 	// broadcasts
 	broadcasts := middleware.RequireFeature("broadcasts")
-	handle("GET /api/v1/broadcasts", d.Broadcasts.List, authed, active, broadcasts)
-	handle("GET /api/v1/broadcasts/audience", d.Broadcasts.Audience, authed, active, broadcasts)
-	handle("POST /api/v1/broadcasts/terms", d.Broadcasts.AcceptTerms, authed, active, broadcasts)
-	handle("POST /api/v1/broadcasts", d.Broadcasts.Create, authed, active, broadcasts)
-	handle("POST /api/v1/broadcasts/{id}/send", d.Broadcasts.Send, authed, active, broadcasts)
-	handle("DELETE /api/v1/broadcasts/{id}", d.Broadcasts.Delete, authed, active, broadcasts)
+	handle("GET /api/v1/broadcasts", d.Broadcasts.List, can("offers"), active, broadcasts)
+	handle("GET /api/v1/broadcasts/audience", d.Broadcasts.Audience, can("offers"), active, broadcasts)
+	handle("POST /api/v1/broadcasts/terms", d.Broadcasts.AcceptTerms, admin, active, broadcasts)
+	handle("POST /api/v1/broadcasts", d.Broadcasts.Create, can("offers"), active, broadcasts)
+	handle("POST /api/v1/broadcasts/{id}/send", d.Broadcasts.Send, can("offers"), active, broadcasts)
+	handle("DELETE /api/v1/broadcasts/{id}", d.Broadcasts.Delete, can("offers"), active, broadcasts)
 
 	// invoices
 	invoices := middleware.RequireFeature("invoices")
-	handle("GET /api/v1/invoices", d.Invoices.List, authed, active, invoices)
-	handle("POST /api/v1/invoices", d.Invoices.Create, authed, active, invoices)
-	handle("GET /api/v1/invoices/{id}", d.Invoices.Get, authed, active, invoices)
+	handle("GET /api/v1/invoices", d.Invoices.List, can("invoices"), active, invoices)
+	handle("POST /api/v1/invoices", d.Invoices.Create, can("invoices"), active, invoices)
+	handle("GET /api/v1/invoices/{id}", d.Invoices.Get, can("invoices"), active, invoices)
 
 	// AI order desk: gated by plan, and capped per seller because every call costs money
 	aiFeature := middleware.RequireFeature("ai")
-	handle("POST /api/v1/ai/parse", d.AI.Parse, authed, active, aiFeature, byBusiness("aiParse", 60, time.Minute))
-	handle("GET /api/v1/ai/drafts", d.AI.ListDrafts, authed, active, aiFeature)
-	handle("POST /api/v1/ai/drafts/{id}/confirm", d.AI.Confirm, authed, active, aiFeature)
-	handle("POST /api/v1/ai/drafts/{id}/discard", d.AI.Discard, authed, active, aiFeature)
-	handle("POST /api/v1/ai/reply", d.AI.Reply, authed, active,
+	handle("POST /api/v1/ai/parse", d.AI.Parse, can("chats"), active, aiFeature, byBusiness("aiParse", 60, time.Minute))
+	handle("GET /api/v1/ai/drafts", d.AI.ListDrafts, can("chats"), active, aiFeature)
+	handle("POST /api/v1/ai/drafts/{id}/confirm", d.AI.Confirm, can("chats"), active, aiFeature)
+	handle("POST /api/v1/ai/drafts/{id}/discard", d.AI.Discard, can("chats"), active, aiFeature)
+	handle("POST /api/v1/ai/reply", d.AI.Reply, can("chats"), active,
 		middleware.RequireFeature("aiReply"), byBusiness("aiReply", 60, time.Minute))
 	// the seller trying their own assistant: real model calls, so capped
-	handle("POST /api/v1/ai/practice", d.AI.Practice, authed, active,
+	handle("POST /api/v1/ai/practice", d.AI.Practice, admin, active,
 		middleware.RequireFeature("aiReply"), byBusiness("aiPractice", 20, time.Minute))
 
 	// automated DM capture (Instagram + WhatsApp) — feeds the same AI draft pipeline as manual paste
 	// seeing and disconnecting an account never needs a paid plan: the privacy policy promises "at any time"
-	handle("GET /api/v1/channels", d.Messaging.ListChannels, authed)
-	handle("POST /api/v1/channels", d.Messaging.Connect, authed, active, aiFeature)
-	handle("DELETE /api/v1/channels/{channel}", d.Messaging.Disconnect, authed)
-	handle("GET /api/v1/channels/{channel}/connect-url", d.Messaging.ConnectURL, authed, active, aiFeature)
-	handle("POST /api/v1/channels/whatsapp/embedded", d.Messaging.EmbeddedConnect, authed, active, aiFeature,
+	handle("GET /api/v1/channels", d.Messaging.ListChannels, can("chats"))
+	handle("POST /api/v1/channels", d.Messaging.Connect, admin, active, aiFeature)
+	handle("DELETE /api/v1/channels/{channel}", d.Messaging.Disconnect, admin)
+	handle("GET /api/v1/channels/{channel}/connect-url", d.Messaging.ConnectURL, admin, active, aiFeature)
+	handle("POST /api/v1/channels/whatsapp/embedded", d.Messaging.EmbeddedConnect, admin, active, aiFeature,
 		byBusiness("waSignup", 10, time.Minute))
-	handle("GET /api/v1/conversations", d.Messaging.ListConversations, authed, active, aiFeature)
-	handle("GET /api/v1/conversations/{id}", d.Messaging.Conversation, authed, active, aiFeature)
-	handle("POST /api/v1/conversations/{id}/reply", d.Messaging.Reply, authed, active, aiFeature)
-	handle("PUT /api/v1/conversations/{id}/ai", d.Messaging.SetAI, authed, active, aiFeature)
+	handle("GET /api/v1/conversations", d.Messaging.ListConversations, can("chats"), active, aiFeature)
+	handle("GET /api/v1/conversations/{id}", d.Messaging.Conversation, can("chats"), active, aiFeature)
+	handle("POST /api/v1/conversations/{id}/reply", d.Messaging.Reply, can("chats"), active, aiFeature)
+	handle("PUT /api/v1/conversations/{id}/ai", d.Messaging.SetAI, can("chats"), active, aiFeature)
 
 	// uploads
 	// a whole catalog can go in on one day: a few hundred products, several photos each
-	handle("POST /api/v1/uploads", d.Uploads.Upload, authed, active, byBusiness("upload", 5000, 24*time.Hour))
-	handle("POST /api/v1/uploads/fetch", d.Uploads.Fetch, authed, active, byBusiness("fetch", 5000, 24*time.Hour))
+	handle("POST /api/v1/uploads", d.Uploads.Upload, can("catalog", "orders"), active, byBusiness("upload", 5000, 24*time.Hour))
+	handle("POST /api/v1/uploads/fetch", d.Uploads.Fetch, can("catalog"), active, byBusiness("fetch", 5000, 24*time.Hour))
 	if d.Cfg.StorageDriver == "local" {
 		files := http.StripPrefix("/uploads/", http.FileServer(http.Dir(d.Cfg.UploadDir)))
 		mux.HandleFunc("GET /uploads/", func(w http.ResponseWriter, r *http.Request) {

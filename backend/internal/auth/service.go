@@ -5,10 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"strconv"
+	"net/http"
 	"strings"
 	"time"
 
+	"carthedge/internal/audit"
 	"carthedge/internal/cache"
 	"carthedge/internal/config"
 	"carthedge/internal/httpx"
@@ -16,8 +17,8 @@ import (
 	"carthedge/internal/notify"
 	"carthedge/internal/otp"
 	"carthedge/internal/secure"
+	"carthedge/internal/team"
 
-	"github.com/golang-jwt/jwt/v5"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/redis/go-redis/v9"
@@ -26,14 +27,14 @@ import (
 
 var (
 	ErrEmailTaken  = errors.New("email already registered")
-	ErrBadLogin    = errors.New("invalid email or password")
+	ErrBadLogin    = errors.New("that email, mobile number or password is not right")
 	ErrSuspended   = errors.New("account suspended, contact support")
 	ErrBadRefresh  = errors.New("invalid refresh token")
 	ErrBadReset    = errors.New("invalid or expired reset token")
 	ErrTaken       = errors.New("already registered") // wrapped with the field name
 	ErrUnverified  = errors.New("verify your mobile number first")
 	ErrTrialLimit  = errors.New("too many trials started from this network today. Contact sales")
-	ErrLoginLocked = errors.New("too many wrong passwords for this email. Wait 15 minutes or reset your password")
+	ErrLoginLocked = errors.New("too many wrong passwords for this login. Wait 15 minutes or reset your password")
 	// ErrDefaultPassword: the seeded demo login, refused in production until changed
 	ErrDefaultPassword = errors.New("this account still has its default password. Reset it with Forgot password")
 )
@@ -61,6 +62,9 @@ type Service struct {
 	onDelete func(ctx context.Context, bizID string)
 	// deleteFiles removes a purged store's uploaded photos
 	deleteFiles func(ctx context.Context, code string) error
+	audit       *audit.Service
+	// onAccess tells the app on someone's open devices to check its login
+	onAccess team.Kick
 }
 
 // SetFilePurger wires storage in, so a purged account leaves no photos behind.
@@ -69,8 +73,9 @@ func (s *Service) SetFilePurger(fn func(ctx context.Context, code string) error)
 // SetDeleteHook lets billing react to an account being deleted.
 func (s *Service) SetDeleteHook(fn func(ctx context.Context, bizID string)) { s.onDelete = fn }
 
-func NewService(pool *pgxpool.Pool, rdb *redis.Client, cfg *config.Config, n *notify.Notifier, otpSvc *otp.Service, log *slog.Logger) *Service {
-	return &Service{pool: pool, rdb: rdb, cfg: cfg, notify: n, otp: otpSvc, log: log}
+func NewService(pool *pgxpool.Pool, rdb *redis.Client, cfg *config.Config, n *notify.Notifier, otpSvc *otp.Service, log *slog.Logger,
+	activity *audit.Service, onAccess team.Kick) *Service {
+	return &Service{pool: pool, rdb: rdb, cfg: cfg, notify: n, otp: otpSvc, log: log, audit: activity, onAccess: onAccess}
 }
 
 type RegisterInput struct {
@@ -108,6 +113,8 @@ type Session struct {
 	BusinessCode string `json:"businessCode"`
 	BusinessName string `json:"businessName"`
 	TrialEndsAt  string `json:"trialEndsAt,omitempty"`
+	// Person is who signed in: the owner, or a helper with their switches
+	Person *middleware.Person `json:"person"`
 }
 
 // SendSignupOtp starts mobile verification for a new seller. Numbers already on
@@ -133,7 +140,8 @@ func (s *Service) VerifySignupOtp(ctx context.Context, phone, code string) (stri
 // Register onboards a business, generates its unique code and starts the trial.
 // Identity is proven (verified mobile) and unique (email/phone/WhatsApp/Instagram)
 // before a trial is issued — see 0012_identity_and_upi.sql.
-func (s *Service) Register(ctx context.Context, in RegisterInput, clientIP string) (*Session, error) {
+func (s *Service) Register(ctx context.Context, in RegisterInput, c Client) (*Session, error) {
+	clientIP := c.IP
 	// checked here, burned only once the business exists — a duplicate email
 	// must not cost the seller their verification and force a second SMS
 	if !s.otp.Valid(ctx, signupScope, in.Phone, in.PhoneToken) {
@@ -209,16 +217,23 @@ func (s *Service) Register(ctx context.Context, in RegisterInput, clientIP strin
 		return s.notify.Email(in.Email, "Welcome to CartHedge", fmt.Sprintf("Hi %s,\n\n%s\n\nCartHedge", in.OwnerName, welcome))
 	})
 
-	tokens, err := s.issueTokens(ctx, bizID, code)
+	session, err := s.open(ctx, ownerLogin(bizID, code, in.BusinessName), c)
 	if err != nil {
 		return nil, err
 	}
-	return &Session{Tokens: *tokens, BusinessID: bizID, BusinessCode: code, BusinessName: in.BusinessName, TrialEndsAt: trialEnds.Format(time.RFC3339)}, nil
+	session.TrialEndsAt = trialEnds.Format(time.RFC3339)
+	return session, nil
 }
 
-func (s *Service) Login(ctx context.Context, email, password string) (*Session, error) {
+func ownerLogin(bizID, code, shop string) login {
+	return login{bizID: bizID, code: code, shop: shop,
+		person: &middleware.Person{Name: middleware.OwnerName, Role: "owner", Perms: middleware.Perms}}
+}
+
+// Login signs the owner in by email.
+func (s *Service) Login(ctx context.Context, email, password string, r *http.Request, c Client) (*Session, error) {
 	email = strings.ToLower(strings.TrimSpace(email))
-	failKey := "auth:fails:" + email
+	failKey := cache.LoginKey(email)
 	if !cache.LoginTry(ctx, s.rdb, failKey) {
 		return nil, ErrLoginLocked
 	}
@@ -232,6 +247,7 @@ func (s *Service) Login(ctx context.Context, email, password string) (*Session, 
 		return nil, err
 	}
 	if bcrypt.CompareHashAndPassword([]byte(hash), []byte(password)) != nil {
+		s.audit.Write(ctx, bizID, nil, r, &audit.Entry{Action: "login.failed"})
 		return nil, ErrBadLogin
 	}
 	s.rdb.Del(ctx, failKey)
@@ -246,59 +262,13 @@ func (s *Service) Login(ctx context.Context, email, password string) (*Session, 
 	if status != "active" && status != "deleted" {
 		return nil, ErrBadLogin
 	}
-	tokens, err := s.issueTokens(ctx, bizID, code)
-	if err != nil {
-		return nil, err
-	}
-	return &Session{Tokens: *tokens, BusinessID: bizID, BusinessCode: code, BusinessName: name}, nil
+	return s.signIn(ctx, ownerLogin(bizID, code, name), r, c)
 }
 
 // refreshGrace keeps a used refresh token alive a little longer: two tabs opened
 // together both send it, and a phone that loses the answer sends it again.
 // Refusing the second one signed the seller out.
 const refreshGrace = time.Minute
-
-// Refresh issues a new token pair and retires the refresh token it was given.
-func (s *Service) Refresh(ctx context.Context, refreshToken string) (*Tokens, error) {
-	key := "auth:refresh:" + refreshToken
-	val, err := s.rdb.Get(ctx, key).Result()
-	if errors.Is(err, redis.Nil) {
-		return nil, ErrBadRefresh
-	}
-	if err != nil {
-		return nil, err // the store being down is not a reason to sign anyone out
-	}
-	// only ever shortens its life, so using it again does not extend the grace
-	if err := s.rdb.ExpireLT(ctx, key, refreshGrace).Err(); err != nil {
-		return nil, err
-	}
-	parts := strings.SplitN(val, "|", 3)
-	if len(parts) < 2 {
-		return nil, ErrBadRefresh
-	}
-	bizID, code := parts[0], parts[1]
-	var issued int64 // tokens minted before this field existed count as oldest
-	if len(parts) == 3 {
-		issued, _ = strconv.ParseInt(parts[2], 10, 64)
-	}
-	// a password reset ends every session that started before it
-	if revoked, err := s.rdb.Get(ctx, middleware.RevokedKey(bizID)).Int64(); err == nil && issued < revoked {
-		return nil, ErrBadRefresh
-	}
-	// the same gate as Login: a suspended (or purged) account stops renewing
-	// its session instead of living on through refreshes
-	// (a database blip is not a reason to sign everyone out: only a real answer refuses)
-	var status string
-	err = s.pool.QueryRow(ctx, `select status from businesses where id=$1`, bizID).Scan(&status)
-	if errors.Is(err, pgx.ErrNoRows) || (err == nil && status != "active" && status != "deleted") {
-		return nil, ErrBadRefresh
-	}
-	return s.issueTokens(ctx, bizID, code)
-}
-
-func (s *Service) Logout(ctx context.Context, refreshToken string) {
-	s.rdb.Del(ctx, "auth:refresh:"+refreshToken)
-}
 
 func (s *Service) ForgotPassword(ctx context.Context, email string) error {
 	email = strings.ToLower(strings.TrimSpace(email))
@@ -346,31 +316,9 @@ func (s *Service) ResetPassword(ctx context.Context, token, password string) err
 		return err
 	}
 	// a seller locked out by wrong guesses gets straight back in with the new one
-	s.rdb.Del(ctx, "auth:reset:"+token, "auth:fails:"+email)
+	s.rdb.Del(ctx, "auth:reset:"+token, cache.LoginKey(email))
 	// whoever held the old password may also hold a live session
-	s.rdb.Set(ctx, middleware.RevokedKey(bizID), time.Now().UnixMilli(), s.cfg.RefreshTTL)
-	s.pool.Exec(ctx, `delete from push_subscriptions where business_id=$1`, bizID)
-	return nil
-}
-
-func (s *Service) issueTokens(ctx context.Context, bizID, code string) (*Tokens, error) {
-	now := time.Now()
-	claims := jwt.MapClaims{
-		"sub": bizID,
-		"biz": code,
-		"iat": now.Unix(),
-		"exp": now.Add(s.cfg.AccessTTL).Unix(),
-	}
-	access, err := jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString([]byte(s.cfg.JWTSecret))
-	if err != nil {
-		return nil, err
-	}
-	refresh := secure.Hex(32)
-	session := bizID + "|" + code + "|" + strconv.FormatInt(now.UnixMilli(), 10)
-	if err := s.rdb.Set(ctx, "auth:refresh:"+refresh, session, s.cfg.RefreshTTL).Err(); err != nil {
-		return nil, err
-	}
-	return &Tokens{AccessToken: access, RefreshToken: refresh}, nil
+	return s.endOwnerSessions(ctx, bizID)
 }
 
 // trialSlotAvailable / recordTrial cap how many free trials one network can open

@@ -1,5 +1,7 @@
 import { ExternalLink, Plus, Trash2 } from 'lucide-react';
 import { useBusiness, useUpdateSettings } from '@/api/business';
+import { isConflict } from '@/api/http';
+import { ConflictDialog } from '../shell/ConflictDialog';
 import { returnReasonLabels } from '@/api/aftersale';
 import { returnReasons, type ReturnReason, type StorePolicies } from '@/api/types';
 import { toast } from '@/store/ui';
@@ -25,7 +27,7 @@ const cancelOptions: { value: StorePolicies['cancelBefore']; label: string }[] =
 export function PoliciesTab() {
   const { data: business, isLoading } = useBusiness();
   const save = useUpdateSettings('policies');
-  const { draft, update, saved } = useDraft(business?.policies);
+  const { draft, update, saved, reset, rev } = useDraft(business?.policies, business?.revs.policies);
 
   if (isLoading || !business || !draft) return <SkeletonRows rows={6} />;
   const returns = draft.returns;
@@ -40,16 +42,16 @@ export function PoliciesTab() {
   const setFaq = (i: number, patch: Partial<{ q: string; a: string }>) =>
     update({ faqs: faqs.map((f, j) => (j === i ? { ...f, ...patch } : f)) });
 
-  const onSave = () =>
+  const onSave = (over?: boolean) =>
     // the COD ceiling is edited under Payments; keep whatever is saved there
     save.mutate(
-      { ...draft, codMaxOrder: business.policies.codMaxOrder },
+      { doc: { ...draft, codMaxOrder: business.policies.codMaxOrder }, rev: over ? undefined : rev() },
       {
         onSuccess: () => {
           saved();
           toast('success', 'Policies saved', 'Your assistant and policy page use them now.');
         },
-        onError: (e) => toast('error', 'Could not save', e.message),
+        onError: (e) => !isConflict(e) && toast('error', 'Could not save', e.message),
       },
     );
 
@@ -231,13 +233,22 @@ export function PoliciesTab() {
         </div>
       </div>
       <div className="flex flex-wrap items-center gap-3">
-        <Button loading={save.isPending} onClick={onSave}>
+        <Button loading={save.isPending} onClick={() => onSave()}>
           Save policies
         </Button>
         <a href={`/s/${business.code}/policies`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 text-sm font-medium text-jade-ink hover:underline">
           View your policy page <ExternalLink className="size-3.5" />
         </a>
       </div>
+      <ConflictDialog
+        error={save.error}
+        onClose={save.reset}
+        onOverwrite={() => onSave(true)}
+        onLoadLatest={() => {
+          save.reset();
+          reset();
+        }}
+      />
     </div>
   );
 }

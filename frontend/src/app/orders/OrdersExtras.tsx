@@ -5,7 +5,7 @@ import { returnReasonLabels, usePendingRefunds, useReturns } from '@/api/aftersa
 import { useAbandonedCheckouts, useOrderMutations } from '@/api/orders';
 import { toast } from '@/store/ui';
 import { timeAgo } from '@/lib/date';
-import { whatsappHref } from '@/lib/validators';
+import { hiddenPhone, whatsappHref } from '@/lib/validators';
 import { Button, IconButton } from '@/ui/Button';
 import { Select } from '@/ui/Input';
 import { MoneyText } from '@/ui/MoneyText';
@@ -92,7 +92,7 @@ export function ReturnsView({ onOpen }: { onOpen: (orderId: string) => void }) {
         <EmptyState
           icon={<RotateCcw className="size-5" />}
           title={filter === 'open' ? 'No returns in progress' : 'No returns yet'}
-          message="Buyers raise returns and exchanges from their order page, inside the rules you set in Settings → Policies."
+          message="Buyers raise returns and exchanges from their order page, inside the rules in Settings, Policies."
         />
       )}
     </div>
@@ -134,6 +134,9 @@ export function DroppedView() {
               {c.remindedAt && <p className="text-[11px] text-low">Reminder sent</p>}
             </Td>
             <Td className="text-right">
+              {hiddenPhone(c.phone) ? (
+                <span className="text-xs text-low">Number hidden</span>
+              ) : (
               <a
                 href={whatsappHref(c.phone)}
                 target="_blank"
@@ -143,6 +146,7 @@ export function DroppedView() {
               >
                 <MessageCircle className="size-4" />
               </a>
+              )}
             </Td>
           </Tr>
         ))}

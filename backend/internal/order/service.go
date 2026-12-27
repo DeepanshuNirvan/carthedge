@@ -1,6 +1,7 @@
 package order
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -12,12 +13,14 @@ import (
 	"time"
 
 	"carthedge/internal/alert"
+	"carthedge/internal/audit"
 	"carthedge/internal/cache"
 	"carthedge/internal/courier"
 	"carthedge/internal/customer"
 	"carthedge/internal/events"
 	"carthedge/internal/gst"
 	"carthedge/internal/httpx"
+	"carthedge/internal/middleware"
 	"carthedge/internal/notify"
 	"carthedge/internal/product"
 	"carthedge/internal/secure"
@@ -41,6 +44,8 @@ type Event struct {
 	Status    string `json:"status"`
 	Note      string `json:"note"`
 	CreatedAt string `json:"createdAt"`
+	// Actor is who in the shop did it; empty for the buyer and for CartHedge
+	Actor string `json:"actor,omitempty"`
 }
 
 type Order struct {
@@ -136,6 +141,8 @@ type CreateParams struct {
 	// checkout; it is recorded with Proof in the order's transaction.
 	MarketingOptIn bool
 	Proof          customer.Proof
+	// Again places a manual order even when the same one was just added
+	Again bool
 }
 
 type Service struct {
@@ -392,6 +399,13 @@ func (p *CreateParams) check() error {
 // place writes the order, every read and write through tx.
 func (s *Service) place(ctx context.Context, tx pgx.Tx, p *CreateParams) (*Placed, error) {
 	replacement := p.ReplacementOf != ""
+	if p.Source == "manual" && !replacement {
+		// two people typing in the same buyer's order take turns, so the second
+		// one finds the first (see twin)
+		if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock(hashtext('manual:' || $1 || ':' || $2))`, p.BusinessID, p.Phone); err != nil {
+			return nil, err
+		}
+	}
 
 	var bizName, razorpayKeyID, upiID string
 	var codTokenAmount int
@@ -478,6 +492,11 @@ func (s *Service) place(ctx context.Context, tx pgx.Tx, p *CreateParams) (*Place
 	code := "CH-" + strings.ToUpper(secure.Token(8))
 	itemsJSON, _ := json.Marshal(lines)
 	addrJSON, _ := json.Marshal(p.Address)
+	if p.Source == "manual" && !replacement && !p.Again {
+		if err := twin(ctx, tx, p.BusinessID, cust.ID, string(itemsJSON)); err != nil {
+			return nil, err
+		}
+	}
 	var linkID, convID, replacementOf any
 	if p.LinkID != "" {
 		linkID = p.LinkID
@@ -509,7 +528,7 @@ func (s *Service) place(ctx context.Context, tx pgx.Tx, p *CreateParams) (*Place
 	if err != nil {
 		return nil, err
 	}
-	if _, err := tx.Exec(ctx, `insert into order_events (order_id, status, note) values ($1,$2,$3)`, orderID, status, note); err != nil {
+	if _, err := tx.Exec(ctx, insertEvent, orderID, status, note, middleware.Actor(ctx)); err != nil {
 		return nil, err
 	}
 	if p.MarketingOptIn && !replacement {
@@ -545,6 +564,38 @@ func (s *Service) place(ctx context.Context, tx pgx.Tx, p *CreateParams) (*Place
 	}
 	return &Placed{OrderID: orderID, Code: code, BizName: bizName, Lines: lines, Totals: t,
 		TokenAmount: tokenAmount, ChatCodConfirmed: chatCodConfirmed}, nil
+}
+
+// insertEvent adds a line to an order's history. actor is who in the shop did
+// it (middleware.Actor), empty for the buyer and for CartHedge itself.
+const insertEvent = `insert into order_events (order_id, status, note, actor) values ($1,$2,$3,$4)`
+
+// Duplicate is a manual order that repeats one just added: two people read the
+// same DM, or one tapped twice. The app offers to add it anyway.
+type Duplicate struct{ Code, By string }
+
+func (d Duplicate) Error() string {
+	return fmt.Sprintf("%s added this same order a few minutes ago: %s", cmp.Or(d.By, "Someone"), d.Code)
+}
+
+// twin looks for the same buyer ordering exactly the same things in the last
+// ten minutes.
+func twin(ctx context.Context, tx pgx.Tx, bizID, customerID, items string) error {
+	var d Duplicate
+	err := tx.QueryRow(ctx, `select o.order_code, coalesce((select actor from order_events e where e.order_id = o.id order by e.created_at limit 1), '')
+		from orders o where o.business_id=$1 and o.customer_id=$2 and o.items=$3::jsonb and o.status <> 'cancelled'
+		and o.replacement_of is null and o.created_at > now() - interval '10 minutes' order by o.created_at desc limit 1`,
+		bizID, customerID, items).Scan(&d.Code, &d.By)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if d.By == middleware.OwnerName {
+		d.By = "The owner"
+	}
+	return d
 }
 
 // Announce tells the buyer and the seller about a committed order and returns it.
@@ -586,6 +637,7 @@ func (s *Service) Announce(ctx context.Context, p CreateParams, pl *Placed) (*Or
 			Path:  "/app/orders?order=" + orderID})
 	}
 
+	audit.Target(ctx, orderID, code)
 	o, err := s.GetByID(ctx, p.BusinessID, orderID)
 	if err == nil {
 		s.events.Publish(ctx, p.BusinessID, "orderCreated", o)
@@ -685,7 +737,7 @@ func (s *Service) ConfirmCod(ctx context.Context, code, token string) error {
 		return errors.New("this order can no longer be confirmed here")
 	}
 	s.pool.Exec(ctx, `insert into order_events (order_id, status, note) values ($1,'confirmed','buyer confirmed COD order')`, orderID)
-	s.publishOrder(ctx, bizID, orderID, "codConfirmed")
+	s.PublishOrder(ctx, bizID, orderID, "codConfirmed")
 	return nil
 }
 
@@ -714,6 +766,7 @@ func (s *Service) ResendCodConfirmation(ctx context.Context, bizID, orderID stri
 	}
 	s.startCodFlow(bizID, code, phone, bizName, total, tokenAmount, convID)
 	s.pool.Exec(ctx, `update orders set cod_reminder_at=now() where id=$1`, orderID)
+	audit.Target(ctx, orderID, code)
 	return nil
 }
 
@@ -764,7 +817,8 @@ func (s *Service) restock(ctx context.Context, orderID string) {
 	}
 }
 
-func (s *Service) publishOrder(ctx context.Context, bizID, orderID, kind string) {
+// PublishOrder shows an order as it is now on every open board of the shop.
+func (s *Service) PublishOrder(ctx context.Context, bizID, orderID, kind string) {
 	if o, err := s.GetByID(ctx, bizID, orderID); err == nil {
 		s.events.Publish(ctx, bizID, kind, o)
 	}
@@ -772,26 +826,46 @@ func (s *Service) publishOrder(ctx context.Context, bizID, orderID, kind string)
 
 // MarkPaid records a captured payment; kind is "order" (full) or "token" (COD token).
 func (s *Service) MarkPaid(ctx context.Context, orderID, kind string) error {
+	return s.markPaid(ctx, orderID, kind, "")
+}
+
+// MarkPaidByHand records money a person says arrived. was is the payment status
+// they decided on: two people confirming the same payment are saying it twice,
+// not reporting two payments, and one saying it never came is not overruled
+// unseen.
+func (s *Service) MarkPaidByHand(ctx context.Context, orderID, kind, was string) error {
+	return s.markPaid(ctx, orderID, kind, was)
+}
+
+func (s *Service) markPaid(ctx context.Context, orderID, kind, was string) error {
 	// settles an order once: a second captured payment (two checkout tabs) or a
 	// late one on a refunded order must not rewrite what the order already says
 	var q string
 	if kind == "token" {
 		q = `update orders set payment_status='token_paid', cod_confirmed_at=now(),
 			status = case when status='new' then 'confirmed' else status end, updated_at=now()
-			where id=$1 and payment_status in ('pending','failed','claimed')
+			where id=$1 and payment_status in ('pending','failed','claimed') and ($2 = '' or payment_status = $2)
 			returning order_code, business_id, (select phone from customers where id = orders.customer_id), coalesce(conversation_id::text, ''), status`
 	} else {
 		q = `update orders set payment_status='paid',
 			status = case when status='new' then 'confirmed' else status end, updated_at=now()
-			where id=$1 and payment_status in ('pending','failed','claimed','token_paid')
+			where id=$1 and payment_status in ('pending','failed','claimed','token_paid') and ($2 = '' or payment_status = $2)
 			returning order_code, business_id, (select phone from customers where id = orders.customer_id), coalesce(conversation_id::text, ''), status`
 	}
 	var code, bizID, phone, convID, status string
-	err := s.pool.QueryRow(ctx, q, orderID).Scan(&code, &bizID, &phone, &convID, &status)
+	err := s.pool.QueryRow(ctx, q, orderID, was).Scan(&code, &bizID, &phone, &convID, &status)
 	if errors.Is(err, pgx.ErrNoRows) {
 		// the money came in all the same: the seller has to send one back
-		if s.pool.QueryRow(ctx, `select order_code, business_id from orders where id=$1`, orderID).Scan(&code, &bizID) != nil {
+		var now string
+		if s.pool.QueryRow(ctx, `select order_code, business_id, payment_status from orders where id=$1`, orderID).Scan(&code, &bizID, &now) != nil {
 			return ErrNotFound
+		}
+		switch {
+		case was != "" && (now == "paid" || now == "token_paid"):
+			audit.Skip(ctx) // someone else confirmed it a moment ago
+			return nil
+		case was != "":
+			return ErrPaymentMoved
 		}
 		s.pool.Exec(ctx, `insert into order_events (order_id, status, note) values ($1,'payment','a second payment came in for this order')`, orderID)
 		s.alerts.Seller(bizID, alert.Alert{Kind: "duplicatePayment", Title: "Paid twice · " + code,
@@ -809,21 +883,21 @@ func (s *Service) MarkPaid(ctx context.Context, orderID, kind string) error {
 	if status == "cancelled" || status == "rto" {
 		// paid after the order closed (the checkout was already open): the
 		// money is owed back, never "we are packing it"
-		s.pool.Exec(ctx, `insert into order_events (order_id, status, note) values ($1,$2,$3)`, orderID, status, note+" after the order was closed")
+		s.pool.Exec(ctx, insertEvent, orderID, status, note+" after the order was closed", middleware.Actor(ctx))
 		if s.onClose != nil {
 			s.onClose(ctx, bizID, orderID, "cancelled")
 		}
 		s.TellBuyerAlways("paid", bizID, code, convID, phone, fmt.Sprintf("We received your payment for order %s, but this order was already cancelled. %s will refund it to you.", code, s.storeName(ctx, bizID)))
-		s.publishOrder(ctx, bizID, orderID, "orderPaid")
+		s.PublishOrder(ctx, bizID, orderID, "orderPaid")
 		return nil
 	}
-	s.pool.Exec(ctx, `insert into order_events (order_id, status, note) values ($1,'confirmed',$2)`, orderID, note)
+	s.pool.Exec(ctx, insertEvent, orderID, "confirmed", note, middleware.Actor(ctx))
 	packing := ""
 	if status == "confirmed" { // a UPI payment may be checked after the parcel left
 		packing = " We are packing it!"
 	}
 	s.TellBuyer("paid", bizID, code, convID, phone, fmt.Sprintf("Payment received for order %s.%s Track: %s", code, packing, s.trackURL(code)))
-	s.publishOrder(ctx, bizID, orderID, "orderPaid")
+	s.PublishOrder(ctx, bizID, orderID, "orderPaid")
 	return nil
 }
 
@@ -850,7 +924,7 @@ func (s *Service) NotifyUpiClaim(ctx context.Context, bizID, orderID, ref string
 		Title: fmt.Sprintf("Verify a UPI payment · %s", code),
 		Body:  fmt.Sprintf("The buyer reported paying %s for order %s by UPI (reference %s). Check your bank alert, then confirm or reject it on the order.", notify.Rupees(total), code, ref),
 		Path:  "/app/orders?order=" + orderID})
-	s.publishOrder(ctx, bizID, orderID, "paymentClaimed")
+	s.PublishOrder(ctx, bizID, orderID, "paymentClaimed")
 	return nil
 }
 
@@ -865,6 +939,13 @@ var buyerStatusMessage = map[string]string{
 // SetStatus moves an order across the board and runs the side effects
 // (ledger updates on delivered/rto, buyer WhatsApp updates).
 func (s *Service) SetStatus(ctx context.Context, bizID, orderID, newStatus, note string) (*Order, error) {
+	return s.move(ctx, bizID, orderID, newStatus, note, nil)
+}
+
+// parcel is who carries an order; it is written together with "shipped".
+type parcel struct{ courier, tracking string }
+
+func (s *Service) move(ctx context.Context, bizID, orderID, newStatus, note string, by *parcel) (*Order, error) {
 	var status, code, phone, courierName, courierTracking, convID string
 	var customerID string
 	var total int
@@ -878,23 +959,36 @@ func (s *Service) SetStatus(ctx context.Context, bizID, orderID, newStatus, note
 	if err != nil {
 		return nil, err
 	}
+	audit.Target(ctx, orderID, code)
 	if status == newStatus {
+		audit.Skip(ctx)
 		return s.GetByID(ctx, bizID, orderID) // the buyer's link or another tab got there first
 	}
 	if !CanTransition(status, newStatus) {
 		return nil, fmt.Errorf("cannot move order from %s to %s", status, newStatus)
 	}
 
+	// a courier booking under way finishes first: the parcel would be booked for
+	// an order that is cancelled, or already marked shipped without its number
+	if by == nil && (newStatus == "shipped" || newStatus == "cancelled") && s.rdb.Exists(ctx, shipHold(orderID)).Val() > 0 {
+		return nil, errShipping
+	}
 	// guarded on the status just read: two clicks (or two tabs) racing to
 	// cancel must not both restock
-	ct, err := s.pool.Exec(ctx, `update orders set status=$2, updated_at=now() where id=$1 and status=$3`, orderID, newStatus, status)
+	if by != nil {
+		courierName, courierTracking = by.courier, by.tracking
+	}
+	ct, err := s.pool.Exec(ctx, `update orders set status=$2, courier_name=$4, courier_tracking_id=$5, updated_at=now()
+		where id=$1 and status=$3`, orderID, newStatus, status, courierName, courierTracking)
 	if err != nil {
 		return nil, err
 	}
 	if ct.RowsAffected() == 0 {
-		return nil, errors.New("this order was just updated. Refresh and try again")
+		return nil, s.overtaken(ctx, orderID)
 	}
-	s.pool.Exec(ctx, `insert into order_events (order_id, status, note) values ($1,$2,$3)`, orderID, newStatus, note)
+	s.pool.Exec(ctx, insertEvent, orderID, newStatus, note, middleware.Actor(ctx))
+	audit.Note(ctx, "from", status)
+	audit.Note(ctx, "to", newStatus)
 
 	switch newStatus {
 	case "delivered":
@@ -930,9 +1024,33 @@ func (s *Service) SetStatus(ctx context.Context, bizID, orderID, newStatus, note
 	return o, err
 }
 
+func shipHold(orderID string) string { return "ship:" + orderID }
+
+// ErrPaymentMoved: a colleague said the money did not come, a moment before
+// this person said it did.
+var ErrPaymentMoved = httpx.Changed("someone in your team just marked this payment as not received. Check with them")
+
+var errShipping = httpx.Changed("someone in your team is shipping this order right now")
+
+// overtaken says who moved an order while someone else was about to.
+func (s *Service) overtaken(ctx context.Context, orderID string) error {
+	var status, actor string
+	s.pool.QueryRow(ctx, `select o.status, coalesce((select actor from order_events e where e.order_id = o.id and e.status = o.status
+		order by e.created_at desc limit 1), '') from orders o where o.id=$1`, orderID).Scan(&status, &actor)
+	switch actor {
+	case "":
+		return httpx.Changed("this order is already " + status)
+	case middleware.OwnerName:
+		actor = "the owner"
+	}
+	return httpx.Changed("this order is already " + status + ", done by " + actor)
+}
+
 // ChangeAddress moves where an order goes, up to the moment it ships. by is
-// who asked ("buyer" or "seller"); the other side hears about it.
-func (s *Service) ChangeAddress(ctx context.Context, bizID, orderID string, addr customer.Address, by string) (*Order, error) {
+// who asked ("buyer" or "seller"); the other side hears about it. was, when
+// given, is the address they started from: one changed since then is not
+// overwritten unseen.
+func (s *Service) ChangeAddress(ctx context.Context, bizID, orderID string, addr customer.Address, by string, was *customer.Address) (*Order, error) {
 	addr = customer.Address{Line: strings.TrimSpace(addr.Line), City: strings.TrimSpace(addr.City),
 		State: strings.TrimSpace(addr.State), Pincode: strings.TrimSpace(addr.Pincode)}
 	if addr.Line == "" || !httpx.ValidPincode(addr.Pincode) {
@@ -942,23 +1060,31 @@ func (s *Service) ChangeAddress(ctx context.Context, bizID, orderID string, addr
 		return nil, errors.New("that address is too long")
 	}
 	addrJSON, _ := json.Marshal(addr)
+	var wasJSON any
+	if was != nil {
+		b, _ := json.Marshal(was)
+		wasJSON = string(b)
+	}
 	var customerID, code, phone, convID string
 	err := s.pool.QueryRow(ctx, `update orders o set address=$3::jsonb, updated_at=now()
 		from customers c where c.id = o.customer_id and o.id=$1 and o.business_id=$2
-		and o.status in ('new','confirmed','packed')
+		and o.status in ('new','confirmed','packed') and ($4::jsonb is null or o.address = $4::jsonb)
 		returning o.customer_id, o.order_code, c.phone, coalesce(o.conversation_id::text, '')`,
-		orderID, bizID, string(addrJSON)).Scan(&customerID, &code, &phone, &convID)
+		orderID, bizID, string(addrJSON), wasJSON).Scan(&customerID, &code, &phone, &convID)
 	if errors.Is(err, pgx.ErrNoRows) {
+		if now, err := s.GetByID(ctx, bizID, orderID); err == nil && was != nil && now.Address != *was &&
+			slices.Contains([]string{"new", "confirmed", "packed"}, now.Status) {
+			return nil, httpx.Changed("the address was changed while you were editing it. It is now: " + oneLine(now.Address))
+		}
 		return nil, errors.New("the address can only be changed before the order ships")
 	}
 	if err != nil {
 		return nil, err
 	}
 	s.pool.Exec(ctx, `update customers set last_address=$2::jsonb, updated_at=now() where id=$1`, customerID, string(addrJSON))
-	where := strings.Join(slices.DeleteFunc([]string{addr.Line, addr.City, addr.State, addr.Pincode},
-		func(v string) bool { return v == "" }), ", ")
-	s.pool.Exec(ctx, `insert into order_events (order_id, status, note) values ($1,'address_changed',$2)`,
-		orderID, "new delivery address from the "+by+": "+where)
+	where := oneLine(addr)
+	s.pool.Exec(ctx, insertEvent, orderID, "address_changed", "new delivery address from the "+by+": "+where, middleware.Actor(ctx))
+	audit.Target(ctx, orderID, code)
 	if by == "buyer" {
 		s.alerts.Seller(bizID, alert.Alert{Kind: "addressChanged", Title: "Address changed · " + code,
 			Body: "The buyer changed the delivery address to: " + where + ". Check it before you pack.",
@@ -974,11 +1100,31 @@ func (s *Service) ChangeAddress(ctx context.Context, bizID, orderID string, addr
 	return o, err
 }
 
+func oneLine(a customer.Address) string {
+	return strings.Join(slices.DeleteFunc([]string{a.Line, a.City, a.State, a.Pincode},
+		func(v string) bool { return v == "" }), ", ")
+}
+
 // Ship assigns courier details (manual or via Shiprocket) and marks shipped.
+// One person at a time per order: a second one would book a second pickup, so
+// they wait for the first to finish and then see that it left. The hold is in
+// Redis, as a database lock would keep a connection for the whole courier call.
 func (s *Service) Ship(ctx context.Context, bizID, orderID, courierName, trackingID string) (*Order, error) {
+	hold := shipHold(orderID)
+	if ok, err := s.rdb.SetNX(ctx, hold, "1", 2*time.Minute).Result(); err != nil || !ok {
+		if err != nil {
+			s.log.Error("ship hold failed", "orderId", orderID, "err", err)
+			return nil, errors.New("could not ship this order just now. Try again in a moment")
+		}
+		return nil, errShipping
+	}
+	defer s.rdb.Del(context.WithoutCancel(ctx), hold)
 	o, err := s.GetByID(ctx, bizID, orderID)
 	if err != nil {
 		return nil, err
+	}
+	if o.Status == "shipped" {
+		return nil, s.overtaken(ctx, orderID)
 	}
 	if !CanTransition(o.Status, "shipped") {
 		return nil, fmt.Errorf("cannot ship an order that is %s", o.Status)
@@ -1005,11 +1151,9 @@ func (s *Service) Ship(ctx context.Context, bizID, orderID, courierName, trackin
 		}
 		courierName, trackingID = "Shiprocket", res.ShipmentID
 	}
-	if _, err := s.pool.Exec(ctx, `update orders set courier_name=$2, courier_tracking_id=$3, updated_at=now()
-		where id=$1 and business_id=$4`, orderID, courierName, trackingID, bizID); err != nil {
-		return nil, err
-	}
-	return s.SetStatus(ctx, bizID, orderID, "shipped", "handed to "+courierName)
+	audit.Note(ctx, "courier", courierName)
+	audit.Note(ctx, "tracking", trackingID)
+	return s.move(ctx, bizID, orderID, "shipped", "handed to "+courierName, &parcel{courierName, trackingID})
 }
 
 func (s *Service) GetByID(ctx context.Context, bizID, orderID string) (*Order, error) {
@@ -1034,7 +1178,13 @@ func (s *Service) TrackByCode(ctx context.Context, code, phone string) (*Order, 
 		return nil, st, ErrNotFound
 	}
 	o, err := s.getOne(ctx, `o.order_code=$2 and o.business_id=$1`, st.ID, code)
-	return o, st, err
+	if err != nil {
+		return nil, st, err
+	}
+	for i := range o.Events {
+		o.Events[i].Actor = "" // who packed it is the shop's business, not the buyer's
+	}
+	return o, st, nil
 }
 
 func (s *Service) getOne(ctx context.Context, where string, args ...any) (*Order, error) {
@@ -1047,7 +1197,7 @@ func (s *Service) getOne(ctx context.Context, where string, args ...any) (*Order
 	}
 	o := &orders[0]
 	o.NextStatuses = transitions[o.Status]
-	rows, err := s.pool.Query(ctx, `select status, note, to_char(created_at, 'YYYY-MM-DD"T"HH24:MI:SS"Z"')
+	rows, err := s.pool.Query(ctx, `select status, note, to_char(created_at, 'YYYY-MM-DD"T"HH24:MI:SS"Z"'), actor
 		from order_events where order_id=$1 order by created_at`, o.ID)
 	if err != nil {
 		return nil, err
@@ -1055,7 +1205,7 @@ func (s *Service) getOne(ctx context.Context, where string, args ...any) (*Order
 	defer rows.Close()
 	for rows.Next() {
 		var e Event
-		if err := rows.Scan(&e.Status, &e.Note, &e.CreatedAt); err != nil {
+		if err := rows.Scan(&e.Status, &e.Note, &e.CreatedAt, &e.Actor); err != nil {
 			return nil, err
 		}
 		o.Events = append(o.Events, e)
@@ -1064,19 +1214,20 @@ func (s *Service) getOne(ctx context.Context, where string, args ...any) (*Order
 }
 
 type ListFilter struct {
-	Status   string
-	Search   string
-	Payment  string
-	Source   string // link | store | manual | ai
-	RiskOnly bool
-	From     string // YYYY-MM-DD, inclusive
-	To       string // YYYY-MM-DD, inclusive
-	Limit    int
-	Offset   int
+	Status     string
+	Search     string
+	Payment    string
+	Source     string // link | store | manual | ai
+	RiskOnly   bool
+	CustomerID string
+	From       string // YYYY-MM-DD, inclusive
+	To         string // YYYY-MM-DD, inclusive
+	Limit      int
+	Offset     int
 }
 
 func (s *Service) List(ctx context.Context, bizID string, f ListFilter) ([]Order, error) {
-	where, args := f.sql(bizID)
+	where, args := f.sql(ctx, bizID)
 	args = append(args, f.Limit, f.Offset)
 	return s.query(ctx, where+fmt.Sprintf(" order by o.created_at desc, o.id limit $%d offset $%d", len(args)-1, len(args)), args...)
 }
@@ -1087,7 +1238,7 @@ func (s *Service) List(ctx context.Context, bizID string, f ListFilter) ([]Order
 const AtRiskSQL = `(o.payment_method='cod' and o.status in ('new','confirmed','packed','shipped')
 	and (o.risk_flagged or (o.cod_confirmed_at is null and o.payment_status <> 'token_paid')))`
 
-func (f ListFilter) sql(bizID string) (string, []any) {
+func (f ListFilter) sql(ctx context.Context, bizID string) (string, []any) {
 	where := "o.business_id = $1"
 	args := []any{bizID}
 	add := func(clause string, value any) {
@@ -1106,6 +1257,9 @@ func (f ListFilter) sql(bizID string) (string, []any) {
 	if f.RiskOnly {
 		where += " and " + AtRiskSQL
 	}
+	if f.CustomerID != "" {
+		add("o.customer_id = $%d", f.CustomerID)
+	}
 	// the seller picks dates on an Indian calendar; the column is UTC
 	if f.From != "" {
 		add("o.created_at >= ($%d::date)::timestamp at time zone 'Asia/Kolkata'", f.From)
@@ -1114,8 +1268,8 @@ func (f ListFilter) sql(bizID string) (string, []any) {
 		add("o.created_at < ($%d::date + 1)::timestamp at time zone 'Asia/Kolkata'", f.To)
 	}
 	if f.Search != "" {
-		args = append(args, httpx.Contains(f.Search))
-		where += fmt.Sprintf(" and (o.order_code ilike $%d or c.name ilike $%d or c.phone like $%d)", len(args), len(args), len(args))
+		args = append(args, httpx.Contains(f.Search), middleware.SeekPhone(ctx, f.Search))
+		where += fmt.Sprintf(" and (o.order_code ilike $%d or c.name ilike $%d or c.phone like $%d)", len(args)-1, len(args)-1, len(args))
 	}
 	return where, args
 }

@@ -189,6 +189,7 @@ export function optionsInput(state: OptionsState, gallery: string[], loaded: Pro
         sku: r.sku,
         inStock: r.inStock,
         stockQty: !r.id || loadedQty.get(r.id) !== r.stockQty ? qtyOf(r.stockQty) : undefined,
+        stockWas: loaded?.variants.find((v) => v.id === r.id)?.stockQty,
       };
     }),
   };

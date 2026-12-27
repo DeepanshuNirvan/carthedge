@@ -168,7 +168,7 @@ func TestLiveCatalog(t *testing.T) {
 	}
 	for name, change := range map[string]func(string){
 		"deleted":      func(id string) { products.Delete(ctx, biz, id) },
-		"out of stock": func(id string) { off := false; products.SetStock(ctx, biz, id, &off, nil) },
+		"out of stock": func(id string) { off := false; products.SetStock(ctx, biz, id, &off, nil, nil) },
 		"option removed": func(id string) {
 			exec(`delete from product_variants where product_id=$1 and name='M'`, id)
 		},

@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"carthedge/internal/audit"
 	"carthedge/internal/customer"
 	"carthedge/internal/httpx"
 	"carthedge/internal/order"
@@ -189,7 +190,12 @@ func (s *Service) ConfirmDraft(ctx context.Context, bizID, draftID string, overr
 	var data DraftData
 	json.Unmarshal(draftJSON, &data)
 	if overrides != nil {
+		stored := data.Phone
 		data = *overrides
+		// a login that may not see numbers sends back the hidden one it was shown
+		if strings.Contains(data.Phone, "•") {
+			data.Phone = stored
+		}
 	}
 	// the model (or a quick edit) wrote these; the ledger keys buyers on the
 	// normalised mobile, and a bad pincode is a failed delivery
@@ -248,6 +254,7 @@ func (s *Service) DiscardDraft(ctx context.Context, bizID, draftID string) error
 	if err != nil {
 		return err
 	}
+	audit.Target(ctx, draftID, "")
 	if convID != nil {
 		// the chat is no longer waiting on the seller; the assistant takes it
 		// from where the buyer is

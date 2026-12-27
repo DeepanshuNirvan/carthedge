@@ -45,6 +45,8 @@ type Extra struct {
 	ExpireUnpaid   func(ctx context.Context) (int, error)
 	// RollPeriods starts a new quota month for sellers paid up past this one
 	RollPeriods func(ctx context.Context) (int, error)
+	// PruneActivity drops activity log lines older than a year
+	PruneActivity func(ctx context.Context) (int, error)
 	// UsageAlerts warns sellers at 80% and 100% of their order quota
 	UsageAlerts func(ctx context.Context) (int, error)
 }
@@ -96,6 +98,7 @@ func (r *Runner) runOnce(ctx context.Context) {
 		{"billOverage", r.extra.BillOverage},
 		{"usageAlerts", r.extra.UsageAlerts},
 		{"purgeDeleted", r.extra.PurgeDeleted},
+		{"pruneActivity", r.extra.PruneActivity},
 	}
 	for _, st := range steps {
 		// shutting down: the next tick picks up where this one stopped

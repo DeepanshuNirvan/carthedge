@@ -2,12 +2,14 @@ package business
 
 import (
 	"cmp"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"strings"
 
+	"carthedge/internal/audit"
 	"carthedge/internal/gst"
 	"carthedge/internal/httpx"
 	"carthedge/internal/middleware"
@@ -66,34 +68,63 @@ type Profile struct {
 	Checkout  shop.Pricing   `json:"checkout"`
 	GST       shop.GST       `json:"gst"`
 	Alerts    shop.Alerts    `json:"alerts"`
+	// Revs marks each settings document as it stands: sent back with a save, so
+	// two people editing the same section do not undo each other unseen
+	Revs map[string]string `json:"revs"`
 	// DeletionScheduledAt is set while an account deletion waits out its grace period
 	DeletionScheduledAt string `json:"deletionScheduledAt,omitempty"`
 }
 
 func (h *Handler) Get(w http.ResponseWriter, r *http.Request) {
-	bizID := middleware.BusinessID(r.Context())
-	var p Profile
-	var secretEnc string
-	err := h.pool.QueryRow(r.Context(), `select id, code, name, owner_name, email, phone, whatsapp, instagram,
-		address, city, state, pincode, gstin, upi_id, logo_url, shipping_fee, free_shipping_above,
-		cod_enabled, cod_token_amount, baseline_rto_percent, razorpay_key_id, razorpay_key_secret,
-		ai_auto_reply, ai_auto_order, ai_notes, sells
-		from businesses where id = $1`, bizID).Scan(
-		&p.ID, &p.Code, &p.Name, &p.OwnerName, &p.Email, &p.Phone, &p.WhatsApp, &p.Instagram,
-		&p.Address, &p.City, &p.State, &p.Pincode, &p.Gstin, &p.UpiID, &p.LogoURL, &p.ShippingFee,
-		&p.FreeShippingAbove, &p.CodEnabled, &p.CodTokenAmount, &p.BaselineRtoPercent, &p.RazorpayKeyID, &secretEnc,
-		&p.AiAutoReply, &p.AiAutoOrder, &p.AiNotes, &p.Sells)
+	p, err := h.load(r.Context())
 	if err != nil {
 		httpx.Err(w, http.StatusNotFound, "business not found")
 		return
 	}
+	// helpers work with the store's settings; how to reach the owner, where the
+	// money goes and who gets alerts are not theirs
+	if !middleware.Who(r.Context()).Admin() {
+		p.OwnerName, p.Email, p.Phone, p.UpiID, p.RazorpayKeyID, p.Alerts = "", "", "", "", "", shop.Alerts{}
+	}
+	httpx.OK(w, p)
+}
+
+func (h *Handler) load(ctx context.Context) (*Profile, error) {
+	bizID := middleware.BusinessID(ctx)
+	var p Profile
+	var secretEnc string
+	var revs [5]string
+	err := h.pool.QueryRow(ctx, `select id, code, name, owner_name, email, phone, whatsapp, instagram,
+		address, city, state, pincode, gstin, upi_id, logo_url, shipping_fee, free_shipping_above,
+		cod_enabled, cod_token_amount, baseline_rto_percent, razorpay_key_id, razorpay_key_secret,
+		ai_auto_reply, ai_auto_order, ai_notes, sells,
+		coalesce(to_char(deleted_at + interval '30 days', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'), ''),
+		md5(policies::text), md5(ai_profile::text), md5(checkout_rules::text), md5(gst_profile::text), md5(alert_prefs::text)
+		from businesses where id = $1`, bizID).Scan(
+		&p.ID, &p.Code, &p.Name, &p.OwnerName, &p.Email, &p.Phone, &p.WhatsApp, &p.Instagram,
+		&p.Address, &p.City, &p.State, &p.Pincode, &p.Gstin, &p.UpiID, &p.LogoURL, &p.ShippingFee,
+		&p.FreeShippingAbove, &p.CodEnabled, &p.CodTokenAmount, &p.BaselineRtoPercent, &p.RazorpayKeyID, &secretEnc,
+		&p.AiAutoReply, &p.AiAutoOrder, &p.AiNotes, &p.Sells, &p.DeletionScheduledAt,
+		&revs[0], &revs[1], &revs[2], &revs[3], &revs[4])
+	if err != nil {
+		return nil, err
+	}
+	p.Revs = map[string]string{"policies": revs[0], "ai": revs[1], "checkout": revs[2], "gst": revs[3], "alerts": revs[4]}
 	p.RazorpayConfigured = p.RazorpayKeyID != "" && secretEnc != ""
-	if s, err := shop.Load(r.Context(), h.pool, bizID); err == nil {
+	if s, err := shop.Load(ctx, h.pool, bizID); err == nil {
 		p.Policies, p.AIProfile, p.Checkout, p.GST, p.Alerts = s.Policies, s.AI, s.Checkout.Pricing, s.GST, s.Alerts
 	}
-	h.pool.QueryRow(r.Context(), `select coalesce(to_char(deleted_at + interval '30 days', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'), '')
-		from businesses where id=$1`, bizID).Scan(&p.DeletionScheduledAt)
-	httpx.OK(w, p)
+	return &p, nil
+}
+
+// changed answers a save with the settings as they stand now, and logs which
+// of fields it moved.
+func (h *Handler) changed(w http.ResponseWriter, r *http.Request, was *Profile, fields ...string) {
+	ctx := r.Context()
+	if now, err := h.load(ctx); err == nil && was != nil {
+		audit.Changes(ctx, was, now, fields...)
+	}
+	h.Get(w, r)
 }
 
 func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
@@ -201,6 +232,7 @@ func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 		httpx.Err(w, http.StatusBadRequest, "baseline RTO must be between 0 and 100 percent")
 		return
 	}
+	was, _ := h.load(ctx)
 	_, err = h.pool.Exec(ctx, `update businesses set
 		name=coalesce($2, name), owner_name=coalesce($3, owner_name), whatsapp=coalesce($4, whatsapp),
 		instagram=coalesce($5, instagram), address=coalesce($6, address), city=coalesce($7, city),
@@ -226,7 +258,8 @@ func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 		httpx.Err(w, http.StatusInternalServerError, "update failed")
 		return
 	}
-	h.Get(w, r)
+	h.changed(w, r, was, "name", "ownerName", "whatsapp", "instagram", "address", "city", "state", "pincode", "gstin", "logoUrl",
+		"shippingFee", "freeShippingAbove", "codEnabled", "codTokenAmount", "baselineRtoPercent", "sells")
 }
 
 // UpdateAI sets how the DM assistant behaves: answer buyers automatically,
@@ -245,6 +278,7 @@ func (h *Handler) UpdateAI(w http.ResponseWriter, r *http.Request) {
 		httpx.Err(w, http.StatusBadRequest, "notes can be at most 2000 characters")
 		return
 	}
+	was, _ := h.load(r.Context())
 	if _, err := h.pool.Exec(r.Context(), `update businesses set
 		ai_auto_reply=coalesce($2, ai_auto_reply), ai_auto_order=coalesce($3, ai_auto_order),
 		ai_notes=coalesce($4, ai_notes), updated_at=now() where id=$1`,
@@ -252,7 +286,7 @@ func (h *Handler) UpdateAI(w http.ResponseWriter, r *http.Request) {
 		httpx.Err(w, http.StatusInternalServerError, "update failed")
 		return
 	}
-	h.Get(w, r)
+	h.changed(w, r, was, "aiAutoReply", "aiAutoOrder", "aiNotes")
 }
 
 // sections are the settings documents a seller can save, one at a time.
@@ -261,7 +295,9 @@ var sections = map[string]string{
 }
 
 // UpdateSettings saves one validated settings document whole (the form sends
-// the full section). The GST section is checked against the stored GSTIN.
+// the full section). ?rev= is the document it was filled in from (Revs): one
+// saved since then is not overwritten. The GST section is checked against the
+// stored GSTIN.
 func (h *Handler) UpdateSettings(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	bizID := middleware.BusinessID(ctx)
@@ -295,9 +331,20 @@ func (h *Handler) UpdateSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	raw, _ := json.Marshal(doc)
 	// column comes from the fixed map above, never from the request
-	if _, err := h.pool.Exec(ctx, `update businesses set `+column+`=$2::jsonb, updated_at=now() where id=$1`, bizID, string(raw)); err != nil {
+	audit.Target(ctx, section, section)
+	was, _ := h.load(ctx)
+	ct, err := h.pool.Exec(ctx, `update businesses set `+column+`=$2::jsonb, updated_at=now()
+		where id=$1 and ($3 = '' or md5(`+column+`::text) = $3)`, bizID, string(raw), r.URL.Query().Get("rev"))
+	if err != nil {
 		httpx.Err(w, http.StatusInternalServerError, "could not save settings")
 		return
+	}
+	if ct.RowsAffected() == 0 {
+		httpx.ErrOrInternal(w, http.StatusConflict, httpx.Changed(audit.LastBy(ctx, h.pool, bizID, section)+" changed these settings while you were editing them"))
+		return
+	}
+	if now, err := h.load(ctx); err == nil && was != nil {
+		audit.Changes(ctx, was.section(section), now.section(section))
 	}
 	h.Get(w, r)
 }
@@ -392,6 +439,11 @@ func (h *Handler) UpdatePayments(w http.ResponseWriter, r *http.Request) {
 		httpx.Err(w, http.StatusInternalServerError, "update failed")
 		return
 	}
+	paid := func(upi, key string) httpx.M { return httpx.M{"upiId": upi, "razorpayKeyId": key} }
+	audit.Changes(ctx, paid(oldUpi, keyID), paid(upiID, newKey), "upiId", "razorpayKeyId")
+	if newSecret != "" {
+		audit.Note(ctx, "newSecret", true)
+	}
 	// where buyers' money goes just moved: a hijacked session must not do that quietly
 	if newKey != keyID || upiID != oldUpi {
 		h.notify.Async("payoutChanged", func() error {
@@ -401,4 +453,19 @@ func (h *Handler) UpdatePayments(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 	httpx.OK(w, httpx.M{"ok": true})
+}
+
+// section is one settings document of the profile.
+func (p *Profile) section(name string) any {
+	switch name {
+	case "policies":
+		return p.Policies
+	case "ai":
+		return p.AIProfile
+	case "checkout":
+		return p.Checkout
+	case "gst":
+		return p.GST
+	}
+	return p.Alerts
 }

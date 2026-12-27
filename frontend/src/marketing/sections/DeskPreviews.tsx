@@ -8,7 +8,7 @@ import {
   FileDown,
   Instagram,
   KeyRound,
-  MonitorSmartphone,
+  UsersRound,
   ScrollText,
   Share2,
 } from 'lucide-react';
@@ -488,7 +488,7 @@ function InsightsPreview() {
 const guards = [
   { icon: KeyRound, title: 'Razorpay keys', meta: 'rzp_live_••••••3f9a, encrypted', chip: 'Protected' },
   { icon: Instagram, title: 'Instagram', meta: 'Official login, no password shared', chip: 'Connected' },
-  { icon: MonitorSmartphone, title: 'Other devices', meta: 'Signed out when your password changes' },
+  { icon: UsersRound, title: 'Packing helper', meta: 'Sees orders, not your sales', chip: 'Own login' },
   { icon: ScrollText, title: 'Offers consent', meta: '1,284 answers on record' },
   { icon: FileDown, title: 'Your data', meta: 'Export everything as one file' },
   { icon: ArchiveRestore, title: 'Delete account', meta: '30 days to change your mind' },

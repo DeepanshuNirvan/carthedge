@@ -3,6 +3,7 @@ package broadcast
 import (
 	"net/http"
 
+	"carthedge/internal/audit"
 	"carthedge/internal/customer"
 	"carthedge/internal/httpx"
 	"carthedge/internal/middleware"
@@ -30,6 +31,7 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 		httpx.Err(w, status(err), err.Error())
 		return
 	}
+	audit.Target(r.Context(), b.ID, b.Name)
 	httpx.Created(w, b)
 }
 

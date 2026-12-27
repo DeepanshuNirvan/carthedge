@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"time"
 
+	"carthedge/internal/audit"
 	"carthedge/internal/httpx"
 	"carthedge/internal/middleware"
 	"carthedge/internal/secure"
@@ -33,6 +34,7 @@ type Handler struct {
 	ycloudSecret string
 	// maxSellers is YCloud's channel limit (WHATSAPP_MAX_SELLERS); 0 = none
 	maxSellers int
+	activity   *audit.Service
 }
 
 type HandlerDeps struct {
@@ -46,12 +48,13 @@ type HandlerDeps struct {
 	WhatsAppSellers     bool
 	YCloudWebhookSecret string
 	WhatsAppMaxSellers  int
+	Activity            *audit.Service
 }
 
 func NewHandler(d HandlerDeps) *Handler {
 	return &Handler{svc: d.Service, client: d.Client, rdb: d.Rdb, verifyToken: d.VerifyToken,
 		jwtSecret: d.JWTSecret, appBaseURL: d.AppBaseURL, oauth: d.OAuth, whatsappSellers: d.WhatsAppSellers,
-		ycloudSecret: d.YCloudWebhookSecret, maxSellers: d.WhatsAppMaxSellers}
+		ycloudSecret: d.YCloudWebhookSecret, maxSellers: d.WhatsAppMaxSellers, activity: d.Activity}
 }
 
 // errSlotsFull: every CartHedge-pays WhatsApp slot on the partner plan is taken.
@@ -291,6 +294,8 @@ func (h *Handler) EmbeddedConnect(w http.ResponseWriter, r *http.Request) {
 		h.afterPartnerConnect(ctx, oldPhone, a.Phone)
 		h.svc.SetOfferAccount(middleware.BusinessID(ctx), a.WabaID)
 	}
+	audit.Target(ctx, "whatsapp", "whatsapp")
+	audit.Note(ctx, "account", a.Label)
 	httpx.OK(w, httpx.M{"ok": true})
 }
 
@@ -323,9 +328,12 @@ func (h *Handler) ConnectURL(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	nonce := secure.Token(16)
+	// who pressed Connect comes back with it, for the shop's activity log
+	who := middleware.Who(r.Context())
 	state, err := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
 		"sub": middleware.BusinessID(r.Context()), "channel": channel,
 		"jti": nonce, "exp": time.Now().Add(oauthStateTTL).Unix(),
+		"staff": who.StaffID, "name": who.Name, "role": who.Role, "sid": who.SessionID,
 	}).SignedString([]byte(h.jwtSecret))
 	if err != nil {
 		httpx.Err(w, http.StatusInternalServerError, "could not start the connection")
@@ -344,7 +352,7 @@ func (h *Handler) ConnectURL(w http.ResponseWriter, r *http.Request) {
 // every claim of identity comes from the signed state.
 func (h *Handler) OAuthCallback(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	bizID, channel, err := h.readState(r, q.Get("state"))
+	bizID, channel, who, err := h.readState(r, q.Get("state"))
 	if err != nil {
 		http.Redirect(w, r, h.settingsURL("", "That connection link expired. Start again from Settings."), http.StatusFound)
 		return
@@ -369,10 +377,14 @@ func (h *Handler) OAuthCallback(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, h.settingsURL("", err.Error()), http.StatusFound)
 		return
 	}
+	if h.activity != nil {
+		h.activity.Write(r.Context(), bizID, who, r, &audit.Entry{Action: "channel.connect", TargetID: channel, Target: channel,
+			Detail: map[string]any{"account": name}})
+	}
 	http.Redirect(w, r, h.settingsURL(channel, ""), http.StatusFound)
 }
 
-func (h *Handler) readState(r *http.Request, raw string) (bizID, channel string, err error) {
+func (h *Handler) readState(r *http.Request, raw string) (bizID, channel string, who *middleware.Person, err error) {
 	token, err := jwt.Parse(raw, func(t *jwt.Token) (any, error) {
 		if _, ok := t.Method.(*jwt.SigningMethodHMAC); !ok {
 			return nil, errors.New("unexpected signing method")
@@ -380,22 +392,32 @@ func (h *Handler) readState(r *http.Request, raw string) (bizID, channel string,
 		return []byte(h.jwtSecret), nil
 	}, jwt.WithValidMethods([]string{"HS256"}))
 	if err != nil || !token.Valid {
-		return "", "", errors.New("invalid state")
+		return "", "", nil, errors.New("invalid state")
 	}
 	claims, ok := token.Claims.(jwt.MapClaims)
 	if !ok {
-		return "", "", errors.New("invalid state")
+		return "", "", nil, errors.New("invalid state")
 	}
 	nonce, _ := claims["jti"].(string)
 	if h.rdb.Del(r.Context(), "oauthState:"+nonce).Val() != 1 {
-		return "", "", errors.New("state already used")
+		return "", "", nil, errors.New("state already used")
 	}
 	bizID, _ = claims["sub"].(string)
 	channel, _ = claims["channel"].(string)
 	if bizID == "" || channel == "" {
-		return "", "", errors.New("invalid state")
+		return "", "", nil, errors.New("invalid state")
 	}
-	return bizID, channel, nil
+	text := func(k string) string { s, _ := claims[k].(string); return s }
+	who = &middleware.Person{StaffID: text("staff"), Name: text("name"), Role: text("role"), SessionID: text("sid")}
+	// a login removed or taken over while Meta's page was open connects nothing
+	if who.SessionID != "" {
+		var live bool
+		if h.svc.pool.QueryRow(r.Context(), `select exists(select 1 from login_sessions where id=$1 and business_id=$2)`,
+			who.SessionID, bizID).Scan(&live) != nil || !live {
+			return "", "", nil, errors.New("signed out")
+		}
+	}
+	return bizID, channel, who, nil
 }
 
 func (h *Handler) settingsURL(connected, failure string) string {
@@ -434,6 +456,8 @@ func (h *Handler) Connect(w http.ResponseWriter, r *http.Request) {
 		httpx.Err(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	audit.Target(r.Context(), in.Channel, in.Channel)
+	audit.Note(r.Context(), "account", in.DisplayName)
 	httpx.OK(w, httpx.M{"ok": true})
 }
 
@@ -482,12 +506,13 @@ func (h *Handler) SetAI(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) Reply(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Text string `json:"text"`
+		Seen string `json:"seen"` // id of the newest message on their screen
 	}
 	if !httpx.Bind(w, r, &in) {
 		return
 	}
-	if err := h.svc.Reply(r.Context(), middleware.BusinessID(r.Context()), r.PathValue("id"), in.Text); err != nil {
-		httpx.Err(w, http.StatusBadRequest, err.Error())
+	if err := h.svc.Reply(r.Context(), middleware.BusinessID(r.Context()), r.PathValue("id"), in.Text, in.Seen); err != nil {
+		httpx.ErrOrInternal(w, http.StatusBadRequest, err)
 		return
 	}
 	httpx.OK(w, httpx.M{"ok": true})

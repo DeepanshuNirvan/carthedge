@@ -14,10 +14,12 @@ import (
 
 	"carthedge/internal/ai"
 	"carthedge/internal/alert"
+	"carthedge/internal/audit"
 	"carthedge/internal/customer"
 	"carthedge/internal/enquiry"
 	"carthedge/internal/events"
 	"carthedge/internal/httpx"
+	"carthedge/internal/middleware"
 	"carthedge/internal/secure"
 
 	"github.com/jackc/pgx/v5"
@@ -65,6 +67,8 @@ type Service struct {
 	// per chat. ponytail: in-process, fine for one instance; a Redis lock if
 	// the service ever runs as several replicas.
 	busy sync.Map
+	// replying holds the chats a person's reply is going out on right now
+	replying sync.Map
 	// turns counts the chats being answered right now (turnsAtOnce)
 	turns atomic.Int32
 	// aiDown remembers when the owner was last told a chat got no answer
@@ -300,8 +304,10 @@ func (s *Service) Disconnect(ctx context.Context, bizID, channel string) error {
 	err := s.pool.QueryRow(ctx, `delete from channel_connections where business_id=$1 and channel=$2
 		returning billing, phone`, bizID, channel).Scan(&billing, &phone)
 	if errors.Is(err, pgx.ErrNoRows) {
+		audit.Skip(ctx)
 		return nil
 	}
+	audit.Target(ctx, channel, channel)
 	if err != nil {
 		return err
 	}
@@ -706,8 +712,8 @@ func (s *Service) Conversation(ctx context.Context, bizID, convID string) (httpx
 	s.pool.Exec(ctx, `update conversations set unread=0 where id=$1`, convID)
 
 	// the latest 100, oldest first
-	rows, err := s.pool.Query(ctx, `select direction, body, at, author from (
-			select direction, body, to_char(created_at, 'YYYY-MM-DD"T"HH24:MI:SS"Z"') at, author, created_at
+	rows, err := s.pool.Query(ctx, `select id, direction, body, at, author, sent_by from (
+			select id, direction, body, to_char(created_at, 'YYYY-MM-DD"T"HH24:MI:SS"Z"') at, author, sent_by, created_at
 			from conversation_messages where conversation_id=$1 order by created_at desc limit 100
 		) recent order by created_at asc`, convID)
 	if err != nil {
@@ -716,11 +722,11 @@ func (s *Service) Conversation(ctx context.Context, bizID, convID string) (httpx
 	defer rows.Close()
 	msgs := []httpx.M{}
 	for rows.Next() {
-		var dir, body, at, author string
-		if err := rows.Scan(&dir, &body, &at, &author); err != nil {
+		var id, dir, body, at, author, by string
+		if err := rows.Scan(&id, &dir, &body, &at, &author, &by); err != nil {
 			return nil, err
 		}
-		msgs = append(msgs, httpx.M{"direction": dir, "body": body, "createdAt": at, "author": author})
+		msgs = append(msgs, httpx.M{"id": id, "direction": dir, "body": body, "createdAt": at, "author": author, "sentBy": by})
 	}
 	var c ai.Cart
 	json.Unmarshal(cart, &c)
@@ -730,16 +736,39 @@ func (s *Service) Conversation(ctx context.Context, bizID, convID string) (httpx
 
 // Reply sends the seller's message back on the buyer's channel and records it.
 // The seller speaking pauses the assistant on this chat for a while, so the two
-// never talk over each other.
-func (s *Service) Reply(ctx context.Context, bizID, convID, text string) error {
+// never talk over each other. seen is the newest message on the writer's
+// screen: if a colleague has answered the buyer since, nothing is sent and they
+// are told, so a buyer never gets two answers to one question.
+func (s *Service) Reply(ctx context.Context, bizID, convID, text, seen string) error {
 	if strings.TrimSpace(text) == "" {
 		return errors.New("message is empty")
 	}
 	var late bool
-	if err := s.pool.QueryRow(ctx, `select coalesce(last_inbound_at < now() - interval '24 hours', true) from conversations
-		where id=$1 and business_id=$2`, convID, bizID).Scan(&late); err != nil {
+	var name string
+	if err := s.pool.QueryRow(ctx, `select coalesce(last_inbound_at < now() - interval '24 hours', true), contact_name from conversations
+		where id=$1 and business_id=$2`, convID, bizID).Scan(&late, &name); err != nil {
 		return errors.New("conversation not found")
 	}
+	// ponytail: in-process like busy above; Redis if it ever runs as several replicas
+	if _, sending := s.replying.LoadOrStore(convID, true); sending {
+		return httpx.Changed("someone in your team is replying to this buyer right now")
+	}
+	defer s.replying.Delete(convID)
+	if httpx.ValidID(seen) {
+		var by string
+		if s.pool.QueryRow(ctx, `select sent_by from conversation_messages where conversation_id=$1 and direction='out' and author='seller'
+			and created_at > (select created_at from conversation_messages where id=$2 and conversation_id=$1)
+			order by created_at desc limit 1`, convID, seen).Scan(&by) == nil {
+			switch by {
+			case "":
+				by = "Someone in your team"
+			case middleware.OwnerName:
+				by = "The owner"
+			}
+			return httpx.Changed(by + " just replied to this buyer. Read it before you send yours")
+		}
+	}
+	audit.Target(ctx, convID, name)
 	if err := s.send(ctx, convID, "seller", text); err != nil {
 		if errors.Is(err, errNotConnected) || errors.Is(err, errAddonOff) {
 			return err

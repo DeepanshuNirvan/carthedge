@@ -4,8 +4,11 @@ import { BellRing, Download, LogOut, ShieldCheck, Trash2 } from 'lucide-react';
 import { useBusiness, useUpdateSettings } from '@/api/business';
 import { changePassword, deleteAccount, downloadExport, logout, signOutOtherDevices } from '@/api/auth';
 import { disablePush, enablePush, pushState, sendTestPush, type PushState } from '@/api/push';
+import { useAccess } from '@/api/team';
 import type { AlertPrefs } from '@/api/types';
+import { useAuth } from '@/store/auth';
 import { toast } from '@/store/ui';
+import { permInfo, roles } from '@/strings/team';
 import { Card, CardHeader } from '@/ui/Card';
 import { Field, Input, PasswordInput } from '@/ui/Input';
 import { Button } from '@/ui/Button';
@@ -16,6 +19,7 @@ const on = (v: boolean | null | undefined) => v !== false;
 
 function NotificationsCard() {
   const { data: business } = useBusiness();
+  const { admin } = useAccess();
   const save = useUpdateSettings('alerts');
   const [device, setDevice] = useState<PushState | 'loading'>('loading');
   const [busy, setBusy] = useState(false);
@@ -25,7 +29,7 @@ function NotificationsCard() {
   if (!business) return null;
   const prefs = business.alerts;
   const set = (patch: Partial<AlertPrefs>) =>
-    save.mutate({ ...prefs, ...patch }, { onError: (e) => toast('error', 'Could not save', e.message) });
+    save.mutate({ doc: { ...prefs, ...patch }, rev: business.revs.alerts }, { onError: (e) => toast('error', 'Could not save', e.message) });
 
   const toggleDevice = async () => {
     setBusy(true);
@@ -45,7 +49,11 @@ function NotificationsCard() {
     <Card>
       <CardHeader
         title="Notifications"
-        subtitle="New orders, return requests, cancellations, reported UPI payments and chats that need you"
+        subtitle={
+          admin
+            ? 'New orders, return requests, cancellations, reported UPI payments and chats that need you'
+            : 'New work for you, like an order to pack or a buyer waiting for an answer'
+        }
       />
       <div className="flex flex-col gap-5 p-5 pt-4">
         <div className="flex flex-wrap items-center gap-3 rounded-lg bg-[rgb(var(--field)/0.04)] p-4 hairline">
@@ -61,7 +69,7 @@ function NotificationsCard() {
                     ? 'Blocked in this browser. Allow notifications for this site in its settings.'
                     : device === 'unsupported'
                       ? 'This browser cannot receive notifications. On iPhone, add CartHedge to your home screen first.'
-                      : 'Get an alert the moment an order comes in, even with the app closed.'}
+                      : 'Get an alert the moment something needs you, even with the app closed.'}
             </p>
           </div>
           {(device === 'on' || device === 'off') && (
@@ -84,6 +92,9 @@ function NotificationsCard() {
             </Button>
           )}
         </div>
+        {/* where the shop's own alerts go is the owner's to set; a helper only has this device */}
+        {admin && (
+          <>
         <ToggleRow checked={on(prefs.push)} onChange={(push) => set({ push })} title="Device notifications">
           On every device where you turned them on.
         </ToggleRow>
@@ -93,6 +104,8 @@ function NotificationsCard() {
         <ToggleRow checked={on(prefs.email)} onChange={(email) => set({ email })} title="Email">
           To {business.email}. Turn off if you get many orders a day.
         </ToggleRow>
+          </>
+        )}
       </div>
     </Card>
   );
@@ -100,6 +113,7 @@ function NotificationsCard() {
 
 function SecurityCard() {
   const navigate = useNavigate();
+  const { admin } = useAccess();
   const [current, setCurrent] = useState('');
   const [next, setNext] = useState('');
   const [busy, setBusy] = useState<'password' | 'devices' | null>(null);
@@ -111,7 +125,7 @@ function SecurityCard() {
       await changePassword(current, next);
       setCurrent('');
       setNext('');
-      toast('success', 'Password changed', 'Every other device has been signed out.');
+      toast('success', 'Password changed', admin ? 'Every other device has been signed out.' : 'Use the new one next time you sign in.');
     } catch (e) {
       toast('error', 'Password not changed', e instanceof Error ? e.message : undefined);
     } finally {
@@ -140,6 +154,8 @@ function SecurityCard() {
             Change password
           </Button>
         </form>
+        {/* a helper's login is only ever on one device */}
+        {admin && (
         <div className="flex flex-wrap items-center gap-3 border-t pt-5">
           <ShieldCheck className="size-5 text-low" aria-hidden />
           <p className="min-w-0 flex-1 basis-56 text-xs leading-relaxed text-low">
@@ -165,6 +181,7 @@ function SecurityCard() {
             Sign out other devices
           </Button>
         </div>
+        )}
         <Button
           variant="ghost"
           className="self-start"
@@ -268,13 +285,45 @@ function DataCard() {
   );
 }
 
+/** For a helper: whose login this is and what it opens, so "why can't I see X" has an answer. */
+function MyLoginCard() {
+  const person = useAuth((s) => s.person);
+  const { data: business } = useBusiness();
+  const { edits } = useAccess();
+  if (!person) return null;
+  return (
+    <Card>
+      <CardHeader title={person.name} subtitle={`${roles[person.role].label} at ${business?.name ?? 'your shop'}`} />
+      <div className="p-5 pt-4">
+        <p className="text-note font-medium text-hi">You can open</p>
+        <ul className="mt-2 flex flex-col gap-2">
+          {person.perms.map((p) => (
+            <li key={p} className="text-sm text-hi">
+              {permInfo[p].label}
+              {edits && <span className="block text-caption text-mid">{permInfo[p].blurb}</span>}
+            </li>
+          ))}
+        </ul>
+        <p className="mt-4 border-t pt-4 text-caption leading-relaxed text-low">
+          {!edits && 'You can read and download, not change anything. '}Need something else for your work? The shop owner can switch it on for you.
+        </p>
+      </div>
+    </Card>
+  );
+}
+
 export function AccountTab() {
+  const { owner, admin, can } = useAccess();
   return (
     <div className="grid items-start gap-5 xl:grid-cols-2">
-      <NotificationsCard />
+      <div className="flex min-w-0 flex-col gap-5">
+        {!admin && <MyLoginCard />}
+        {/* a login no alert goes to is not offered one */}
+        {can('orders', 'payments', 'chats', 'customers', 'offers') && <NotificationsCard />}
+      </div>
       <div className="flex min-w-0 flex-col gap-5">
         <SecurityCard />
-        <DataCard />
+        {owner && <DataCard />}
       </div>
     </div>
   );

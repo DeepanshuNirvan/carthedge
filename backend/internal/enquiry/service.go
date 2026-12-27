@@ -4,6 +4,7 @@
 package enquiry
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -13,6 +14,7 @@ import (
 	"slices"
 	"strings"
 
+	"carthedge/internal/audit"
 	"carthedge/internal/httpx"
 	"carthedge/internal/notify"
 
@@ -144,6 +146,9 @@ func (s *Service) Delete(ctx context.Context, bizID, id string) error {
 	if ct.RowsAffected() == 0 {
 		return ErrNotFound
 	}
+	// a buyer's details to go: the activity log does not keep the name either
+	audit.Target(ctx, id, "")
+	s.pool.Exec(ctx, `update activity set target='' where business_id=$1 and target_id=$2`, bizID, id)
 	return nil
 }
 
@@ -177,6 +182,7 @@ func (s *Service) Create(ctx context.Context, bizID string, in Input) (*Enquiry,
 		values ($1,$2::jsonb,$3,$4,$5,'manual') returning id`, bizID, string(items), in.Name, phone, in.Details).Scan(&id); err != nil {
 		return nil, err
 	}
+	audit.Target(ctx, id, in.Name)
 	return s.Get(ctx, bizID, id)
 }
 
@@ -254,6 +260,11 @@ type Patch struct {
 	QuotedAmount *int    `json:"quotedAmount"`
 	QuoteNote    *string `json:"quoteNote"`
 	SellerNotes  *string `json:"sellerNotes"`
+	// what the editor's screen showed for the fields two people could be
+	// changing at once; a colleague's newer value is not overwritten unseen
+	StatusWas *string `json:"statusWas"`
+	QuotedWas *int    `json:"quotedWas"`
+	NotesWas  *string `json:"notesWas"`
 }
 
 func (p *Patch) check() error {
@@ -282,26 +293,39 @@ func (s *Service) Update(ctx context.Context, bizID, id string, p Patch) (*Enqui
 	}
 	ct, err := s.pool.Exec(ctx, `update enquiries set status=coalesce($3, status), quoted_amount=coalesce($4, quoted_amount),
 		quote_note=coalesce($5, quote_note), seller_notes=coalesce($6, seller_notes), updated_at=now()
-		where id=$1 and business_id=$2`, id, bizID, p.Status, p.QuotedAmount, p.QuoteNote, p.SellerNotes)
+		where id=$1 and business_id=$2 and ($7::text is null or status=$7) and ($8::int is null or quoted_amount=$8)
+		and ($9::text is null or seller_notes=$9)`, id, bizID, p.Status, p.QuotedAmount, p.QuoteNote, p.SellerNotes,
+		p.StatusWas, p.QuotedWas, p.NotesWas)
+	if err != nil {
+		return nil, err
+	}
+	e, err := s.Get(ctx, bizID, id)
 	if err != nil {
 		return nil, err
 	}
 	if ct.RowsAffected() == 0 {
-		return nil, ErrNotFound
+		return nil, httpx.Changed(audit.LastBy(ctx, s.pool, bizID, id) + " just updated this enquiry. Look at it again")
 	}
-	return s.Get(ctx, bizID, id)
+	audit.Target(ctx, id, cmp.Or(e.Name, e.ContactName))
+	if p.Status != nil {
+		audit.Note(ctx, "to", *p.Status)
+	}
+	if p.QuotedAmount != nil {
+		audit.Note(ctx, "amount", *p.QuotedAmount)
+	}
+	return e, nil
 }
 
 // Quote records the price the owner is offering and sends it to the buyer on
 // the chat the enquiry came from. sent is false when there is no chat to send
 // it on or its messaging window has closed: the price is saved either way, and
 // the owner is told to message the buyer themselves.
-func (s *Service) Quote(ctx context.Context, bizID, id string, amount int, note string) (e *Enquiry, sent bool, err error) {
+func (s *Service) Quote(ctx context.Context, bizID, id string, amount int, note string, was *int) (e *Enquiry, sent bool, err error) {
 	if amount <= 0 {
 		return nil, false, errors.New("enter the price you are quoting")
 	}
 	quoted := "quoted"
-	if e, err = s.Update(ctx, bizID, id, Patch{Status: &quoted, QuotedAmount: &amount, QuoteNote: &note}); err != nil {
+	if e, err = s.Update(ctx, bizID, id, Patch{Status: &quoted, QuotedAmount: &amount, QuoteNote: &note, QuotedWas: was}); err != nil {
 		return nil, false, err
 	}
 	if e.ConversationID == "" || s.dm == nil {

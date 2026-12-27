@@ -124,3 +124,14 @@ Do these once `WHATSAPP_PHONE_NUMBER_ID` and `WHATSAPP_TOKEN` are on Render (`do
 - [ ] **Settings → Channels** shows WhatsApp as "You reply from your own WhatsApp · Auto-replies soon"; no WhatsApp connect button anywhere.
 - [ ] **Broadcasts:** the page says offers start once your WhatsApp can be connected; "Save as draft" works; there is no Send or Schedule.
 - [ ] **Without the env vars** (staging only): a checkout code request without email shows "verification codes cannot be sent right now"; with an email, the code arrives by email.
+
+## 10. Team logins (27 Dec build, two real phones)
+
+- [ ] **Team → Add a login**, role Packing, your second phone's number. Share the link on WhatsApp and open it on that phone: it shows the shop and the name, refuses another number, then opens the app with Orders and no sales figures.
+- [ ] Add another login with **Set a password**, send the details on WhatsApp, and log in with them on the second phone. Reset it from the menu: that phone signs out within seconds.
+- [ ] Open the link from inside **Instagram's and WhatsApp's own browser**, then add CartHedge to the home screen: the login still works there.
+- [ ] Log in with the same helper on a third device: the second phone says "This login was just used on another device".
+- [ ] On an **iPhone and an iPad**: your own owner login stays open on one phone (or iPad) and one computer together.
+- [ ] Turn on notifications on the helper's phone and place a test order: the alert arrives. Pause that login: the phone signs out within seconds and the next order sends it nothing.
+- [ ] **Team → Activity** shows the order, who packed it, and the sign-ins with the right device names.
+- [ ] CA: one number added in two shops gets a choice of shop after the password.

@@ -40,7 +40,7 @@ func TestHeadEscapesAndTags(t *testing.T) {
 
 func TestPrivateRoutesAreNoIndexed(t *testing.T) {
 	h := &Handler{baseURL: "https://carthedge.in"}
-	for _, path := range []string{"/app/orders", "/admin", "/o/AB12CD", "/track", "/reset-password"} {
+	for _, path := range []string{"/app/orders", "/admin", "/o/AB12CD", "/track", "/reset-password", "/join"} {
 		if m := h.metaFor(context.Background(), path); !m.NoIndex {
 			t.Errorf("%s should be noindex", path)
 		}

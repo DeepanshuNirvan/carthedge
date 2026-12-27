@@ -3,9 +3,11 @@ package events
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
+	"slices"
 	"time"
 
 	"carthedge/internal/middleware"
@@ -50,7 +52,53 @@ func (b *Bus) Publish(ctx context.Context, bizID, kind string, payload any) {
 	}
 }
 
-// Stream holds the seller's SSE connection open and forwards their events.
+// AccessChanged is the event that makes someone's open app look at its login
+// again: signed in elsewhere, switches changed, paused, removed.
+const AccessChanged = "accessChanged"
+
+// Kick publishes it for one person (a staff id, or the business id for its owner).
+func (b *Bus) Kick(ctx context.Context, bizID, person string) {
+	b.Publish(ctx, bizID, AccessChanged, map[string]string{"person": person})
+}
+
+// heardBy is the switch that lets a helper hear each event: one of them is
+// enough. An event missing here reaches the owner and admins only.
+var heardBy = map[string][]string{
+	"orderCreated":       {"orders", "payments"},
+	"orderStatusChanged": {"orders", "payments"},
+	"orderUpdated":       {"orders", "payments"},
+	"orderPaid":          {"orders", "payments"},
+	"paymentClaimed":     {"orders", "payments"},
+	"codConfirmed":       {"orders", "payments"},
+	"returnUpdated":      {"orders", "payments"},
+	"enquiryReady":       {"chats"},
+	"draftReady":         {"chats"},
+	"chatNeedsSeller":    {"chats"},
+	"messageReceived":    {"chats"},
+	"usageChanged":       {"chats"},
+}
+
+// forPerson is an event as p may see it; false when it is not theirs to hear.
+func forPerson(p *middleware.Person, bizID, raw string) (msg []byte, mine bool, ok bool) {
+	var e struct {
+		Type string `json:"type"`
+		Data struct {
+			Person string `json:"person"`
+		} `json:"data"`
+	}
+	json.Unmarshal([]byte(raw), &e)
+	if e.Type == AccessChanged {
+		mine = p != nil && e.Data.Person == p.ID(bizID)
+		return []byte(raw), mine, mine || p == nil || p.Admin()
+	}
+	if p == nil || p.Admin() {
+		return []byte(raw), false, true
+	}
+	return p.Redact([]byte(raw)), false, slices.ContainsFunc(heardBy[e.Type], p.Can)
+}
+
+// Stream holds a signed-in person's SSE connection open and forwards the
+// events their login may hear.
 func (b *Bus) Stream(w http.ResponseWriter, r *http.Request, bizID string) {
 	flusher, ok := w.(http.Flusher)
 	if !ok {
@@ -72,6 +120,24 @@ func (b *Bus) Stream(w http.ResponseWriter, r *http.Request, bizID string) {
 	defer sub.Close()
 	ch := sub.Channel()
 
+	person := middleware.Who(r.Context())
+	// recheck looks the login up again; false when it no longer works. A lookup
+	// that failed decides nothing
+	recheck := func() bool {
+		p, err := middleware.Recheck(r.Context())
+		var out middleware.SignedOut
+		if errors.As(err, &out) {
+			return false
+		}
+		if err == nil {
+			person = p
+		}
+		return true
+	}
+	send := func(msg []byte) {
+		fmt.Fprintf(w, "data: %s\n\n", msg)
+		flusher.Flush()
+	}
 	opened := time.Now()
 	ping := time.NewTicker(25 * time.Second)
 	defer ping.Stop()
@@ -85,10 +151,21 @@ func (b *Bus) Stream(w http.ResponseWriter, r *http.Request, bizID string) {
 			if !open {
 				return
 			}
-			fmt.Fprintf(w, "data: %s\n\n", msg.Payload)
-			flusher.Flush()
+			out, mine, ok := forPerson(person, bizID, msg.Payload)
+			if !ok {
+				continue
+			}
+			send(out)
+			// the app asks who it is now; a login that ended ends the stream too
+			if mine && !recheck() {
+				return
+			}
 		case <-ping.C:
-			// signed out everywhere since: the token is only checked on connect
+			// signed out since: the token is only checked on connect
+			if !recheck() {
+				send([]byte(`{"type":"` + AccessChanged + `","data":{"person":"` + person.ID(bizID) + `"}}`))
+				return
+			}
 			if revoked, err := b.rdb.Get(r.Context(), middleware.RevokedKey(bizID)).Int64(); err == nil && revoked > opened.UnixMilli() {
 				return
 			}

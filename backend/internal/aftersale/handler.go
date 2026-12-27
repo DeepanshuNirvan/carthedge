@@ -1,9 +1,11 @@
 package aftersale
 
 import (
+	"context"
 	"errors"
 	"net/http"
 
+	"carthedge/internal/audit"
 	"carthedge/internal/httpx"
 	"carthedge/internal/middleware"
 	"carthedge/internal/order"
@@ -72,12 +74,26 @@ func (s *Service) HandleOrderView(w http.ResponseWriter, r *http.Request) {
 	respond(w, v, err)
 }
 
+// refundDone puts a refund on the shop's record and on every open board.
+func (s *Service) refundDone(ctx context.Context, f *Refund, err error) {
+	if err != nil || f == nil {
+		return
+	}
+	audit.Target(ctx, f.OrderID, f.OrderCode)
+	audit.Note(ctx, "amount", f.Amount)
+	audit.Note(ctx, "method", f.Method)
+	audit.Note(ctx, "status", f.Status)
+	audit.Note(ctx, "reference", f.Reference)
+	s.orders.PublishOrder(ctx, middleware.BusinessID(ctx), f.OrderID, "orderUpdated")
+}
+
 func (s *Service) HandleRefund(w http.ResponseWriter, r *http.Request) {
 	var in RefundInput
 	if !httpx.Bind(w, r, &in) {
 		return
 	}
 	f, err := s.CreateRefund(r.Context(), middleware.BusinessID(r.Context()), r.PathValue("id"), in)
+	s.refundDone(r.Context(), f, err)
 	respond(w, f, err)
 }
 
@@ -90,11 +106,17 @@ func (s *Service) HandleProcessRefund(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	f, err := s.ProcessRefund(r.Context(), middleware.BusinessID(r.Context()), r.PathValue("id"), in.Method, in.Reference)
+	s.refundDone(r.Context(), f, err)
 	respond(w, f, err)
 }
 
 func (s *Service) HandleCancelRefund(w http.ResponseWriter, r *http.Request) {
-	err := s.CancelRefund(r.Context(), middleware.BusinessID(r.Context()), r.PathValue("id"))
+	ctx, bizID := r.Context(), middleware.BusinessID(r.Context())
+	err := s.CancelRefund(ctx, bizID, r.PathValue("id"))
+	if err == nil {
+		f, err := s.getRefund(ctx, bizID, r.PathValue("id"))
+		s.refundDone(ctx, f, err)
+	}
 	respond(w, httpx.M{"ok": true}, err)
 }
 

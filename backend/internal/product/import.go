@@ -10,6 +10,7 @@ import (
 	"time"
 	"unicode"
 
+	"carthedge/internal/audit"
 	"carthedge/internal/httpx"
 	"carthedge/internal/notify"
 	"carthedge/internal/secure"
@@ -1396,6 +1397,7 @@ func (s *Service) ImportSheet(ctx context.Context, bizID string, data []byte, op
 	if err != nil {
 		return nil, err
 	}
+	one := audit.Quiet(ctx) // the log gets one line for the lot
 	res := &ImportResult{Failed: []ImportFailure{}, Total: len(plan.Items)}
 	stop := time.Now().Add(importSlice)
 	end := len(plan.Items)
@@ -1414,9 +1416,9 @@ func (s *Service) ImportSheet(ctx context.Context, bizID string, data []byte, op
 			continue
 		}
 		if it.Action == ActionNew {
-			_, err = s.Create(ctx, bizID, it.input)
+			_, err = s.Create(one, bizID, it.input)
 		} else {
-			_, err = s.Update(ctx, bizID, it.id, it.input)
+			_, err = s.Update(one, bizID, it.id, it.input)
 		}
 		switch {
 		case err != nil:
@@ -1433,5 +1435,10 @@ func (s *Service) ImportSheet(ctx context.Context, bizID string, data []byte, op
 		}
 	}
 	res.Next = min(res.Next, res.Total)
+	if res.Created+res.Updated == 0 {
+		audit.Skip(ctx)
+	}
+	audit.Note(ctx, "created", res.Created)
+	audit.Note(ctx, "updated", res.Updated)
 	return res, nil
 }

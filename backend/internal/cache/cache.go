@@ -43,6 +43,10 @@ const (
 	LoginFailWindow = 15 * time.Minute
 )
 
+// LoginKey is where the wrong passwords for one login are counted: an email, or
+// the id of the person behind a mobile number.
+func LoginKey(login string) string { return "auth:fails:" + login }
+
 // LoginTry counts an attempt against key and reports whether it may go on. It
 // counts before the password is checked: a burst of guesses sent at once would
 // all pass a check that only counts failures afterwards. The caller deletes

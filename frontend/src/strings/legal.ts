@@ -15,7 +15,7 @@ export type LegalDoc = {
 
 /** Stands for the contact email set in the admin's site content; LegalPage fills it in. */
 export const CONTACT = '{contact}';
-const UPDATED = '26 December 2026';
+const UPDATED = '27 December 2026';
 
 export const legalDocs = {
   privacy: {
@@ -43,6 +43,7 @@ export const legalDocs = {
           'Access tokens for any Instagram or WhatsApp account you connect, stored encrypted at rest and used only to read and send messages for your business.',
           'Usage records needed to run your subscription: order counts, plan and billing status, and how many AI requests your account made (counts only, not message content).',
           'Your plan payments are processed by Razorpay. If you turn on autopay, the card or UPI AutoPay mandate is held by Razorpay; we keep only its reference, the amounts charged and the invoices we issue you.',
+          'For each person you give a login: their name, mobile number and role, where and when they signed in (device and network address), and what they changed in your store.',
           'If you turn on notifications on a device, the push address your browser gives us for it. It is removed when you turn notifications off or the browser stops accepting them.',
         ],
       },
@@ -82,6 +83,7 @@ export const legalDocs = {
         heading: 'Who we share data with',
         body: [
           'Service providers that operate the platform: our hosting and database providers, Razorpay for payments, our AI providers (OpenAI, Google Gemini), our email and messaging providers, the browser makers’ push services that deliver device notifications, and courier partners when you hand an order over for shipping.',
+          'A seller can give their own staff or accountant a login. Those people see the orders, buyer details and reports the seller allows, and nothing else. The seller can hide buyers’ phone numbers from them.',
           'CartHedge support staff can open a read-only view of a seller’s workspace to help with a request. They cannot change anything in it, and every such access is recorded.',
           'We do not sell personal information. Seller and buyer data is never shared for advertising.',
           'Each seller’s data is isolated. One seller can never see another seller’s orders, customers or messages.',
@@ -100,6 +102,7 @@ export const legalDocs = {
         body: [
           'Seller account and order records are kept while the account is active, and for as long afterwards as tax and accounting rules require.',
           'Buyer order records are kept as part of the seller’s order history, since the seller needs them for fulfilment, returns and invoicing.',
+          'The record of who signed in to a store and what they changed is kept for one year.',
           'Encrypted channel access tokens are deleted as soon as the channel is disconnected.',
           'When a seller deletes their account, the store closes at once and its data is erased after 30 days; signing in before then restores it. Invoices CartHedge issued for the subscription, and the matching payment records, are kept as tax law requires.',
         ],
@@ -142,6 +145,7 @@ export const legalDocs = {
         heading: 'Your account',
         body: [
           'You must give accurate business details and keep your login credentials secure. You are responsible for activity carried out under your account.',
+          'You can give your staff and your accountant their own logins, as many as your plan includes. You decide who gets one and what they can see, you are responsible for what they do with it, and you should remove a login as soon as the person stops working for you. A login is for one person and is not to be shared.',
           'Every new account starts with a 14-day free trial, with its own limits on buyer chats and orders shown in Billing. After it ends, continued access requires an active subscription.',
         ],
       },

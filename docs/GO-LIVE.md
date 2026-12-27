@@ -65,6 +65,16 @@ These were confirmed against the live database on 25 Oct 2026 (read-only checks)
 - [ ] **🔴 Rotate every secret that was ever pasted into a chat or a file outside Render** (QA tracker OPS-2): OpenAI key, Gemini key, Razorpay test keys + webhook secret, Meta app secrets, Neon DB password, Upstash password, JWT secret, Mailtrap SMTP password. Put the new values only in Render's environment. Rotating `JWT_SECRET` signs everyone out (fine before launch) and breaks old broadcast stop links (none sent yet). **Never rotate `ENCRYPTION_KEY`** without re-encrypting stored seller tokens — see A1.
 - [ ] **Deploy.** The live site is running an older build than the repo (its security headers have no `connect.facebook.net`, which the repo added on 11 Oct). Push and check Render's deploy log; if auto-deploy is off or the build failed, fix that first. Read A1 before you deploy this version.
 
+### A0d. Team logins (27 Dec 2026): do with the deploy
+
+Migration `0029_team` runs on boot. It adds three tables and a few columns and changes no existing column, so the build before this one still runs on the new database (tested): going back only switches helpers off. It also rewrites the four plans' bullet lists and adds one question to the website FAQ.
+
+1. Take a database backup first (`deploy/backup.sh`).
+2. Deploy as usual. Sellers who are signed in stay signed in. The rule "one phone and one computer" starts for a seller at their next login.
+3. Admin → Plans: check the new "Logins" column (Starter 1, Growth 1 + 2, Scale 2 + 4, Pro 2 + 8). A custom plan starts with one admin and no helpers: open it and set the numbers you promised.
+4. Do section 10 of [MANUAL-TESTS.md](qa/MANUAL-TESTS.md) on two real phones.
+5. The terms and the privacy page changed again (staff logins, what is recorded about them). Put it in the same email to existing sellers as point 5 of A0c.
+
 ### A0c. 🔴 Pricing v4 (26 Dec 2026): do with the deploy
 
 Full plan: `docs/market-research/PRICING-PLAN.md`. Migration `0028_plans_v4` runs on boot: four plans, buyer chats instead of AI replies, packs with an end date. Running plans keep their old order quota until renewal; bought AI replies become chats at 8 replies a chat, rounded up, and never expire.

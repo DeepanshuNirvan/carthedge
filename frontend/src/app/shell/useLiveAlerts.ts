@@ -126,6 +126,11 @@ export function useLiveAlerts() {
           qc.invalidateQueries({ queryKey: ['orders'] });
           qc.invalidateQueries({ queryKey: ['aftersale'] });
           break;
+        // the owner changed what someone may open, or ended a login: this one, or one on the Team page
+        case 'accessChanged':
+          qc.invalidateQueries({ queryKey: ['me'] });
+          qc.invalidateQueries({ queryKey: ['team'] });
+          break;
         case 'orderUpdated':
         case 'orderPaid':
         case 'paymentClaimed':
@@ -148,6 +153,8 @@ export function useLiveAlerts() {
       // an expired plan or token closes the stream; back off instead of hammering
       es.onerror = () => {
         es?.close();
+        // the server also hangs up on a login that was used elsewhere or removed: ask, and be told why
+        qc.invalidateQueries({ queryKey: ['me'] });
         timer = setTimeout(connect, retry);
         retry = Math.min(retry * 2, 60_000);
       };

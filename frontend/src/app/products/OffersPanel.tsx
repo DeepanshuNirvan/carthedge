@@ -4,6 +4,9 @@ import { BadgePercent, Lock, Pencil, Plus, Trash2 } from 'lucide-react';
 import type { Offer } from '@/api/types';
 import { useOfferMutations, useOffers } from '@/api/products';
 import { useCan } from '@/api/plans';
+import { isConflict } from '@/api/http';
+import { useAccess } from '@/api/team';
+import { ConflictDialog } from '../shell/ConflictDialog';
 import { capabilityLabels } from '@/strings/capabilities';
 import { toast } from '@/store/ui';
 import { rupeesToPaise } from '@/lib/money';
@@ -19,6 +22,8 @@ import { SkeletonRows } from '@/ui/Skeleton';
 
 export function OffersPanel() {
   const canOffers = useCan('offers');
+  const { can, admin } = useAccess();
+  if (!can('offers')) return null;
   if (!canOffers.isLoading && !canOffers.allowed) {
     return (
       <Card>
@@ -26,9 +31,11 @@ export function OffersPanel() {
         <div className="flex flex-wrap items-center gap-3 p-5 pt-4">
           <Lock className="size-4 shrink-0 text-gold-ink" aria-hidden />
           <p className="flex-1 text-sm text-mid">Discount codes are not on your plan. Any you made earlier are switched off.</p>
-          <Link to="/app/billing" className="text-sm font-medium text-jade-ink hover:underline">
-            See plans
-          </Link>
+          {admin && (
+            <Link to="/app/billing" className="text-sm font-medium text-jade-ink hover:underline">
+              See plans
+            </Link>
+          )}
         </div>
       </Card>
     );
@@ -96,7 +103,7 @@ function terms(o: Offer) {
 }
 
 function OffersList() {
-  const { data: offers, isLoading } = useOffers();
+  const { data: offers, isLoading, refetch } = useOffers();
   const { create, update, remove, setActive } = useOfferMutations();
   const [editing, setEditing] = useState<Offer | 'new' | null>(null);
   const [form, setForm] = useState<OfferForm>(blankForm);
@@ -112,7 +119,7 @@ function OffersList() {
     setEditing(o);
   };
 
-  const submit = () => {
+  const submit = (over?: boolean) => {
     const value = form.kind === 'percent' ? Number(form.value) : (rupeesToPaise(form.value) ?? 0);
     if (!form.code.trim() || !value) {
       toast('error', 'Offer needs a code and a value');
@@ -136,13 +143,14 @@ function OffersList() {
       firstOrderOnly: form.firstOrderOnly,
       active: form.active,
       expiresAt: form.expiresAt ? new Date(`${form.expiresAt}T23:59:59`).toISOString() : undefined,
+      rev: over || editing === 'new' ? undefined : editing?.rev,
     };
     const done = {
       onSuccess: () => {
         toast('success', editing === 'new' ? 'Offer live' : 'Offer updated', `Buyers can use ${input.code} at checkout.`);
         setEditing(null);
       },
-      onError: (e: Error) => toast('error', 'Could not save offer', e.message),
+      onError: (e: Error) => !isConflict(e) && toast('error', 'Could not save offer', e.message),
     };
     if (editing === 'new') create.mutate(input, done);
     else if (editing) update.mutate({ id: editing.id, input }, done);
@@ -233,9 +241,20 @@ function OffersList() {
           </span>
         </div>
         <p className="mt-3 text-xs text-low">A cancelled order gives its use back.</p>
-        <Button className="mt-5" onClick={submit} loading={create.isPending || update.isPending}>
+        <Button className="mt-5" onClick={() => submit()} loading={create.isPending || update.isPending}>
           {editing === 'new' ? 'Create offer' : 'Save offer'}
         </Button>
+        <ConflictDialog
+          error={update.error}
+          onClose={update.reset}
+          onOverwrite={() => submit(true)}
+          onLoadLatest={async () => {
+            update.reset();
+            const now = (await refetch()).data?.find((o) => editing !== 'new' && o.id === editing?.id);
+            if (now) openEdit(now);
+            else setEditing(null);
+          }}
+        />
       </Modal>
 
       <Modal open={!!deleting} onClose={() => setDeleting(null)} title="Delete offer">

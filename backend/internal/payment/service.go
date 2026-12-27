@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"carthedge/internal/audit"
 	"carthedge/internal/config"
 	"carthedge/internal/credits"
 	"carthedge/internal/httpx"
@@ -201,16 +202,31 @@ func (s *Service) ClaimUpiPayment(ctx context.Context, orderCode, ref string) er
 // ConfirmUpiPayment is the seller's verdict on a claimed UPI transfer. Only a
 // claim can be settled this way — a gateway payment proves itself with a
 // signature, and nothing else may be talked into "paid" from the order card.
-func (s *Service) ConfirmUpiPayment(ctx context.Context, bizID, orderID string, approved bool) error {
-	var status, method string
+// was, when given, is the payment status on their screen: a colleague's verdict
+// since then is shown to them, not overturned unseen.
+func (s *Service) ConfirmUpiPayment(ctx context.Context, bizID, orderID string, approved bool, was string) error {
+	var status, method, code, ref string
+	var amount int
 	var owed bool // an open order with something to pay before delivery
-	if err := s.pool.QueryRow(ctx, `select payment_status, payment_method, status in ('new','confirmed','packed','shipped')
+	if err := s.pool.QueryRow(ctx, `select payment_status, payment_method, order_code, payment_ref,
+		case when payment_method='cod' then token_amount else total end, status in ('new','confirmed','packed','shipped')
 		and (payment_method='prepaid' or token_amount > 0) from orders where id=$1 and business_id=$2`,
-		orderID, bizID).Scan(&status, &method, &owed); err != nil {
+		orderID, bizID).Scan(&status, &method, &code, &ref, &amount, &owed); err != nil {
 		return errors.New("order not found")
 	}
+	audit.Target(ctx, orderID, code)
+	audit.Note(ctx, "approved", approved)
+	audit.Note(ctx, "amount", amount)
+	audit.Note(ctx, "reference", ref)
 	if status == "paid" || status == "token_paid" {
+		if !approved {
+			return httpx.Changed("this payment is already confirmed. If the money did not come, record a refund or cancel the order")
+		}
+		audit.Skip(ctx)
 		return nil // already settled, by this route or the gateway
+	}
+	if was == "claimed" && status == "pending" {
+		return order.ErrPaymentMoved
 	}
 	// money that reached the seller outside CartHedge (cash, a bank transfer,
 	// UPI the buyer never reported) is theirs to record too
@@ -218,20 +234,25 @@ func (s *Service) ConfirmUpiPayment(ctx context.Context, bizID, orderID string, 
 		return errors.New("no reported payment to verify on this order")
 	}
 	if !approved {
-		_, err := s.pool.Exec(ctx, `update orders set payment_status='pending', payment_ref='', updated_at=now()
+		ct, err := s.pool.Exec(ctx, `update orders set payment_status='pending', payment_ref='', updated_at=now()
 			where id=$1 and business_id=$2 and payment_status='claimed'`, orderID, bizID)
-		if err == nil {
-			s.pool.Exec(ctx, `insert into order_events (order_id, status, note)
-				values ($1,'payment','the seller could not find this UPI payment')`, orderID)
+		if err != nil {
+			return err
 		}
-		return err
+		if ct.RowsAffected() == 0 {
+			return httpx.Changed("someone in your team just settled this payment. Look at the order again")
+		}
+		s.pool.Exec(ctx, `insert into order_events (order_id, status, note, actor)
+			values ($1,'payment','the seller could not find this UPI payment',$2)`, orderID, middleware.Actor(ctx))
+		s.orders.PublishOrder(ctx, bizID, orderID, "orderUpdated")
+		return nil
 	}
 	// a COD order paying by UPI can only ever be paying its confirmation token
 	kind := "order"
 	if method == "cod" {
 		kind = "token"
 	}
-	return s.orders.MarkPaid(ctx, orderID, kind)
+	return s.orders.MarkPaidByHand(ctx, orderID, kind, status)
 }
 
 // VerifyBuyer validates the checkout signature against the seller's secret
@@ -379,13 +400,14 @@ func (s *Service) ExpireUnpaid(ctx context.Context) (int, error) {
 // ConfirmUpi is the seller's authed verdict on a buyer-claimed UPI transfer.
 func (s *Service) ConfirmUpi(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Approved bool `json:"approved"`
+		Approved bool   `json:"approved"`
+		Was      string `json:"was"`
 	}
 	if !httpx.Bind(w, r, &in) {
 		return
 	}
-	if err := s.ConfirmUpiPayment(r.Context(), middleware.BusinessID(r.Context()), r.PathValue("id"), in.Approved); err != nil {
-		httpx.Err(w, http.StatusBadRequest, err.Error())
+	if err := s.ConfirmUpiPayment(r.Context(), middleware.BusinessID(r.Context()), r.PathValue("id"), in.Approved, in.Was); err != nil {
+		httpx.ErrOrInternal(w, http.StatusBadRequest, err)
 		return
 	}
 	httpx.OK(w, httpx.M{"ok": true})

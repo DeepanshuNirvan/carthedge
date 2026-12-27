@@ -8,6 +8,8 @@ import LoginPage from './auth/LoginPage';
 import RegisterPage from './auth/RegisterPage';
 import { AppShell } from './shell/AppShell';
 import { FeatureGate } from './shell/FeatureGate';
+import { Allowed } from './shell/Allowed';
+import { pageNeeds, type Page } from './shell/nav';
 import DashboardPage from './dashboard/DashboardPage';
 import OrdersPage from './orders/OrdersPage';
 import ProductsPage from './products/ProductsPage';
@@ -21,6 +23,7 @@ import InvoicesPage from './invoices/InvoicesPage';
 import AnalyticsPage from './analytics/AnalyticsPage';
 import SettingsPage from './settings/SettingsPage';
 import BillingPage from './billing/BillingPage';
+import TeamPage from './team/TeamPage';
 import PrintSlips from './print/PrintSlips';
 
 // An admin's "view as seller" opens /app#support=<session>: take it into this
@@ -49,6 +52,9 @@ function RequireAuth({ children }: { children: ReactNode }) {
   return <>{children}</>;
 }
 
+/** A page of the workspace, for logins that may open it. */
+const guard = (page: Page, node: ReactNode) => <Allowed need={pageNeeds[page]}>{node}</Allowed>;
+
 export default function AppRoot() {
   return (
     <>
@@ -60,7 +66,9 @@ export default function AppRoot() {
           path="print/slips"
           element={
             <RequireAuth>
-              <PrintSlips />
+              <Allowed need={['orders']}>
+                <PrintSlips />
+              </Allowed>
             </RequireAuth>
           }
         />
@@ -72,39 +80,43 @@ export default function AppRoot() {
           }
         >
           <Route index element={<DashboardPage />} />
-          <Route path="orders" element={<OrdersPage />} />
-          <Route path="products" element={<ProductsPage />} />
-          <Route path="links" element={<LinksPage />} />
-          <Route path="customers" element={<CustomersPage />} />
-          <Route path="enquiries" element={<EnquiriesPage />} />
+          <Route path="orders" element={guard('orders', <OrdersPage />)} />
+          <Route path="products" element={guard('products', <ProductsPage />)} />
+          <Route path="links" element={guard('links', <LinksPage />)} />
+          <Route path="customers" element={guard('customers', <CustomersPage />)} />
+          <Route path="enquiries" element={guard('enquiries', <EnquiriesPage />)} />
           <Route
             path="ai"
-            element={
+            element={guard(
+              'ai',
               <FeatureGate capability="ai">
                 <AiDeskPage />
-              </FeatureGate>
-            }
+              </FeatureGate>,
+            )}
           />
-          <Route path="insights" element={<InsightsPage />} />
+          <Route path="insights" element={guard('insights', <InsightsPage />)} />
           <Route
             path="broadcasts"
-            element={
+            element={guard(
+              'broadcasts',
               <FeatureGate capability="broadcasts">
                 <BroadcastsPage />
-              </FeatureGate>
-            }
+              </FeatureGate>,
+            )}
           />
           <Route
             path="invoices"
-            element={
+            element={guard(
+              'invoices',
               <FeatureGate capability="invoices">
                 <InvoicesPage />
-              </FeatureGate>
-            }
+              </FeatureGate>,
+            )}
           />
-          <Route path="analytics" element={<AnalyticsPage />} />
+          <Route path="analytics" element={guard('analytics', <AnalyticsPage />)} />
           <Route path="settings" element={<SettingsPage />} />
-          <Route path="billing" element={<BillingPage />} />
+          <Route path="billing" element={guard('billing', <BillingPage />)} />
+          <Route path="team" element={guard('team', <TeamPage />)} />
           <Route path="*" element={<Navigate to="/app" replace />} />
         </Route>
       </Routes>

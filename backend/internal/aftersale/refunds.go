@@ -8,6 +8,8 @@ import (
 	"strings"
 
 	"carthedge/internal/alert"
+	"carthedge/internal/httpx"
+	"carthedge/internal/middleware"
 	"carthedge/internal/notify"
 	"carthedge/internal/order"
 	"carthedge/internal/payment"
@@ -53,6 +55,9 @@ type RefundInput struct {
 	ReturnID  string `json:"returnId"`
 	// Pending records money owed now, paid later (marked processed then)
 	Pending bool `json:"pending"`
+	// Left is what their screen said could still be refunded. A colleague's
+	// refund since then changes it, and theirs may be the same one again
+	Left *int `json:"left"`
 }
 
 // CreateRefund records money going back to a buyer. The order row is locked
@@ -91,6 +96,9 @@ func (s *Service) CreateRefund(ctx context.Context, bizID, orderID string, in Re
 		return nil, err
 	}
 	left := paid - refunded
+	if in.Left != nil && *in.Left != left {
+		return nil, httpx.Changed("another refund on this order was recorded while you were here. Left to refund now: " + notify.Rupees(max(left, 0)))
+	}
 	if left <= 0 {
 		return nil, errors.New("nothing left to refund on this order")
 	}
@@ -507,7 +515,7 @@ func (s *Service) ForOrderView(ctx context.Context, bizID, orderID string) (*Ord
 }
 
 func (s *Service) eventTx(ctx context.Context, tx pgx.Tx, orderID, status, note string) {
-	tx.Exec(ctx, `insert into order_events (order_id, status, note) values ($1,$2,$3)`, orderID, status, note)
+	tx.Exec(ctx, `insert into order_events (order_id, status, note, actor) values ($1,$2,$3,$4)`, orderID, status, note, middleware.Actor(ctx))
 }
 
 func clip(s string, n int) string {

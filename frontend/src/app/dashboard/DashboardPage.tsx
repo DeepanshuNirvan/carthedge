@@ -5,6 +5,7 @@ import { AlertTriangle, ArrowUpRight, ClipboardList, KanbanSquare, Link2, Repeat
 import { minCodOutcomes, useDashboard, useSales, useTopProducts } from '@/api/analytics';
 import { useOrders } from '@/api/orders';
 import { useBusiness } from '@/api/business';
+import { useAccess } from '@/api/team';
 import { useEnquiries } from '@/api/enquiries';
 import { takesEnquiries } from '@/lib/catalog';
 import { initials } from '@/lib/initials';
@@ -14,6 +15,7 @@ import { formatPaise, formatRupees } from '@/lib/money';
 import { daysLeft, timeAgo } from '@/lib/date';
 import { cn } from '@/lib/cn';
 import { PageHeader } from '../shell/PageHeader';
+import { useNav } from '../shell/nav';
 import { SalesAreaChart, TopProductsChart } from '../analytics/charts';
 import { Card, CardHeader } from '@/ui/Card';
 import { MoneyText } from '@/ui/MoneyText';
@@ -95,10 +97,13 @@ function RtoMeter() {
 function NeedsYou() {
   const { data: dash, isLoading } = useDashboard();
   const { data: business } = useBusiness();
-  const enquiring = takesEnquiries(business?.sells);
+  const { can } = useAccess();
+  const { groups } = useNav();
+  const enquiring = takesEnquiries(business?.sells) && can('chats');
   const { data: enquiries } = useEnquiries('new', enquiring);
   const waiting = enquiries?.counts.new ?? 0;
-  const rows = [
+  const seesOrders = can('orders', 'payments');
+  const jobs = [
     // a business that takes enquiries sees them first: a waiting buyer is asking others too
     ...(enquiring
       ? [
@@ -112,16 +117,20 @@ function NeedsYou() {
           },
         ]
       : []),
-    {
-      to: '/app/orders',
-      icon: KanbanSquare,
-      label: 'Pending orders',
-      hint: 'New and confirmed',
-      value: dash?.pendingOrders ?? 0,
-      tone: 'text-hi',
-    },
+    ...(seesOrders
+      ? [
+          {
+            to: '/app/orders',
+            icon: KanbanSquare,
+            label: 'Pending orders',
+            hint: 'New and confirmed',
+            value: dash?.pendingOrders ?? 0,
+            tone: 'text-hi',
+          },
+        ]
+      : []),
     // nothing is delivered by a services-only business, so nothing is at COD risk
-    ...(business?.sells === 'services'
+    ...(business?.sells === 'services' || !seesOrders
       ? []
       : [
           {
@@ -133,18 +142,29 @@ function NeedsYou() {
             tone: dash && dash.codAtRisk > 0 ? 'text-danger-ink' : 'text-hi',
           },
         ]),
-    {
-      to: '/app/customers',
-      icon: Repeat,
-      label: 'Repeat customers',
-      hint: `Of ${dash?.totalCustomers ?? 0} buyers`,
-      value: `${dash?.repeatRatePercent ?? 0}%`,
-      tone: 'text-hi',
-    },
+    ...(can('customers') && can('sales')
+      ? [
+          {
+            to: '/app/customers',
+            icon: Repeat,
+            label: 'Repeat customers',
+            hint: `Of ${dash?.totalCustomers ?? 0} buyers`,
+            value: `${dash?.repeatRatePercent ?? 0}%`,
+            tone: 'text-hi',
+          },
+        ]
+      : []),
   ];
+  // a login with none of these (a CA, a catalogue helper) starts from the pages it opens
+  const rows = jobs.length
+    ? jobs
+    : groups
+        .flatMap((g) => g.items)
+        .filter((i) => i.page)
+        .map((i) => ({ to: i.to, icon: i.icon, label: i.label, hint: '', value: '', tone: 'text-hi' }));
   return (
     <Card className="flex flex-col">
-      <CardHeader title="Needs you" subtitle="What to look at next" />
+      <CardHeader title={jobs.length ? 'Needs you' : 'Your pages'} subtitle={jobs.length ? 'What to look at next' : undefined} />
       <ul className="mt-2 flex flex-1 flex-col divide-y px-2 pb-2">
         {rows.map((r) => (
           <li key={r.label}>
@@ -157,9 +177,9 @@ function NeedsYou() {
               </span>
               <span className="min-w-0 flex-1">
                 <span className="block text-[14px] font-medium text-hi">{r.label}</span>
-                <span className="block text-xs text-low">{r.hint}</span>
+                {r.hint && <span className="block text-xs text-low">{r.hint}</span>}
               </span>
-              {isLoading ? (
+              {isLoading && jobs.length > 0 ? (
                 <Skeleton className="h-6 w-10 rounded-full" />
               ) : (
                 <span className={cn('text-xl font-semibold tracking-tight tnum', r.tone)}>{r.value}</span>
@@ -175,12 +195,15 @@ function NeedsYou() {
 
 export default function DashboardPage() {
   const { data: dash, isLoading } = useDashboard();
-  const { data: sales } = useSales(30);
-  const { data: topProducts } = useTopProducts();
-  const { data: recentOrders, isLoading: ordersLoading } = useOrders({ limit: 6 });
+  const { admin, can } = useAccess();
+  const seesSales = can('sales');
+  const seesOrders = can('orders', 'payments');
+  const { data: sales } = useSales(30, seesSales);
+  const { data: topProducts } = useTopProducts(30, seesSales);
+  const { data: recentOrders, isLoading: ordersLoading } = useOrders({ limit: 6 }, seesOrders);
   // the same billing-period count Billing shows (and overage is charged on), not the calendar month
   const { data: subInfo } = useSubscriptionInfo();
-  const sub = subInfo?.subscription;
+  const sub = admin ? subInfo?.subscription : undefined;
   const businessName = useAuth((s) => s.businessName);
   const today = new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' });
 
@@ -191,16 +214,21 @@ export default function DashboardPage() {
         subtitle={businessName ? `${today} · ${businessName}` : today}
         actions={
           <>
-            <Link to="/app/links" className={buttonLink('secondary')}>
-              <Link2 className="size-4" aria-hidden /> New link
-            </Link>
-            <Link to="/app/orders" className={buttonLink('primary')}>
-              <KanbanSquare className="size-4" aria-hidden /> Order board
-            </Link>
+            {can('orders', 'chats', 'catalog') && (
+              <Link to="/app/links" className={buttonLink('secondary')}>
+                <Link2 className="size-4" aria-hidden /> New link
+              </Link>
+            )}
+            {seesOrders && (
+              <Link to="/app/orders" className={buttonLink('primary')}>
+                <KanbanSquare className="size-4" aria-hidden /> Order board
+              </Link>
+            )}
           </>
         }
       />
 
+      {seesSales && (
       <div className="grid gap-4 lg:grid-cols-[1.55fr_1fr]">
         {/* today, with the month's revenue line under it */}
         <Card className="flex flex-col overflow-hidden">
@@ -244,6 +272,7 @@ export default function DashboardPage() {
           <RtoMeter />
         </div>
       </div>
+      )}
 
       {sub && (
         <Card className="mt-4 p-5">
@@ -261,7 +290,9 @@ export default function DashboardPage() {
         </Card>
       )}
 
-      <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-[1fr_1.15fr]">
+      <div className={cn('grid grid-cols-1 gap-4', (seesOrders || !seesSales) && 'lg:grid-cols-[1fr_1.15fr]', seesSales && 'mt-4')}>
+        {!seesSales && <NeedsYou />}
+        {seesSales && (
         <Card>
           <CardHeader title="Top products" subtitle="By revenue, last 30 days" />
           <div className="p-3 pt-4">
@@ -274,7 +305,9 @@ export default function DashboardPage() {
             )}
           </div>
         </Card>
+        )}
 
+        {seesOrders && (
         <Card>
           <CardHeader
             title="Recent orders"
@@ -324,6 +357,7 @@ export default function DashboardPage() {
             )}
           </div>
         </Card>
+        )}
       </div>
     </>
   );

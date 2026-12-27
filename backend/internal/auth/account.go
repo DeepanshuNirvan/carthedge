@@ -23,11 +23,19 @@ const deletionGrace = 30 * 24 * time.Hour
 
 var ErrWrongPassword = errors.New("current password is incorrect")
 
-// ChangePassword sets a new password once the current one checks out, and
-// signs out every other device; the caller gets fresh tokens to stay in.
-func (s *Service) ChangePassword(ctx context.Context, bizID, current, next string) (*Tokens, error) {
-	var code, hash string
-	if err := s.pool.QueryRow(ctx, `select code, password_hash from businesses where id=$1 and status='active'`, bizID).Scan(&code, &hash); err != nil {
+// ChangePassword sets the signed-in person's new password once the current one
+// checks out, and signs out their other devices; the caller gets fresh tokens
+// to stay in.
+func (s *Service) ChangePassword(ctx context.Context, bizID, current, next string, c Client) (*Tokens, error) {
+	p := middleware.Who(ctx)
+	read, write := `select password_hash from businesses where id=$1 and status='active'`,
+		`update businesses set password_hash=$2, updated_at=now() where id=$1 and password_hash=$3`
+	if !p.Owner() {
+		read, write = `select password_hash from staff where id=$1`,
+			`update staff set password_hash=$2, updated_at=now() where id=$1 and password_hash=$3`
+	}
+	var hash string
+	if err := s.pool.QueryRow(ctx, read, p.ID(bizID)).Scan(&hash); err != nil {
 		return nil, errors.New("account not found")
 	}
 	if bcrypt.CompareHashAndPassword([]byte(hash), []byte(current)) != nil {
@@ -37,23 +45,49 @@ func (s *Service) ChangePassword(ctx context.Context, bizID, current, next strin
 	if err != nil {
 		return nil, err
 	}
-	if _, err := s.pool.Exec(ctx, `update businesses set password_hash=$2, updated_at=now() where id=$1`, bizID, string(newHash)); err != nil {
+	// the old hash is in the condition: of two changes at once, one wins, and
+	// the owner replacing a helper's link meanwhile is not undone
+	ct, err := s.pool.Exec(ctx, write, p.ID(bizID), string(newHash), hash)
+	if err != nil {
 		return nil, err
 	}
-	return s.EndOtherSessions(ctx, bizID, code)
+	if ct.RowsAffected() == 0 {
+		return nil, ErrWrongPassword
+	}
+	return s.EndOtherSessions(ctx, bizID, c)
 }
 
-// EndOtherSessions signs out every device but the caller's: all tokens issued
-// before now stop working, and the caller is handed new ones. Phone alerts name
-// buyers, so they stop everywhere too; the caller's app turns its own back on.
-func (s *Service) EndOtherSessions(ctx context.Context, bizID, code string) (*Tokens, error) {
-	if _, err := s.pool.Exec(ctx, `delete from push_subscriptions where business_id=$1`, bizID); err != nil {
+// EndOtherSessions signs out the person's other devices, and hands the caller
+// new tokens to stay in. Phone alerts name buyers, so they stop too; the
+// caller's app turns its own back on. The other devices hear of it on their
+// next request, not at once: the word would reach the caller's app before its
+// new tokens do.
+func (s *Service) EndOtherSessions(ctx context.Context, bizID string, c Client) (*Tokens, error) {
+	p := middleware.Who(ctx)
+	if p.Owner() {
+		if err := s.endOwnerSessions(ctx, bizID); err != nil {
+			return nil, err
+		}
+	} else if _, err := s.pool.Exec(ctx, `with gone as (delete from push_subscriptions where person=$1)
+		delete from login_sessions where person=$1`, p.StaffID); err != nil {
 		return nil, err
 	}
-	if err := s.rdb.Set(ctx, middleware.RevokedKey(bizID), time.Now().UnixMilli(), s.cfg.RefreshTTL).Err(); err != nil {
+	me := *p
+	session, err := s.open(ctx, login{bizID: bizID, code: middleware.BusinessCode(ctx), person: &me}, c)
+	if err != nil {
 		return nil, err
 	}
-	return s.issueTokens(ctx, bizID, code)
+	return &session.Tokens, nil
+}
+
+// endOwnerSessions signs the owner out everywhere: the rows end the logins that
+// have one, and the mark ends every token from before now. Helpers stay in.
+func (s *Service) endOwnerSessions(ctx context.Context, bizID string) error {
+	if _, err := s.pool.Exec(ctx, `with gone as (delete from push_subscriptions where business_id=$1 and (person is null or person=$1))
+		delete from login_sessions where person=$1`, bizID); err != nil {
+		return err
+	}
+	return s.rdb.Set(ctx, middleware.RevokedKey(bizID), time.Now().UnixMilli(), s.cfg.RefreshTTL).Err()
 }
 
 // ScheduleDeletion closes the account now and purges it after the grace
@@ -85,8 +119,11 @@ func (s *Service) ScheduleDeletion(ctx context.Context, bizID, password, confirm
 		where business_id=$1`, bizID); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, `delete from push_subscriptions where business_id=$1`, bizID); err != nil {
-		return err
+	// the owner's logins and the helpers' alike
+	for _, q := range []string{`delete from push_subscriptions where business_id=$1`, `delete from login_sessions where business_id=$1`} {
+		if _, err := tx.Exec(ctx, q, bizID); err != nil {
+			return err
+		}
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return err
@@ -198,6 +235,9 @@ func (s *Service) purge(ctx context.Context, bizID, phone string) error {
 		`delete from checkout_sessions where business_id=$1`,
 		`delete from push_subscriptions where business_id=$1`,
 		`delete from plan_requests where business_id=$1`,
+		`delete from staff where business_id=$1`,
+		`delete from login_sessions where business_id=$1`,
+		`delete from activity where business_id=$1`,
 	}
 	for _, q := range steps {
 		if _, err := tx.Exec(ctx, q, bizID); err != nil {
@@ -245,6 +285,8 @@ var exportTables = []struct {
 		(select coalesce(json_agg(json_build_object('direction', m.direction, 'author', m.author, 'body', m.body, 'at', m.created_at)
 			order by m.created_at), '[]') from conversation_messages m where m.conversation_id = c.id) as messages
 		from conversations c where c.business_id=$1 order by c.created_at`, false},
+	{"team", `select name, phone, role, perms, hide_phones, paused, created_at from staff where business_id=$1 order by created_at`, false},
+	{"activity", `select created_at, actor, role, action, target, detail, ip, device from activity where business_id=$1 order by id`, false},
 	{"billing", `select p.amount, p.status, p.created_at, p.notes->>'planCode' as plan, p.notes->>'pack' as topup from payments p
 		where p.business_id=$1 and p.kind in ('subscription','topup') order by p.created_at`, false},
 }
