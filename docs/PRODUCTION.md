@@ -89,7 +89,7 @@ The AI reads the DM and drafts the order. The seller shares one branded link. Th
 - Products: name, description, category, price / reseller price / compare-at price, SKU, **multiple images**.
 - Variants (size, colour) with their own price and stock.
 - **Counted inventory** — `stock_qty` of `-1` is untracked, `0+` is a real count drawn down inside the order transaction. Low-stock strip on the Products page.
-- Add one by one or **bulk CSV/JSON import** that upserts on SKU with per-row validation.
+- Add one by one or **bulk import from a sheet** (Excel or CSV, ready sheets for products and services): sizes, colours, stock and photos, a preview of every change before it is saved, safe to upload again.
 - In-stock toggle, trending toggle (drives the storefront trending row).
 - Offers: percent or flat, minimum order amount, product scope, expiry, active toggle.
 - **Reseller pricing tier** — a second price shown only to buyers tagged as resellers.
@@ -185,7 +185,7 @@ Every link is branded with the business code, has live click and order counts, a
 2. **Onboarding**: business details → WhatsApp + Instagram handles → done. This sets the business code that appears in every buyer URL.
 3. **Settings → Business profile**: upload the logo, set city/state/pincode (the pincode is the courier pickup point that serviceability checks against).
 4. **Settings → Payments**: paste Razorpay Key ID and Secret. Until this is done the storefront still works but only COD is offered. Set COD on/off, the COD token amount, shipping fee, and the RTO baseline (industry default 25%).
-5. **Products**: add 3–5 items, or bulk-import a CSV. Products go live on the storefront instantly.
+5. **Products**: add 3–5 items, or bulk-import a sheet. Products go live on the storefront instantly.
 6. **Links → Your storefront**: copy it into the Instagram bio. That single action is the whole day-0 goal.
 
 ### Day 1–7 — the daily loop

@@ -39,14 +39,25 @@ export async function lightPhoto(file: File): Promise<File> {
   return out;
 }
 
-export async function uploadFile(file: File) {
+let shrinking: Promise<unknown> = Promise.resolve();
+
+/** One photo is made light at a time, whoever asks: a cheap phone never opens six camera photos at once. */
+function lightInTurn(file: File) {
+  const light = shrinking.then(() => lightPhoto(file));
+  shrinking = light.catch(() => {});
+  return light;
+}
+
+/** `source` says where the photo came from: the same source always gets the same address, so nothing is stored twice. */
+export async function uploadFile(file: File, source = '') {
   const formData = new FormData();
-  formData.append('file', await lightPhoto(file));
+  if (source) formData.append('source', source);
+  formData.append('file', await lightInTurn(file));
   const { url } = await request<{ url: string }>('/api/v1/uploads', { method: 'POST', formData });
   return url;
 }
 
-/** One after another, so a cheap phone never opens six camera photos at once. A bad one does not drop the rest. */
+/** One after another. A bad one does not drop the rest. */
 export async function uploadFiles(files: File[]) {
   const urls: string[] = [];
   let problem = '';

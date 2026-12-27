@@ -4,6 +4,7 @@ import (
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
 	"fmt"
@@ -106,4 +107,11 @@ func Slug(s string) string {
 		}
 	}
 	return strings.Trim(sb.String(), "-")
+}
+
+// Fingerprint names something by what it is, so the same thing sent twice gets
+// the same name.
+func Fingerprint(s string) string {
+	sum := sha256.Sum256([]byte(s))
+	return hex.EncodeToString(sum[:12])
 }

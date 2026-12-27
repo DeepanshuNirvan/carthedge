@@ -101,6 +101,16 @@ Code checked on the isolated stack: 48 API checks, the practice chat on the real
 - [ ] **Search preview:** share `https://carthedge.in/services` in WhatsApp → the preview shows the services title and description. Google's Rich Results test on `/services` finds the FAQ.
 - [ ] **Delete on request:** delete an enquiry → gone from the list; the chat itself stays on the AI desk.
 
+## 11. Bulk import from a sheet (27 Dec build)
+
+Code checked on the isolated stack: good, wrong and junk files, a sheet filled in real Excel, photos, links, lost connection, random clicking, both themes, phone and desktop. These need a real phone or a real account.
+
+- [ ] **On an Android phone, in Chrome:** Products → Bulk import → get the sheet → fill 3 products in Google Sheets → Share & export → save as Excel (.xlsx) → upload it. The file can be picked and the preview is right.
+- [ ] **On an iPhone, in Safari:** the same with Google Sheets or Numbers (Numbers: Export to Excel).
+- [ ] **Photos from the phone gallery:** next to a product, Add photos → pick 3. Gallery names say nothing about the product, so also try "Pick many photos" and place them by hand.
+- [ ] **A Google Drive photo shared with "Anyone with the link"** in the Photos column → it is added. The same photo not shared → a clear message, and the rest still goes on.
+- [ ] **After the deploy:** import 5 products on the live site, open the store link and check photos, sizes, prices and stock. Upload the same sheet again → "No change".
+
 ## 9. Assisted WhatsApp (4 Oct build, after the owner's Meta steps)
 
 Do these once `WHATSAPP_PHONE_NUMBER_ID` and `WHATSAPP_TOKEN` are on Render (`docs/WHATSAPP-INSTAGRAM-GO-LIVE.md`, "Phase 1").

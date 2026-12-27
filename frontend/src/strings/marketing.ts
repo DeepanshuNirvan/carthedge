@@ -260,7 +260,7 @@ export const features = {
         { title: 'Options that fit the product', copy: 'Up to three groups, like size, colour or weight. Every mix gets its own price, stock and photos.' },
         { title: 'Stock that counts itself', copy: 'Orders draw it down and sold out shows at zero. Cancellations and received returns put it back.' },
         { title: 'Label details', copy: 'MRP, country of origin and maker on every product page. A price can never cross its MRP.' },
-        { title: 'Bulk import', copy: 'Bring the whole catalog in from one sheet (CSV). Every row is checked before anything is saved.' },
+        { title: 'Bulk import', copy: 'Fill our sheet in Excel or Google Sheets and add the whole catalog at once, with sizes, colours, stock and photos. You check it all before it is saved.' },
         { title: 'Offers with limits', copy: 'Percent or flat codes with a cap, minimum order, first order only and uses per buyer.' },
         { title: 'Reseller prices and waitlists', copy: 'A second price list for resellers. Sold-out items collect numbers for the restock.' },
       ],

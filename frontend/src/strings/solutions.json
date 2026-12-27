@@ -126,7 +126,7 @@
         { "q": "Can I use it without the AI replies?", "a": "Yes. Auto-reply turns off in one tap. You can still take orders from your store, share links and pasted chats." },
         { "q": "Does it book the courier for me?", "a": "Not today. You book with any courier you like, then add the courier name and tracking id. The buyer gets both, and they show on the order page." },
         { "q": "Do I need to install an app?", "a": "No. It opens in the browser on your phone or laptop, and you can add it to your home screen like an app." },
-        { "q": "Can I move my products from Excel?", "a": "Yes. Import the whole catalog from one sheet (CSV). Every row is checked before anything is saved." },
+        { "q": "Can I move my products from Excel?", "a": "Yes. Copy them into our sheet, or upload your own if the first row has headings like Product name and Price. Sizes, colours, stock and photos come along, and you check every product before it is saved." },
         { "q": "What does it cost?", "a": "Every plan starts with 14 days free and no card. After that it is a monthly plan, and CartHedge never takes a cut of your sales." }
       ]
     },

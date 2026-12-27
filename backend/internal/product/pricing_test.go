@@ -1,7 +1,6 @@
 package product
 
 import (
-	"strings"
 	"testing"
 )
 
@@ -41,15 +40,5 @@ func TestInputQty(t *testing.T) {
 	}
 	if q := (&Input{}).qty(); q != Untracked {
 		t.Errorf("omitted: got %d, want untracked", q)
-	}
-}
-
-func TestParseCSVStockWords(t *testing.T) {
-	head := "name,description,category,price,resellerPrice,sku,inStock\n"
-	for v, want := range map[string]bool{"false": false, "0": false, "no": false, "N": false, "true": true, "1": true, "yes": true} {
-		rows, err := ParseCSV(strings.NewReader(head + "Kurti,,Kurtis,499,,K1," + v + "\n"))
-		if err != nil || rows[0].InStock == nil || *rows[0].InStock != want {
-			t.Errorf("inStock %q: got %v (err %v), want %v", v, rows[0].InStock, err, want)
-		}
 	}
 }

@@ -137,6 +137,10 @@ func New(d Deps) http.Handler {
 	handle("GET /api/v1/products", d.Products.List, authed, active)
 	handle("POST /api/v1/products", d.Products.Create, authed, active)
 	handle("POST /api/v1/products/bulk", d.Products.Bulk, authed, active)
+	handle("POST /api/v1/products/import/preview", d.Products.ImportPreview, authed, active, byBusiness("importPreview", 120, time.Hour))
+	handle("POST /api/v1/products/import", d.Products.ImportSheet, authed, active, byBusiness("import", 300, time.Hour))
+	handle("GET /api/v1/products/import/template", d.Products.ImportTemplate, authed, active)
+	handle("GET /api/v1/products/export", d.Products.ExportSheet, authed, active, byBusiness("export", 60, time.Hour))
 	handle("GET /api/v1/products/{id}", d.Products.Get, authed, active)
 	handle("PUT /api/v1/products/{id}", d.Products.Update, authed, active)
 	handle("DELETE /api/v1/products/{id}", d.Products.Delete, authed, active)
@@ -253,7 +257,9 @@ func New(d Deps) http.Handler {
 	handle("PUT /api/v1/conversations/{id}/ai", d.Messaging.SetAI, authed, active, aiFeature)
 
 	// uploads
-	handle("POST /api/v1/uploads", d.Uploads.Upload, authed, active, byBusiness("upload", 1000, 24*time.Hour))
+	// a whole catalog can go in on one day: a few hundred products, several photos each
+	handle("POST /api/v1/uploads", d.Uploads.Upload, authed, active, byBusiness("upload", 5000, 24*time.Hour))
+	handle("POST /api/v1/uploads/fetch", d.Uploads.Fetch, authed, active, byBusiness("fetch", 5000, 24*time.Hour))
 	if d.Cfg.StorageDriver == "local" {
 		files := http.StripPrefix("/uploads/", http.FileServer(http.Dir(d.Cfg.UploadDir)))
 		mux.HandleFunc("GET /uploads/", func(w http.ResponseWriter, r *http.Request) {

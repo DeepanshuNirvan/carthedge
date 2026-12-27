@@ -285,6 +285,18 @@ Everything below is fixed and tested in the working tree, uncommitted and not de
 - **BUG-188** Emails and messages: a welcome with a bare code instead of the store link, dates a day early, "We are packing it!" after the parcel had left, subjects with ₹ or Hindi broken in some mail apps. `auth/*`, `jobs/jobs.go`, `order/service.go`, `notify/notify.go`
 - **BUG-189** Store coupons hid their conditions ("up to ₹150", "first order only"). `publicapi/store.go`, `StorePage.tsx`
 
+### 27 Dec 2026: bulk import rebuilt
+
+The old import read one simple CSV in a fixed column order: no template, no sizes, colours, piece counts or photos in the sheet, nothing for services. Now one flow for products and services: ready sheets, .xlsx and CSV, one row per size or colour, stock, photos by file name, link or hand, a preview of every change, and safe to upload again. `product/import*.go`, `sheet/*`, `storage/fetch.go`, `useSheetImport.ts`, `ImportReview.tsx`, `BulkImportModal.tsx`, `lib/photoMatch.ts`. No migration.
+
+- **BUG-191** Uploading a sheet again with empty cells wiped the saved category, description, old price and reseller price, and put sold-out items back on sale. An empty cell or a missing column now keeps what is saved.
+- **BUG-192** Rows for S, M and L with the same item code collapsed into one product, and rows without a code were added again on every upload. Rows of one product are now grouped, and a product without a code is found by its name.
+- **BUG-193** A first product whose name contains "name" (Name Plate) was skipped as a heading, an Excel file showed rows of garbage, and a sheet over about 1 MB failed with "invalid json body".
+
+**Checked:** Go tests for the reader and the planner, fuzz runs of random junk, an integration test on a real Postgres, 20 files over HTTP (PDF, photo, old .xls, zip bomb, over 4 MB, empty, random bytes, UTF-16 Hindi, 300 rows of rubbish: nothing wrong saved), five uploads at once (one runs, four are told to wait), 900 products in one sheet, a sheet filled and saved by real Excel, an order placed between two uploads, and 218 random actions in the browser with failing requests: no error, no duplicate.
+
+**Left as is, on purpose:** photos pasted inside a sheet are not read (the seller is told); .xls and Numbers files are refused with how to save them right; MRP, HSN, GST rate, country of origin and size chart are set in the product form and an import never touches them.
+
 **Has a date:** `gpt-4.1-mini`, the live model, shuts down on 14 Jan 2027. The change is two lines of env (GO-LIVE A0b). Measured cost of one reply: ₹0.44 now, ₹0.12 on `gpt-6-luna`, against ₹1.30 assumed in the plan prices ([PRICING-PLAN.md](../market-research/PRICING-PLAN.md), section 3).
 
 **Checked on the final code:** Go vet and all 23 test packages; integration tests for plans, returns, broadcasts, payments and messaging on a real Postgres and Redis; about 30 API suites (billing, autopay, top-ups, races, load, rate limits, security); every browser suite (after the last three small fixes, BUG-158, 168 and the scroll lock in 172, only the ones that touch them and the buyer, order and store ones ran again; four checks still flag things left on purpose, such as a 10.5 px label); every screen from 320 to 1920 px in both themes; a check that no control lies under something else on every screen; and random clicking on every section. 200 requests at once: no error.

@@ -2,16 +2,15 @@ package product
 
 import (
 	"context"
-	"encoding/csv"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"net/url"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"carthedge/internal/alert"
@@ -175,7 +174,13 @@ type Service struct {
 	notify *notify.Notifier
 	alerts *alert.Service
 	log    *slog.Logger
+
+	fileURL   func(key string) string // where our own uploads are served from
+	importing sync.Map                // businesses with a sheet going in
 }
+
+// SetFileURL tells sheet imports which photo links are our own uploads.
+func (s *Service) SetFileURL(fn func(key string) string) { s.fileURL = fn }
 
 func NewService(pool *pgxpool.Pool, n *notify.Notifier, alerts *alert.Service, log *slog.Logger) *Service {
 	return &Service{pool: pool, notify: n, alerts: alerts, log: log}
@@ -740,62 +745,6 @@ func (s *Service) Bulk(ctx context.Context, bizID string, inputs []Input) (BulkR
 	return res, nil
 }
 
-// outOfStockWords are what sellers type in a stock sheet's inStock column.
-var outOfStockWords = map[string]bool{"false": true, "0": true, "no": true, "n": true, "out": true}
-
-// csvColumns is the import sheet's layout; name and price are required.
-var csvColumns = []string{"name", "description", "category", "price", "resellerPrice", "sku", "inStock", "stockQty"}
-
-// ParseCSV reads an inventory sheet into product inputs. Price columns are in
-// rupees (what a seller types); everything downstream is paise.
-func ParseCSV(r io.Reader) ([]Input, error) {
-	reader := csv.NewReader(r)
-	reader.TrimLeadingSpace = true
-	reader.FieldsPerRecord = -1
-	records, err := reader.ReadAll()
-	if err != nil {
-		return nil, errors.New("invalid csv file")
-	}
-	var out []Input
-	for i, rec := range records {
-		if len(rec) == 0 || strings.TrimSpace(rec[0]) == "" {
-			continue
-		}
-		if i == 0 && strings.EqualFold(strings.TrimSpace(rec[0]), "name") {
-			continue // header row
-		}
-		if len(rec) < 4 {
-			return nil, fmt.Errorf("row %d: expected columns %s", i+1, strings.Join(csvColumns, ","))
-		}
-		price, err := parseRupees(rec[3])
-		if err != nil {
-			return nil, fmt.Errorf("row %d: invalid price", i+1)
-		}
-		in := Input{Name: rec[0], Description: rec[1], Category: rec[2], Price: price}
-		if len(rec) > 4 && rec[4] != "" {
-			if in.ResellerPrice, err = parseRupees(rec[4]); err != nil {
-				return nil, fmt.Errorf("row %d: invalid resellerPrice", i+1)
-			}
-		}
-		if len(rec) > 5 {
-			in.Sku = strings.TrimSpace(rec[5])
-		}
-		if len(rec) > 6 && rec[6] != "" {
-			inStock := !outOfStockWords[strings.ToLower(strings.TrimSpace(rec[6]))]
-			in.InStock = &inStock
-		}
-		if len(rec) > 7 && strings.TrimSpace(rec[7]) != "" {
-			qty, err := strconv.Atoi(strings.TrimSpace(rec[7]))
-			if err != nil || qty < 0 {
-				return nil, fmt.Errorf("row %d: invalid stockQty", i+1)
-			}
-			in.StockQty = &qty
-		}
-		out = append(out, in)
-	}
-	return out, nil
-}
-
 // ResolveLine prices an order line from the live catalog; reseller buyers get
 // the reseller price when one is set.
 func (s *Service) ResolveLine(ctx context.Context, q DB, bizID, productID, variantID string, qty int, segment string) (Line, error) {
@@ -1100,14 +1049,6 @@ func deref[T any](p *T) T {
 		return zero
 	}
 	return *p
-}
-
-func parseRupees(s string) (int, error) {
-	f, err := strconv.ParseFloat(strings.TrimSpace(s), 64)
-	if err != nil || f <= 0 {
-		return 0, errors.New("invalid amount")
-	}
-	return int(f*100 + 0.5), nil
 }
 
 func orEmpty(s []string) []string {

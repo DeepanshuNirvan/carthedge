@@ -51,8 +51,9 @@ backend/
     auth/              register (onboarding + auto trial), login, refresh, reset
     business/          profile, settings, seller Razorpay keys (encrypted)
     plan/              plans, subscriptions, trial, checkout + overage, capabilities gate
-    product/           catalog CRUD, variants, counted inventory, bulk upsert, offers, waitlist
-    storage/           local/S3 driver + image upload handler
+    product/           catalog CRUD, variants, counted inventory, sheet import/export, offers, waitlist
+    sheet/             reads .xlsx and CSV, writes .xlsx (no library), junk- and zip-bomb-safe
+    storage/           local/S3 driver + image upload handler, photo links
     link/              product/cart/custom checkout links, public resolve
     customer/          auto-built ledger, segments, COD-risk, LTV
     order/             order creation, pricing, kanban board, transitions, COD flow
@@ -96,7 +97,7 @@ Seller (Bearer JWT; * = also requires active subscription):
 |---|---|
 | Business | `GET/PUT /business`, `PUT /business/payments` |
 | Plans | `GET /plans`, `GET /subscription`, `POST /subscription/checkout|verify|cancel`, `POST /plans/custom-request` |
-| Products* | `GET/POST /products`, `POST /products/bulk` (JSON or CSV, upserts on SKU), `GET /products/low-stock?threshold=`, `GET/PUT/DELETE /products/{id}`, `PATCH /products/{id}/stock\|trending` |
+| Products* | `GET/POST /products`, `POST /products/bulk` (JSON, upserts on SKU), `POST /products/import/preview` and `POST /products/import` (a sheet: multipart `file`, `photos`, `keepStock`, `from`, `to`; call again from `next` until it reaches `total`), `GET /products/import/template?kind=`, `GET /products/export?kind=`, `GET /products/low-stock?threshold=`, `GET/PUT/DELETE /products/{id}`, `PATCH /products/{id}/stock\|trending` |
 | Offers*† | `GET/POST /offers`, `PATCH /offers/{id}` |
 | Links* | `GET/POST /links`, `PATCH /links/{id}` |
 | Orders* | `GET/POST /orders` (`?status=&payment=&source=&risk=&from=&to=&search=`), `GET /orders/board`, `GET /orders/{id}`, `PATCH /orders/{id}/status`, `POST /orders/{id}/ship\|resend-confirmation` |
@@ -106,7 +107,7 @@ Seller (Bearer JWT; * = also requires active subscription):
 | Broadcasts*† | `GET/POST /broadcasts`, `POST /broadcasts/{id}/send`, `DELETE /broadcasts/{id}` |
 | Invoices*† | `GET/POST /invoices`, `GET /invoices/{id}` |
 | AI*† | `POST /ai/parse`, `GET /ai/drafts`, `POST /ai/drafts/{id}/confirm\|discard`, `POST /ai/reply` |
-| Uploads* | `POST /uploads` (multipart image → URL) |
+| Uploads* | `POST /uploads` (multipart image → URL; the same `source` always gives the same URL), `POST /uploads/fetch` (the photo behind a public link) |
 
 † also requires the plan capability — see below.
 

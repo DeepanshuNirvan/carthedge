@@ -31,10 +31,17 @@ func NewHandler(store Store) *Handler { return &Handler{store: store} }
 const maxUpload = 5 << 20
 
 // Upload accepts a multipart image (field "file") and returns its public URL.
-// Files are namespaced per business code.
+// Files are namespaced per business code. The optional field "source" says
+// where the photo came from (its link, or a hash of the original file): the
+// same source always gets the same URL, so a sheet uploaded twice does not put
+// every photo on a product twice.
 func (h *Handler) Upload(w http.ResponseWriter, r *http.Request) {
-	h.Accept(w, r, func(r *http.Request) (string, error) {
-		return middleware.BusinessCode(r.Context()), nil
+	h.accept(w, r, func(r *http.Request) (string, string, error) {
+		name := secure.Token(12)
+		if source := r.FormValue("source"); source != "" {
+			name = secure.Fingerprint(source)
+		}
+		return middleware.BusinessCode(r.Context()), name, nil
 	})
 }
 
@@ -42,6 +49,13 @@ func (h *Handler) Upload(w http.ResponseWriter, r *http.Request) {
 // can check form fields (the buyer upload proves its phone that way), and
 // returns the folder to store under; an error answers 401 with its text.
 func (h *Handler) Accept(w http.ResponseWriter, r *http.Request, authorize func(*http.Request) (string, error)) {
+	h.accept(w, r, func(r *http.Request) (string, string, error) {
+		folder, err := authorize(r)
+		return folder, secure.Token(12), err
+	})
+}
+
+func (h *Handler) accept(w http.ResponseWriter, r *http.Request, place func(*http.Request) (folder, name string, err error)) {
 	// ParseMultipartForm's argument only caps memory (the rest spills to disk),
 	// so the size limit has to be on the body itself
 	r.Body = http.MaxBytesReader(w, r.Body, maxUpload+64<<10)
@@ -49,7 +63,7 @@ func (h *Handler) Accept(w http.ResponseWriter, r *http.Request, authorize func(
 		httpx.Err(w, http.StatusBadRequest, "file too large (max 5MB)")
 		return
 	}
-	folder, err := authorize(r)
+	folder, name, err := place(r)
 	if err != nil {
 		httpx.Err(w, http.StatusUnauthorized, err.Error())
 		return
@@ -78,7 +92,7 @@ func (h *Handler) Accept(w http.ResponseWriter, r *http.Request, authorize func(
 		httpx.Err(w, http.StatusInternalServerError, "upload failed")
 		return
 	}
-	key := folder + "/" + secure.Token(12) + ext
+	key := folder + "/" + name + ext
 	url, err := h.store.Save(r.Context(), key, contentType, file)
 	if err != nil {
 		httpx.Err(w, http.StatusInternalServerError, "upload failed")

@@ -1,10 +1,11 @@
 package product
 
 import (
+	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"strconv"
-	"strings"
 
 	"carthedge/internal/httpx"
 	"carthedge/internal/middleware"
@@ -106,45 +107,131 @@ func (h *Handler) SetTrending(w http.ResponseWriter, r *http.Request) {
 	httpx.OK(w, httpx.M{"ok": true})
 }
 
-// Bulk imports products from a JSON array or an uploaded CSV file. Rows are
-// matched on SKU, so the same sheet uploaded twice updates stock instead of
-// duplicating the catalog.
+// Bulk saves products sent as a JSON array, matched on SKU, for programs. A
+// seller's sheet goes through ImportPreview and ImportSheet.
 func (h *Handler) Bulk(w http.ResponseWriter, r *http.Request) {
-	bizID := middleware.BusinessID(r.Context())
-	var inputs []Input
-
-	if strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/form-data") {
-		r.Body = http.MaxBytesReader(w, r.Body, 5<<20)
-		if err := r.ParseMultipartForm(5 << 20); err != nil {
-			httpx.Err(w, http.StatusBadRequest, "invalid upload (max 5MB)")
-			return
-		}
-		file, _, err := r.FormFile("file")
-		if err != nil {
-			httpx.Err(w, http.StatusBadRequest, "file field is required")
-			return
-		}
-		defer file.Close()
-		if inputs, err = ParseCSV(file); err != nil {
-			httpx.Err(w, http.StatusBadRequest, err.Error())
-			return
-		}
-	} else {
-		var in struct {
-			Products []Input `json:"products"`
-		}
-		if !httpx.Bind(w, r, &in) {
-			return
-		}
-		inputs = in.Products
+	var in struct {
+		Products []Input `json:"products"`
 	}
-
-	res, err := h.svc.Bulk(r.Context(), bizID, inputs)
+	if !httpx.Bind(w, r, &in) {
+		return
+	}
+	res, err := h.svc.Bulk(r.Context(), middleware.BusinessID(r.Context()), in.Products)
 	if err != nil {
 		httpx.JSON(w, http.StatusBadRequest, httpx.M{"error": err.Error(), "created": res.Created, "updated": res.Updated})
 		return
 	}
 	httpx.Created(w, res)
+}
+
+// maxSheet is the largest sheet file. The photos of a big import travel in the
+// same request, and the proxy in front takes 6 MB.
+const maxSheet = 4 << 20
+
+// sheetFile reads the uploaded sheet; false when it has answered already.
+func sheetFile(w http.ResponseWriter, r *http.Request) ([]byte, bool) {
+	r.Body = http.MaxBytesReader(w, r.Body, maxSheet+(3<<20)/2)
+	err := r.ParseMultipartForm(maxSheet)
+	var tooBig *http.MaxBytesError
+	if errors.As(err, &tooBig) {
+		httpx.Err(w, http.StatusBadRequest, sheetTooBig)
+		return nil, false
+	}
+	if err != nil {
+		httpx.Err(w, http.StatusBadRequest, "the sheet did not arrive whole. Try again")
+		return nil, false
+	}
+	file, header, err := r.FormFile("file")
+	if err != nil {
+		httpx.Err(w, http.StatusBadRequest, "choose a sheet to upload")
+		return nil, false
+	}
+	defer file.Close()
+	if header.Size > maxSheet {
+		httpx.Err(w, http.StatusBadRequest, sheetTooBig)
+		return nil, false
+	}
+	data, err := io.ReadAll(file)
+	if err != nil {
+		httpx.Err(w, http.StatusBadRequest, "the sheet did not arrive whole. Try again")
+		return nil, false
+	}
+	return data, true
+}
+
+const sheetTooBig = "this file is over 4 MB, usually because photos are pasted inside it. Delete the photos from the sheet and upload it again: you add them in the next step"
+
+// ImportPreview reads a sheet and answers what importing it would do.
+func (h *Handler) ImportPreview(w http.ResponseWriter, r *http.Request) {
+	data, ok := sheetFile(w, r)
+	if !ok {
+		return
+	}
+	preview, err := h.svc.PreviewImport(r.Context(), middleware.BusinessID(r.Context()), data)
+	if err != nil {
+		httpx.ErrOrInternal(w, http.StatusBadRequest, err)
+		return
+	}
+	httpx.OK(w, preview)
+}
+
+// ImportSheet saves the sheet the seller checked. A long one takes several
+// calls: each answers where the next one carries on.
+func (h *Handler) ImportSheet(w http.ResponseWriter, r *http.Request) {
+	data, ok := sheetFile(w, r)
+	if !ok {
+		return
+	}
+	opt := ImportOptions{KeepStock: r.FormValue("keepStock") == "true"}
+	opt.From, _ = strconv.Atoi(r.FormValue("from"))
+	opt.To, _ = strconv.Atoi(r.FormValue("to"))
+	if photos := r.FormValue("photos"); photos != "" {
+		if err := json.Unmarshal([]byte(photos), &opt.Photos); err != nil {
+			httpx.Err(w, http.StatusBadRequest, "the photos did not arrive whole. Try again")
+			return
+		}
+	}
+	res, err := h.svc.ImportSheet(r.Context(), middleware.BusinessID(r.Context()), data, opt)
+	if errors.Is(err, ErrImportRunning) {
+		httpx.Err(w, http.StatusConflict, err.Error())
+		return
+	}
+	if err != nil {
+		httpx.ErrOrInternal(w, http.StatusBadRequest, err)
+		return
+	}
+	httpx.OK(w, res)
+}
+
+// ImportTemplate is the empty sheet a seller fills: ?kind=service for services.
+func (h *Handler) ImportTemplate(w http.ResponseWriter, r *http.Request) {
+	name, kind := "carthedge-products.xlsx", KindProduct
+	if r.URL.Query().Get("kind") == KindService {
+		name, kind = "carthedge-services.xlsx", KindService
+	}
+	data, err := Template(kind)
+	sendSheet(w, name, data, err)
+}
+
+// ExportSheet is the catalog in the same columns: change it and upload it back.
+func (h *Handler) ExportSheet(w http.ResponseWriter, r *http.Request) {
+	name, kind := "my-products.xlsx", KindProduct
+	if r.URL.Query().Get("kind") == KindService {
+		name, kind = "my-services.xlsx", KindService
+	}
+	data, err := h.svc.ExportSheet(r.Context(), middleware.BusinessID(r.Context()), kind)
+	sendSheet(w, name, data, err)
+}
+
+func sendSheet(w http.ResponseWriter, name string, data []byte, err error) {
+	if err != nil {
+		httpx.ErrOrInternal(w, http.StatusBadRequest, err)
+		return
+	}
+	w.Header().Set("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+	w.Header().Set("Content-Disposition", `attachment; filename="`+name+`"`)
+	w.Header().Set("Cache-Control", "no-store")
+	w.Write(data)
 }
 
 // LowStock powers the restock queue: tracked products at or under ?threshold=.

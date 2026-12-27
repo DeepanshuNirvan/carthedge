@@ -59,7 +59,9 @@ func (s *localStore) Save(ctx context.Context, key, contentType string, r io.Rea
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return "", err
 	}
-	f, err := os.Create(path)
+	// written beside its place and moved in whole: a photo sent again replaces
+	// one that buyers may be looking at, and half a photo is worse than none
+	f, err := os.CreateTemp(filepath.Dir(path), ".upload-*")
 	if err != nil {
 		return "", err
 	}
@@ -67,8 +69,14 @@ func (s *localStore) Save(ctx context.Context, key, contentType string, r io.Rea
 	if cerr := f.Close(); err == nil {
 		err = cerr
 	}
+	if err == nil {
+		err = os.Chmod(f.Name(), 0o644)
+	}
+	if err == nil {
+		err = os.Rename(f.Name(), path)
+	}
 	if err != nil {
-		os.Remove(path) // half a photo is worse than none
+		os.Remove(f.Name())
 		return "", err
 	}
 	return s.URL(key), nil

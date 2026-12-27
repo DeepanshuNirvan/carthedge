@@ -109,6 +109,7 @@ func main() {
 	afterSvc := aftersale.New(pool, orderSvc, alerts, notifier, cipher, bus, log, cfg.PublicBaseURL)
 	afterSvc.SetCreditNoteIssuer(invoice.IssueCreditNote)
 	afterSvc.SetFileURL(store.URL)
+	productSvc.SetFileURL(store.URL)
 	authSvc.SetFilePurger(store.DeleteFolder)
 	// money already paid on a cancelled or RTO order becomes a refund due
 	orderSvc.SetCloseHook(afterSvc.OnOrderClosed)

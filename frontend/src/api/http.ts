@@ -130,6 +130,9 @@ export async function request<T>(path: string, opts: RequestOptions = {}): Promi
   return (await send(path, opts)).json() as Promise<T>;
 }
 
+/** A file the API answers with, for the app to work on. */
+export const requestBlob = async (path: string, opts: RequestOptions = {}) => (await send(path, opts)).blob();
+
 /** Saves a file the API produces, under the name the server gives it. */
 export async function download(path: string, query: RequestOptions['query'], fallbackName: string) {
   const res = await send(path, { query });

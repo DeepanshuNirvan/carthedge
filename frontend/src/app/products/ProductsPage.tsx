@@ -201,12 +201,9 @@ export default function ProductsPage() {
         subtitle={products ? `${products.length} ${filtering ? 'found' : 'in catalog'}` : undefined}
         actions={
           <>
-            {/* the import sheet is a stock sheet: it has nothing to say about a service */}
-            {business?.sells !== 'services' && (
-              <Button variant="secondary" icon={<FileUp className="size-4" />} onClick={() => setBulkOpen(true)}>
-                Bulk import
-              </Button>
-            )}
+            <Button variant="secondary" icon={<FileUp className="size-4" />} onClick={() => setBulkOpen(true)}>
+              Bulk import
+            </Button>
             <Button icon={<Plus className="size-4" />} onClick={openNew}>
               Add {words.one}
             </Button>
@@ -303,9 +300,16 @@ export default function ProductsPage() {
                 : `Add your first ${words.one}. It goes live on your storefront instantly.`
           }
           action={
-            <Button icon={<Plus className="size-4" />} onClick={openNew}>
-              Add {words.one}
-            </Button>
+            <div className="flex flex-wrap justify-center gap-3">
+              <Button icon={<Plus className="size-4" />} onClick={openNew}>
+                Add {words.one}
+              </Button>
+              {!filtering && (
+                <Button variant="secondary" icon={<FileUp className="size-4" />} onClick={() => setBulkOpen(true)}>
+                  Add many from a sheet
+                </Button>
+              )}
+            </div>
           }
         />
       )}
@@ -315,7 +319,12 @@ export default function ProductsPage() {
       </div>
 
       <ProductForm open={formOpen} onClose={() => setFormOpen(false)} editing={editing} />
-      <BulkImportModal open={bulkOpen} onClose={() => setBulkOpen(false)} />
+      <BulkImportModal
+        open={bulkOpen}
+        onClose={() => setBulkOpen(false)}
+        sells={business?.sells}
+        hasProducts={filtering || !!products?.length}
+      />
 
       <Modal open={!!deleting} onClose={() => setDeleting(null)} title={`Delete ${deleting?.kind === 'service' ? 'service' : 'product'}`}>
         <p className="text-sm text-mid">

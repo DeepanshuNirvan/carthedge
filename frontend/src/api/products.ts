@@ -60,11 +60,6 @@ export function useProductMutations() {
         patch<{ ok: boolean }>(`/api/v1/products/${id}/trending`, { trending }),
       onSuccess: invalidate,
     }),
-    bulkImport: useMutation({
-      mutationFn: (products: ProductInput[]) =>
-        post<{ created: number; updated: number }>('/api/v1/products/bulk', { products }),
-      onSuccess: invalidate,
-    }),
   };
 }
 
