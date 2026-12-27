@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -200,7 +201,7 @@ func Recover(log *slog.Logger) Middleware {
 			defer func() {
 				if rec := recover(); rec != nil {
 					log.Error("panic", "err", rec, "path", r.URL.Path)
-					httpx.Err(w, http.StatusInternalServerError, "internal error")
+					httpx.Err(w, http.StatusInternalServerError, "something went wrong on our side. Try again in a moment")
 				}
 			}()
 			next.ServeHTTP(w, r)
@@ -278,6 +279,10 @@ func RateLimit(rdb *redis.Client, name string, limit int, window time.Duration, 
 			n, err := cache.Count(r.Context(), rdb, k, window)
 			if err == nil {
 				if n > int64(limit) {
+					// the app tells the person how long: a daily limit is not over in a minute
+					if left, err := rdb.TTL(r.Context(), k).Result(); err == nil && left > 0 {
+						w.Header().Set("Retry-After", strconv.Itoa(int(left.Seconds())))
+					}
 					httpx.Err(w, http.StatusTooManyRequests, "too many requests, try again later")
 					return
 				}

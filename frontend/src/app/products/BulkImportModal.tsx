@@ -10,6 +10,7 @@ import { Progress } from '@/ui/Progress';
 import { Spinner } from '@/ui/Spinner';
 import { Stepper } from '@/ui/Stepper';
 import { SuccessMark } from '@/ui/SuccessMark';
+import { ImportHelp } from './ImportHelp';
 import { ImportReview, SheetInput } from './ImportReview';
 import { useSheetImport, type ImportRun, type SheetImport } from './useSheetImport';
 
@@ -82,7 +83,7 @@ function SheetStep({ sheet, sells, hasProducts }: { sheet: SheetImport; sells: S
         <div>
           <h3 className="text-title font-semibold tracking-snug text-hi">Fill our sheet</h3>
           <p className="mt-1 text-ui text-mid">
-            Open it in Excel, Google Sheets or WPS and write one {kinds[0]} in each row. It has an example inside.
+            Open it in Excel, Google Sheets or WPS and write one {kinds[0]} in each row. It has an example and a guide inside.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -121,6 +122,7 @@ function SheetStep({ sheet, sells, hasProducts }: { sheet: SheetImport; sells: S
             </figcaption>
           </figure>
         )}
+        <ImportHelp kinds={kinds} />
       </section>
 
       <section className="flex flex-col gap-3">

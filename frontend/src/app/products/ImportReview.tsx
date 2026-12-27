@@ -8,6 +8,7 @@ import { Input, Select } from '@/ui/Input';
 import { NoPhoto } from '@/ui/NoPhoto';
 import { Switch } from '@/ui/Switch';
 import { Tabs } from '@/ui/Tabs';
+import { ImportHelp } from './ImportHelp';
 import { MAX_PHOTOS, type PickedPhoto, type SheetImport } from './useSheetImport';
 
 type Action = ImportItem['action'];
@@ -134,6 +135,8 @@ export function ImportReview({ sheet }: { sheet: SheetImport }) {
           </div>
         )}
       </div>
+
+      <ImportHelp kinds={[preview!.kind]} />
 
       <div className="sticky -bottom-5 z-10 -mx-5 -mb-5 flex flex-wrap items-center gap-x-4 gap-y-2 border-t bg-surface px-5 py-3.5 sm:rounded-b-xl">
         <Button onClick={() => sheet.save()} disabled={nothing || sheet.reading} className="w-full sm:w-auto">

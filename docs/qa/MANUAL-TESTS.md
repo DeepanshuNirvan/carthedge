@@ -109,6 +109,7 @@ Code checked on the isolated stack: good, wrong and junk files, a sheet filled i
 - [ ] **On an iPhone, in Safari:** the same with Google Sheets or Numbers (Numbers: Export to Excel).
 - [ ] **Photos from the phone gallery:** next to a product, Add photos → pick 3. Gallery names say nothing about the product, so also try "Pick many photos" and place them by hand.
 - [ ] **A Google Drive photo shared with "Anyone with the link"** in the Photos column → it is added. The same photo not shared → a clear message, and the rest still goes on.
+- [ ] **Ask someone who has never seen it** to add 3 products using only "Help with the sheet" on the import screen. Note where they get stuck.
 - [ ] **After the deploy:** import 5 products on the live site, open the store link and check photos, sizes, prices and stock. Upload the same sheet again → "No change".
 
 ## 9. Assisted WhatsApp (4 Oct build, after the owner's Meta steps)

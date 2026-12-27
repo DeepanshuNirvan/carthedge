@@ -134,8 +134,16 @@ func (s *Service) planImport(ctx context.Context, bizID string, data []byte, kee
 	if c.saved, err = s.List(ctx, bizID, Filter{}); err != nil {
 		return nil, err
 	}
+	select { // a big sheet takes the memory of a hundred page views, so they wait their turn
+	case readingSheets <- struct{}{}:
+		defer func() { <-readingSheets }()
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
 	return planSheet(data, c, keepStock)
 }
+
+var readingSheets = make(chan struct{}, 2)
 
 // catalog is the store a sheet is read against.
 type catalog struct {
@@ -460,11 +468,19 @@ func (p *importPlan) item(g *importGroup) ImportItem {
 		Choices: []string{}, Changes: []Change{}, Notes: []string{}, Links: []PhotoLink{}, Issues: []Issue{}}
 	p.read(g, &it)
 	if len(g.issues) > 0 {
+		it.Action, it.Changes, it.Notes, it.Links = ActionProblem, []Change{}, []string{}, []PhotoLink{}
+		if len(g.issues) > maxIssues {
+			g.issues = g.issues[:maxIssues]
+			it.Notes = append(it.Notes, "More rows of it have problems too. Fix these first and upload the sheet again to see the rest.")
+		}
 		slices.SortStableFunc(g.issues, func(a, b Issue) int { return a.Row - b.Row })
-		it.Issues, it.Action, it.Changes, it.Notes, it.Links = g.issues, ActionProblem, []Change{}, []string{}, []PhotoLink{}
+		it.Issues = g.issues
 	}
 	if it.Name == "" {
 		it.Name = it.Code
+	}
+	if len(it.Key) > 1000 { // a whole page pasted into the name: always a problem, never saved
+		it.Key, it.Name, it.Code = fmt.Sprintf("row:%d", it.Row), short(it.Name), short(it.Code)
 	}
 	return it
 }
@@ -690,7 +706,11 @@ func (p *importPlan) combos(g *importGroup, stored *Product) ([]Option, []combo)
 	var out []combo
 	rowOf := map[string]int{}
 	whole := true
+	tooMany := func(o Option) bool { return len(o.Values) > maxOptionValues }
 	for _, r := range g.rows {
+		if len(out) > maxVariants || slices.ContainsFunc(groups, tooMany) {
+			break // refused below, however many more there are
+		}
 		sets := [][]string{{}}
 		for i, at := range used {
 			c, title := r.options[at], groups[i].Name
@@ -755,7 +775,7 @@ func (p *importPlan) combos(g *importGroup, stored *Product) ([]Option, []combo)
 		return nil, nil
 	}
 	for i := range groups {
-		if len(groups[i].Values) > maxOptionValues {
+		if tooMany(groups[i]) {
 			g.add(g.rows[0].n, groups[i].Name, "one product can have up to %d choices of %s", maxOptionValues, strings.ToLower(groups[i].Name))
 			return nil, nil
 		}

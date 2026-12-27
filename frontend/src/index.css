@@ -9,4 +9,8 @@
   :where(.grid:not(.place-items-center)) {
     grid-template-columns: minmax(0, 1fr);
   }
+  /* Safari draws its own arrow next to ours */
+  summary::-webkit-details-marker {
+    display: none;
+  }
 }

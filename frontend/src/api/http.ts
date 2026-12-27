@@ -29,6 +29,12 @@ export const unanswered = (e: unknown) => e instanceof ApiError && (e.status ===
 
 const unreachable = () => new ApiError(0, 'Could not reach CartHedge. Check your connection and try again.');
 
+function tooMany(seconds: number) {
+  if (seconds <= 120) return 'Too many attempts, take a breath and retry in a minute.';
+  const wait = seconds < 5400 ? `${Math.ceil(seconds / 60)} minutes` : `${Math.ceil(seconds / 3600)} hours`;
+  return `You have reached the limit for now. Try again in ${wait}.`;
+}
+
 let refreshing: Promise<boolean> | null = null;
 
 async function refreshSellerToken(): Promise<boolean> {
@@ -120,7 +126,7 @@ async function send(path: string, opts: RequestOptions = {}): Promise<Response> 
     if (res.status === 403 && code === 'accountSuspended') useAuth.getState().clear();
     if (res.status === 403 && code === 'accountDeleted') useUi.getState().setAccountDeleted(true);
     if (res.status === 403 && code === 'readOnly') message = 'This is a read-only support view.';
-    if (res.status === 429 && code !== 'aiAllowanceUsed') message = 'Too many attempts, take a breath and retry in a minute.';
+    if (res.status === 429 && code !== 'aiAllowanceUsed') message = tooMany(Number(res.headers.get('retry-after')));
     throw new ApiError(res.status, message, code);
   }
   return res;

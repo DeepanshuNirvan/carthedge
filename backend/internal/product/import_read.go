@@ -277,9 +277,19 @@ type importGroup struct {
 	issues []Issue
 }
 
+// maxIssues is how many problems of one product are listed. With more than
+// that it is the same mistake on every row, and the first ones show it.
+const maxIssues = 50
+
 func (g *importGroup) add(row int, column, format string, args ...any) {
-	issue := Issue{Row: row, Column: column, Text: fmt.Sprintf(format, args...)}
-	if !slices.Contains(g.issues, issue) {
+	if len(g.issues) > maxIssues {
+		return
+	}
+	text := []rune(fmt.Sprintf(format, args...))
+	if len(text) > 500 { // a whole page pasted into the name
+		text = append(text[:500], '…')
+	}
+	if issue := (Issue{Row: row, Column: column, Text: string(text)}); !slices.Contains(g.issues, issue) {
 		g.issues = append(g.issues, issue)
 	}
 }
@@ -511,7 +521,8 @@ func short(s string) string {
 }
 
 // splitList is the several values of one cell: "S, M, L". A cell that is
-// already one of the known values stays whole ("Red, white and blue").
+// already one of the known values stays whole ("Red, white and blue"). It stops
+// once there are more than a product can have: the caller refuses those.
 func splitList(text string, known func(string) (string, bool)) []string {
 	if known != nil {
 		if v, ok := known(text); ok {
@@ -522,7 +533,9 @@ func splitList(text string, known func(string) (string, bool)) []string {
 	for _, v := range strings.FieldsFunc(text, func(r rune) bool { return r == ',' || r == ';' || r == '|' || r == '\n' || r == '،' }) {
 		v = oneLine(v)
 		if v != "" && !slices.ContainsFunc(out, func(x string) bool { return strings.EqualFold(x, v) }) {
-			out = append(out, v)
+			if out = append(out, v); len(out) > maxVariants {
+				break
+			}
 		}
 	}
 	return out
@@ -571,6 +584,7 @@ func linksOf(text string) (links []string, bad string) {
 	for _, start := range []string{"http://", "https://", "/uploads/"} {
 		text = strings.ReplaceAll(strings.ReplaceAll(text, ","+start, " "+start), ";"+start, " "+start)
 	}
+	seen := map[string]bool{}
 	for _, l := range strings.FieldsFunc(text, func(r rune) bool { return unicode.IsSpace(r) || r == '|' }) {
 		if l = strings.Trim(l, ",;"); l == "" {
 			continue
@@ -578,7 +592,8 @@ func linksOf(text string) (links []string, bad string) {
 		if !strings.HasPrefix(l, "https://") && !strings.HasPrefix(l, "http://") && !strings.HasPrefix(l, "/uploads/") || len(l) > 2000 {
 			return nil, short(l)
 		}
-		if !slices.Contains(links, l) {
+		if !seen[l] {
+			seen[l] = true
 			links = append(links, l)
 		}
 	}

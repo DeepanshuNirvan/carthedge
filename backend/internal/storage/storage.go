@@ -2,8 +2,10 @@ package storage
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -54,7 +56,18 @@ type localStore struct {
 	baseURL string
 }
 
+// minFree is left empty on the disk. On one server the database is on it too,
+// and a database with no room stops every shop.
+const minFree = 2 << 30
+
+// ErrFull means photos can't be taken right now; the text is for the seller.
+var ErrFull = errors.New("photos can't be added right now. We are on it: try again later")
+
 func (s *localStore) Save(ctx context.Context, key, contentType string, r io.Reader) (string, error) {
+	if free, known := freeBytes(s.dir); known && free < minFree {
+		slog.Error("disk almost full: photo refused", "freeMB", free>>20, "dir", s.dir)
+		return "", ErrFull
+	}
 	path := filepath.Join(s.dir, filepath.FromSlash(key))
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return "", err

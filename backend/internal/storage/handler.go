@@ -1,6 +1,7 @@
 package storage
 
 import (
+	"errors"
 	"io"
 	"net/http"
 	"path"
@@ -94,6 +95,10 @@ func (h *Handler) accept(w http.ResponseWriter, r *http.Request, place func(*htt
 	}
 	key := folder + "/" + name + ext
 	url, err := h.store.Save(r.Context(), key, contentType, file)
+	if errors.Is(err, ErrFull) {
+		httpx.Err(w, http.StatusInsufficientStorage, err.Error())
+		return
+	}
 	if err != nil {
 		httpx.Err(w, http.StatusInternalServerError, "upload failed")
 		return

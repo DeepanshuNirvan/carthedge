@@ -1,10 +1,14 @@
 package product
 
 import (
+	"archive/zip"
+	"bytes"
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"carthedge/internal/secure"
 	"carthedge/internal/sheet"
@@ -204,6 +208,69 @@ func TestImportRefusesSheets(t *testing.T) {
 		if p, err := planSheet(c.data, catalog{}, false); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: got %v %v, want %q", name, p, err, c.want)
 		}
+	}
+}
+
+// Small files built to keep the server busy or eat its memory. Before the
+// limits each of these ran for minutes or took over a gigabyte.
+func TestImportSurvivesHostileSheets(t *testing.T) {
+	xlsx := func(tabs int, cells, shared string) []byte {
+		var buf bytes.Buffer
+		zw := zip.NewWriter(&buf)
+		for name, v := range map[string]string{
+			"xl/workbook.xml":            `<workbook><sheets>` + strings.Repeat(`<sheet name="a" id="r1"/>`, tabs) + `</sheets></workbook>`,
+			"xl/_rels/workbook.xml.rels": `<Relationships><Relationship Id="r1" Target="worksheets/sheet1.xml"/></Relationships>`,
+			"xl/sharedStrings.xml":       `<sst><si><t>` + shared + `</t></si></sst>`,
+			"xl/worksheets/sheet1.xml":   `<worksheet><sheetData><row><c t="str"><v>Name</v></c><c t="str"><v>Price</v></c></row>` + cells + `</worksheet>`,
+		} {
+			w, _ := zw.Create(name)
+			w.Write([]byte(v))
+		}
+		zw.Close()
+		return buf.Bytes()
+	}
+	csv := func(head string, n int, row func(i int) string) []byte {
+		var b strings.Builder
+		b.WriteString(head + "\n")
+		for i := range n {
+			b.WriteString(row(i) + "\n")
+		}
+		return []byte(b.String())
+	}
+	ones := strings.Repeat(`<row>`+strings.Repeat(`<c><v>1</v></c>`, 60)+`</row>`, 9000)
+	for name, c := range map[string]struct {
+		data []byte
+		want string // in the refusal, or in the first problem
+	}{
+		"one tab listed 2000 times": {xlsx(2000, ones+`</sheetData>`, ""), "more than 50 tabs"},
+		"one tab listed 50 times":   {xlsx(50, ones+`</sheetData>`, ""), "too big"},
+		"one long text everywhere":  {xlsx(1, strings.Repeat(`<row>`+strings.Repeat(`<c t="s"><v>0</v></c>`, 90)+`</row>`, 9000)+`</sheetData>`, strings.Repeat("x ", 5<<20)), "too big"},
+		"merged ten thousand times": {xlsx(1, strings.Repeat(`<row><c><v>1</v></c><c><v>2</v></c></row>`, 9000)+`</sheetData>`+strings.Repeat(`<mergeCell ref="A2:A9000"/>`, 10_000), ""), "too big"},
+		"every cell wrong": {csv("Name,Category,Price,Old price,MRP,Stock,Size,HSN", 9000, func(i int) string {
+			return strings.ReplaceAll("K,c#,p#,o#,m#,s#,#,h#", "#", fmt.Sprint(i))
+		}), "says something else"},
+		"nine thousand sizes":     {csv("Name,Price,Size,Colour", 9000, func(i int) string { return fmt.Sprintf("K,10,s%d,c%d", i, i) }), "up to 30 choices"},
+		"400,000 sizes in a cell": {csv("Name,Price,Size", 1, func(int) string { return `K,10,"` + manyRows(400_000) + `"` }), "more than 100 versions"},
+		"a name of 3 MB":          {csv("Name,Price", 1, func(int) string { return strings.Repeat("n", 3<<20) + ",10" }), "Keep it under 200"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			start := time.Now()
+			p, err := planSheet(c.data, catalog{}, false)
+			got := fmt.Sprint(err)
+			if err == nil {
+				got = issues(p.Items[0])
+				if answer, _ := json.Marshal(p); len(answer) > 100_000 || len(p.Items[0].Issues) > maxIssues {
+					t.Errorf("the answer is %d bytes, %d problems", len(answer), len(p.Items[0].Issues))
+				}
+			}
+			if !strings.Contains(got, c.want) {
+				t.Errorf("got %q, want %q", short(got), c.want)
+			}
+			if took := time.Since(start); took > 20*time.Second {
+				t.Errorf("took %v", took)
+			}
+		})
 	}
 }
 

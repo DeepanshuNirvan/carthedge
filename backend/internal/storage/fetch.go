@@ -30,6 +30,12 @@ func (h *Handler) Fetch(w http.ResponseWriter, r *http.Request) {
 	if !httpx.Bind(w, r, &in) {
 		return
 	}
+	select { // each holds a whole photo in memory
+	case fetching <- struct{}{}:
+		defer func() { <-fetching }()
+	case <-r.Context().Done():
+		return
+	}
 	data, contentType, err := fetchPhoto(r.Context(), publicOnly, in.URL)
 	if err != nil {
 		httpx.Err(w, http.StatusUnprocessableEntity, err.Error())
@@ -40,6 +46,8 @@ func (h *Handler) Fetch(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Write(data)
 }
+
+var fetching = make(chan struct{}, 6)
 
 var publicOnly = photoClient(func(_, address string, _ syscall.RawConn) error {
 	at, err := netip.ParseAddrPort(address)

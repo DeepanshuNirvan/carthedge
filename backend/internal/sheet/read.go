@@ -61,8 +61,12 @@ type Tab struct {
 }
 
 const (
-	maxPart = 24 << 20 // one file inside the .xlsx, unpacked: a zip bomb stops here
-	maxCols = 100
+	maxUnpacked = 24 << 20 // all the tabs and texts of one .xlsx, unpacked: a zip bomb stops here
+	maxSmall    = 4 << 20  // its list of tabs, its links and its styles, each
+	maxText     = 16 << 20 // what all the cells say, together
+	maxTabs     = 50
+	maxTime     = 10 * time.Second // the longest honest sheet takes one: this is millions of empty cells
+	maxCols     = 100
 	// MaxRows is the most filled rows one tab can have.
 	MaxRows = 10_000
 )
@@ -70,6 +74,7 @@ const (
 var (
 	errUnreadable = errors.New("this file could not be read. Upload an Excel file (.xlsx) or a CSV file")
 	errTooBig     = errors.New("this sheet is too big. Split it into smaller sheets and upload them one by one")
+	errTabs       = fmt.Errorf("this file has more than %d tabs. Keep the one with your list, delete the others and upload it again", maxTabs)
 	errTooMany    = fmt.Errorf("this sheet has more than %d filled rows. Split it into smaller sheets", MaxRows)
 )
 
@@ -295,7 +300,11 @@ func readXLSX(data []byte) ([]Tab, error) {
 	if err := decodePart(parts["xl/styles.xml"], &styles); err != nil {
 		return nil, err
 	}
-	shared, err := sharedStrings(parts["xl/sharedstrings.xml"])
+	if len(book.Sheets) > maxTabs {
+		return nil, errTabs
+	}
+	m := &meter{unpacked: maxUnpacked, text: maxText, until: time.Now().Add(maxTime)}
+	shared, err := sharedStrings(parts["xl/sharedstrings.xml"], m)
 	if err != nil {
 		return nil, err
 	}
@@ -324,7 +333,7 @@ func readXLSX(data []byte) ([]Tab, error) {
 			if f == nil || !strings.Contains(strings.ToLower(target), "worksheets/") {
 				break // a chart sheet
 			}
-			rows, err := readTab(f, shared, formats)
+			rows, err := readTab(f, shared, formats, m)
 			if err != nil {
 				return nil, err
 			}
@@ -338,26 +347,35 @@ func readXLSX(data []byte) ([]Tab, error) {
 	return tabs, nil
 }
 
+// meter is what one file may still cost. Every tab counts against the same
+// two numbers, because a small file can list one tab a thousand times, or put
+// one long text in a million cells.
+type meter struct {
+	unpacked, text int
+	until          time.Time
+}
+
 // capped fails instead of ending early: half a sheet must never look whole.
 type capped struct {
-	r    io.Reader
-	left int
+	r     io.Reader
+	left  *int
+	until time.Time
 }
 
 func (c *capped) Read(p []byte) (int, error) {
 	n, err := c.r.Read(p)
-	if c.left -= n; c.left < 0 {
+	if *c.left -= n; *c.left < 0 || time.Now().After(c.until) {
 		return 0, errTooBig
 	}
 	return n, err
 }
 
-func openPart(f *zip.File) (*xml.Decoder, func(), error) {
+func openPart(f *zip.File, left *int, until time.Time) (*xml.Decoder, func(), error) {
 	rc, err := f.Open()
 	if err != nil {
 		return nil, nil, errUnreadable
 	}
-	return xml.NewDecoder(&capped{r: rc, left: maxPart}), func() { rc.Close() }, nil
+	return xml.NewDecoder(&capped{r: rc, left: left, until: until}), func() { rc.Close() }, nil
 }
 
 func partError(err error) error {
@@ -372,7 +390,8 @@ func decodePart(f *zip.File, into any) error {
 	if f == nil {
 		return nil
 	}
-	dec, done, err := openPart(f)
+	left := maxSmall
+	dec, done, err := openPart(f, &left, time.Now().Add(maxTime))
 	if err != nil {
 		return err
 	}
@@ -417,11 +436,11 @@ func unescape(s string) string {
 	})
 }
 
-func sharedStrings(f *zip.File) ([]string, error) {
+func sharedStrings(f *zip.File, m *meter) ([]string, error) {
 	if f == nil {
 		return nil, nil
 	}
-	dec, done, err := openPart(f)
+	dec, done, err := openPart(f, &m.unpacked, m.until)
 	if err != nil {
 		return nil, err
 	}
@@ -440,7 +459,7 @@ func sharedStrings(f *zip.File) ([]string, error) {
 			if err := dec.DecodeElement(&x, &el); err != nil {
 				return nil, partError(err)
 			}
-			out = append(out, x.text())
+			out = append(out, clean(x.text()))
 		}
 	}
 }
@@ -506,7 +525,7 @@ func (c xCell) read(shared []string, formats []format) Cell {
 		if err != nil || i < 0 || i >= len(shared) {
 			return out
 		}
-		out.Text = shared[i]
+		return Cell{Text: shared[i]} // cleaned once, however many cells use it
 	case "inlineStr":
 		out.Text = c.Is.text()
 	case "str":
@@ -585,8 +604,8 @@ func rowOf(ref string) int {
 
 const maxRowNumber = 1_048_576
 
-func readTab(f *zip.File, shared []string, formats []format) ([]Row, error) {
-	dec, done, err := openPart(f)
+func readTab(f *zip.File, shared []string, formats []format, m *meter) ([]Row, error) {
+	dec, done, err := openPart(f, &m.unpacked, m.until)
 	if err != nil {
 		return nil, err
 	}
@@ -641,6 +660,9 @@ func readTab(f *zip.File, shared []string, formats []format) ([]Row, error) {
 					return nil, partError(err)
 				}
 				if cell := c.read(shared, formats); cell.Text != "" {
+					if m.text -= len(cell.Text); m.text < 0 {
+						return nil, errTooBig
+					}
 					for len(row.Cells) <= col {
 						row.Cells = append(row.Cells, Cell{})
 					}
@@ -652,8 +674,11 @@ func readTab(f *zip.File, shared []string, formats []format) ([]Row, error) {
 				}
 				for _, a := range el.Attr {
 					if a.Name.Local == "ref" {
-						fillMerged(rows, a.Value)
+						fillMerged(rows, a.Value, m)
 					}
+				}
+				if m.text < 0 {
+					return nil, errTooBig
 				}
 			}
 		case xml.EndElement:
@@ -669,7 +694,7 @@ func readTab(f *zip.File, shared []string, formats []format) ([]Row, error) {
 
 // fillMerged copies a cell merged down several rows into each of them: that is
 // what the seller sees. Only rows with something else in them are filled.
-func fillMerged(rows []Row, ref string) {
+func fillMerged(rows []Row, ref string, m *meter) {
 	from, to, ok := strings.Cut(ref, ":")
 	if !ok {
 		return
@@ -685,7 +710,8 @@ func fillMerged(rows []Row, ref string) {
 	top := rows[i].At(col)
 	top.Joined = true
 	rows[i].Cells[col].Joined = true
-	for i++; i < len(rows) && rows[i].N <= last; i++ {
+	for i++; i < len(rows) && rows[i].N <= last && m.text >= 0; i++ {
+		m.text -= len(top.Text)
 		for len(rows[i].Cells) <= col {
 			rows[i].Cells = append(rows[i].Cells, Cell{})
 		}

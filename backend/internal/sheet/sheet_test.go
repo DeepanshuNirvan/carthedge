@@ -122,7 +122,7 @@ func TestReadCSV(t *testing.T) {
 }
 
 func TestReadRefuses(t *testing.T) {
-	bomb := book(t, `<sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>`+strings.Repeat("a", maxPart+10)+`</t></is></c></row></sheetData>`, nil)
+	bomb := book(t, `<sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>`+strings.Repeat("a", maxUnpacked+10)+`</t></is></c></row></sheetData>`, nil)
 	if len(bomb) > 1<<20 {
 		t.Fatalf("the test bomb should pack small, is %d", len(bomb))
 	}

@@ -1,7 +1,10 @@
 package storage
 
 import (
+	"bytes"
 	"context"
+	"io"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -11,6 +14,29 @@ import (
 	"strings"
 	"testing"
 )
+
+type fullStore struct{ Store }
+
+func (fullStore) Save(context.Context, string, string, io.Reader) (string, error) { return "", ErrFull }
+
+// A full disk is said in words a seller understands, not as "upload failed".
+func TestUploadSaysTheDiskIsFull(t *testing.T) {
+	var body bytes.Buffer
+	form := multipart.NewWriter(&body)
+	part, _ := form.CreateFormFile("file", "a.png")
+	part.Write([]byte(png))
+	form.Close()
+	r := httptest.NewRequest(http.MethodPost, "/", &body)
+	r.Header.Set("Content-Type", form.FormDataContentType())
+	w := httptest.NewRecorder()
+	NewHandler(fullStore{}).Upload(w, r)
+	if w.Code != http.StatusInsufficientStorage || !strings.Contains(w.Body.String(), "try again later") {
+		t.Errorf("%d %s", w.Code, w.Body)
+	}
+	if free, known := freeBytes(t.TempDir()); known && free == 0 {
+		t.Error("a disk that can be written to has no room")
+	}
+}
 
 const png = "\x89PNG\x0D\x0A\x1A\x0A rest of a photo"
 
