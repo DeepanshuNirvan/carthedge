@@ -5,9 +5,8 @@ import { Link } from 'react-router-dom';
 import { features } from '@/strings/marketing';
 import { cn } from '@/lib/cn';
 import { Tilt } from '@/ui/Tilt';
-import { Reveal, RevealGroup, RevealItem, SectionHead } from '../Section';
+import { Reveal, RevealGroup, RevealItem, Section, SectionHead } from '../Section';
 import { deskPreviews } from './DeskPreviews';
-import { scrollToSection } from '../useLenis';
 
 const ease = [0.16, 1, 0.3, 1] as const;
 const desks = features.desks;
@@ -30,14 +29,14 @@ export function FeaturesBento() {
 
   // Open a desk from anywhere (chip, arrow key, "Next"). The new desk starts at its
   // sample, so if the reader is already below the top of the stage, bring them back up
-  // to it (through Lenis, or the glide undoes it); a stage already in view stays put.
+  // to it; a stage already in view stays put.
   // On phones the capsule rail also slides to centre the new chip.
   const open = (i: number) => {
     setActive(i);
     const stage = top.current;
     // "above the top" = higher than its nav clearance (scroll-mt-24)
     if (stage && stage.getBoundingClientRect().top < parseFloat(getComputedStyle(stage).scrollMarginTop) - 1) {
-      scrollToSection(stage, !!reduced);
+      stage.scrollIntoView();
     }
     const chip = tabs.current[i];
     const strip = rail.current;
@@ -69,7 +68,7 @@ export function FeaturesBento() {
   };
 
   return (
-    <section id="features" className="relative mx-auto w-full max-w-6xl px-5 py-12 sm:px-8 sm:py-20">
+    <Section id="features">
       <SectionHead title={features.title} sub={features.sub} />
 
       <Reveal>
@@ -122,9 +121,9 @@ export function FeaturesBento() {
               <AnimatePresence mode="wait" initial={false}>
                 <motion.div
                   key={desk.key}
-                  initial={reduced ? false : { opacity: 0, y: 16, filter: 'blur(6px)' }}
-                  animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
-                  exit={reduced ? undefined : { opacity: 0, y: -10, filter: 'blur(4px)', transition: { duration: 0.18 } }}
+                  initial={reduced ? false : { opacity: 0, y: 16 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={reduced ? undefined : { opacity: 0, y: -10, transition: { duration: 0.18 } }}
                   transition={{ duration: 0.45, ease }}
                   className="flex w-full justify-center"
                 >
@@ -174,9 +173,9 @@ export function FeaturesBento() {
       </Reveal>
 
       {/* what is being built next: bulbs hung but not yet lit */}
-      <div className="mt-14 border-t pt-8">
+      <div className="mt-10 border-t pt-8">
         <h3 className="text-base font-semibold tracking-snug text-hi">{features.roadmapTitle}</h3>
-        <RevealGroup className="mt-6 grid gap-x-10 gap-y-7 sm:grid-cols-2 lg:grid-cols-3">
+        <RevealGroup className="mt-5 grid gap-x-10 gap-y-7 sm:grid-cols-2 lg:grid-cols-3">
           {features.roadmap.map((r) => (
             <RevealItem key={r.title}>
               <div className="flex items-center gap-2.5">
@@ -188,6 +187,6 @@ export function FeaturesBento() {
           ))}
         </RevealGroup>
       </div>
-    </section>
+    </Section>
   );
 }

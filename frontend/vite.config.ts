@@ -29,7 +29,6 @@ export default defineConfig({
             // ~150 KB of recharts just to get React
             if (/[\\/]node_modules[\\/](react|react-dom|scheduler)[\\/]/.test(id)) return 'react';
             if (id.includes('recharts') || id.includes('d3-')) return 'charts';
-            if (id.includes('lenis')) return 'scroll';
             if (id.includes('framer-motion')) return 'motion';
           }
         },

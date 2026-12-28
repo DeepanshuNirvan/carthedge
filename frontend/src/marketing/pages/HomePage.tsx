@@ -1,5 +1,4 @@
 import { Seo } from '@/lib/seo';
-import { useLenis } from '../useLenis';
 import { MarketingBackground } from '../MarketingBackground';
 import { MarketingNav } from '../MarketingNav';
 import { Strand } from '../Strand';
@@ -23,7 +22,6 @@ import { FinalCta } from '../sections/FinalCta';
 // title and description match what the server injects for crawlers (internal/web);
 // the schema.org graph comes from there too, built from the live plans and FAQs
 export default function HomePage() {
-  useLenis();
   return (
     <div className="grain relative">
       <Seo

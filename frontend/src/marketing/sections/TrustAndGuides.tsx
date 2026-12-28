@@ -3,7 +3,7 @@ import { useInView } from 'framer-motion';
 import { Landmark, Lock, ShieldCheck } from 'lucide-react';
 import { guides, trust } from '@/strings/marketing';
 import { useSite } from '@/api/site';
-import { Reveal, SectionHead } from '../Section';
+import { Reveal, Section, SectionHead } from '../Section';
 import { FaqList } from '../FaqList';
 
 const trustIcons = [Landmark, Lock, ShieldCheck];
@@ -33,14 +33,14 @@ export function Steps({ items }: { items: { title: string; copy: string }[] }) {
 export function Guides() {
   const faqs = useSite().data?.faqs ?? guides.faqs;
   return (
-    <section id="guides" className="relative mx-auto w-full max-w-6xl px-5 py-12 sm:px-8 sm:py-20">
+    <Section id="guides">
       <SectionHead title={guides.title} />
       <Steps items={guides.steps} />
 
-      <div className="mt-24 grid gap-12 lg:grid-cols-[0.85fr_1.15fr] lg:gap-16">
+      <div className="mt-14 grid gap-8 lg:mt-16 lg:grid-cols-[0.85fr_1.15fr] lg:gap-16">
         <Reveal>
           <h3 className="text-d3 font-semibold text-hi">{guides.faqTitle}</h3>
-          <div className="mt-8 flex flex-col gap-5">
+          <div className="mt-6 flex flex-col gap-5">
             <p className="text-sm font-medium text-low">{trust.title}</p>
             {trust.points.map((point, i) => {
               const Icon = trustIcons[i];
@@ -63,6 +63,6 @@ export function Guides() {
           <FaqList faqs={faqs} />
         </Reveal>
       </div>
-    </section>
+    </Section>
   );
 }

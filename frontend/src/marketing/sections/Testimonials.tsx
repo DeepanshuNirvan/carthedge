@@ -3,7 +3,7 @@ import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { testimonials } from '@/strings/marketing';
 import { useSite } from '@/api/site';
 import { cn } from '@/lib/cn';
-import { Reveal } from '../Section';
+import { Reveal, Section } from '../Section';
 
 /** One voice at a time, large; the bulbs are the pager. */
 export function Testimonials() {
@@ -24,10 +24,9 @@ export function Testimonials() {
   if (!t) return null;
 
   return (
-    <section
+    <Section
       id="stories"
       aria-label={testimonials.title}
-      className="relative mx-auto w-full max-w-6xl px-5 py-12 sm:px-8 sm:py-20"
       onPointerEnter={() => setPaused(true)}
       onPointerLeave={() => setPaused(false)}
     >
@@ -36,9 +35,9 @@ export function Testimonials() {
           <AnimatePresence mode="wait">
             <motion.figure
               key={t.name}
-              initial={reduced ? false : { opacity: 0, y: 14, filter: 'blur(6px)' }}
-              animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
-              exit={{ opacity: 0, y: -10, filter: 'blur(4px)' }}
+              initial={reduced ? false : { opacity: 0, y: 14 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -10 }}
               transition={{ duration: 0.55, ease: [0.16, 1, 0.3, 1] }}
             >
               <blockquote className="max-w-[30ch] text-quote font-medium text-hi">
@@ -73,6 +72,6 @@ export function Testimonials() {
           </div>
         )}
       </Reveal>
-    </section>
+    </Section>
   );
 }

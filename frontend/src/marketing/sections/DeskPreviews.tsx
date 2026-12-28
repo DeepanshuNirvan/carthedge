@@ -267,7 +267,7 @@ function OrdersPreview() {
             initial={{ opacity: 0, y: -10, scale: 0.96 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             transition={{ type: 'spring', stiffness: 380, damping: 30 }}
-            className="glass-nav absolute -right-2 -top-5 flex items-center gap-2 rounded-full py-1.5 pl-2 pr-3.5 text-caption sm:-right-5"
+            className="panel absolute -right-2 -top-5 flex items-center gap-2 rounded-full py-1.5 pl-2 pr-3.5 text-caption sm:-right-5"
             aria-hidden
           >
             <span className="flex size-6 items-center justify-center rounded-full bg-bulb/18 text-gold-ink">

@@ -4,7 +4,7 @@ import { BookOpen, MessageCircle } from 'lucide-react';
 import { voice } from '@/strings/marketing';
 import { Tabs } from '@/ui/Tabs';
 import { Switch } from '@/ui/Switch';
-import { Reveal, RevealGroup, RevealItem, SectionHead } from '../Section';
+import { Reveal, RevealGroup, RevealItem, Section, SectionHead } from '../Section';
 
 type Tone = keyof typeof voice.replies;
 type Address = 'aap' | 'tum';
@@ -33,7 +33,7 @@ export function Voice() {
   const reply = `${voice.replies[tone][address]}${emoji ? ` ${voice.emoji[tone]}` : ''}`;
 
   return (
-    <section id="voice" className="relative mx-auto w-full max-w-6xl px-5 py-12 sm:px-8 sm:py-20">
+    <Section id="voice">
       <SectionHead title={voice.title} sub={voice.sub} />
 
       <Reveal>
@@ -122,7 +122,7 @@ export function Voice() {
       </Reveal>
 
       {/* everything else it learns from the seller, said as a ledger */}
-      <RevealGroup className="mt-12 grid gap-x-10 gap-y-7 border-t pt-10 sm:grid-cols-2 lg:grid-cols-3">
+      <RevealGroup className="mt-10 grid gap-x-10 gap-y-7 border-t pt-8 sm:grid-cols-2 lg:grid-cols-3">
         {voice.teach.map((t) => (
           <RevealItem key={t.title}>
             <h3 className="text-base font-semibold tracking-snug text-hi">{t.title}</h3>
@@ -130,6 +130,6 @@ export function Voice() {
           </RevealItem>
         ))}
       </RevealGroup>
-    </section>
+    </Section>
   );
 }

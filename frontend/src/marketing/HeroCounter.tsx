@@ -2,12 +2,11 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   AnimatePresence,
   motion,
+  useInView,
   useMotionValue,
   useReducedMotion,
-  useScroll,
   useSpring,
   useTransform,
-  type MotionValue,
 } from 'framer-motion';
 import { Check, Clock3, Instagram } from 'lucide-react';
 import { counter } from '@/strings/marketing';
@@ -27,20 +26,9 @@ const msgAt = [1, 3, 4, 6, 7]; // step at which each message appears
 
 const o = counter.order;
 
-function Pane({
-  children,
-  className,
-  y,
-}: {
-  children: ReactNode;
-  className?: string;
-  y?: MotionValue<number>;
-}) {
-  return (
-    <motion.div style={y ? { y } : undefined} className={cn('glass sheen flex flex-col rounded-xl', className)}>
-      {children}
-    </motion.div>
-  );
+// glass in looks only: nothing but the plain ground sits behind these, so blurring it would cost frames and show nothing
+function Pane({ children, className }: { children: ReactNode; className?: string }) {
+  return <div className={cn('glass sheen flex flex-col rounded-xl glass-still', className)}>{children}</div>;
 }
 
 function PaneHead({ icon, title, meta }: { icon: ReactNode; title: string; meta: string }) {
@@ -94,18 +82,14 @@ export function HeroCounter() {
   const reduced = useReducedMotion();
   const [step, setStep] = useState(reduced ? FINAL : 0);
   const root = useRef<HTMLDivElement>(null);
+  const inView = useInView(root);
 
+  // the loop rests while the reader is further down the page
   useEffect(() => {
-    if (reduced) return;
+    if (reduced || !inView) return;
     const t = setTimeout(() => setStep((s) => (s + 1) % (FINAL + 1)), HOLD[step]);
     return () => clearTimeout(t);
-  }, [step, reduced]);
-
-  // micro-parallax: the three panes drift at different depths as the hero scrolls away
-  const { scrollYProgress } = useScroll({ target: root, offset: ['start end', 'end start'] });
-  const yA = useTransform(scrollYProgress, [0.3, 1], [0, -18]);
-  const yB = useTransform(scrollYProgress, [0.3, 1], [0, -46]);
-  const yC = useTransform(scrollYProgress, [0.3, 1], [0, -30]);
+  }, [step, reduced, inView]);
 
   // the counter leans a few degrees toward the pointer, like an object on a table
   const mx = useMotionValue(0);
@@ -180,7 +164,7 @@ export function HeroCounter() {
         className="grid gap-3 [transform-style:preserve-3d] sm:gap-4 lg:grid-cols-[1.15fr_1fr_0.85fr]"
       >
         {/* A: the DM */}
-        <Pane y={reduced ? undefined : yA} className="h-[23rem] overflow-hidden">
+        <Pane className="h-[23rem] overflow-hidden">
           <PaneHead
             icon={
               <span className="relative flex size-8 shrink-0 items-center justify-center rounded-full ig-mark text-note font-semibold text-white">
@@ -222,7 +206,7 @@ export function HeroCounter() {
         </Pane>
 
         {/* B: the summary CartHedge computed */}
-        <Pane y={reduced ? undefined : yB} className="z-10 shadow-float lg:-mt-3 lg:mb-3">
+        <Pane className="z-10 shadow-float lg:-mt-3 lg:mb-3">
           <PaneHead
             icon={
               <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-jade-500/14 text-jade-ink">
@@ -288,7 +272,7 @@ export function HeroCounter() {
         </Pane>
 
         {/* C: placed, with the seller's one tap */}
-        <Pane y={reduced ? undefined : yC} className="min-h-[15rem]">
+        <Pane className="min-h-[15rem]">
           <PaneHead
             icon={
               <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-gold-400/16 text-gold-ink">

@@ -1,12 +1,13 @@
 import { languages } from '@/strings/marketing';
-import { Reveal } from '../Section';
+import { Reveal, rhythm } from '../Section';
+import { cn } from '@/lib/cn';
 
 /** The page's one marquee: real buyer questions in the scripts they arrive in. */
 export function Languages() {
   const row = [...languages.lines, ...languages.lines];
   return (
-    <section aria-labelledby="languages-title" className="relative py-12 sm:py-20">
-      <Reveal className="mx-auto mb-10 w-full max-w-6xl px-5 sm:px-8">
+    <section aria-labelledby="languages-title" className={cn('relative', rhythm)}>
+      <Reveal className="mx-auto mb-7 w-full max-w-6xl px-5 sm:px-8">
         <h2 id="languages-title" className="max-w-[20ch] text-d3 font-semibold text-hi">
           {languages.title}
         </h2>

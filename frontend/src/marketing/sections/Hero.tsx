@@ -14,7 +14,7 @@ export function Hero() {
   return (
     <section
       id="product"
-      className="relative mx-auto flex min-h-[100dvh] w-full max-w-6xl flex-col justify-center px-5 pb-14 pt-[calc(8.5rem+env(safe-area-inset-top))] sm:px-8 lg:pt-32"
+      className="relative mx-auto flex min-h-[min(100dvh,60rem)] w-full max-w-6xl flex-col justify-center px-5 pb-8 pt-[calc(8.5rem+env(safe-area-inset-top))] sm:px-8 lg:pb-10 lg:pt-32"
     >
       <h1 className="text-hero font-semibold">
         {[hero.title, hero.titleAccent].map((line, i) => (
@@ -54,7 +54,7 @@ export function Hero() {
         initial={reduced ? false : { opacity: 0, y: 36 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 1.1, delay: 0.42, ease }}
-        className="mt-12 lg:mt-14"
+        className="mt-10 lg:mt-12"
       >
         <HeroCounter />
       </motion.div>

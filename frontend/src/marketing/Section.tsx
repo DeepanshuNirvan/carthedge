@@ -1,13 +1,12 @@
 import type { HTMLAttributes, ReactNode } from 'react';
 import { cn } from '@/lib/cn';
 
+/** The page's one vertical beat: 72px between blocks on a phone, 96 on a tablet, 112 on a desktop.
+ *  Every marketing section takes it from here, so the gaps cannot drift apart page by page. */
+export const rhythm = 'py-9 sm:py-12 lg:py-14';
+
 export function Section({ className, ...rest }: HTMLAttributes<HTMLElement>) {
-  return (
-    <section
-      className={cn('relative mx-auto w-full max-w-6xl px-5 py-12 sm:px-8 sm:py-20', className)}
-      {...rest}
-    />
-  );
+  return <section className={cn('relative mx-auto w-full max-w-6xl px-5 sm:px-8', rhythm, className)} {...rest} />;
 }
 
 /** A section's one message: the heading, and a short line under it when it earns one. */
@@ -15,7 +14,8 @@ export function SectionHead({
   title,
   sub,
   align = 'left',
-  className,
+  // the gap to the content below; a caller that needs another one replaces it whole
+  className = 'mb-7 sm:mb-9 lg:mb-10',
 }: {
   title: string;
   sub?: string;
@@ -25,7 +25,7 @@ export function SectionHead({
   return (
     <Reveal
       className={cn(
-        'mb-10 flex flex-col gap-4 sm:mb-14',
+        'flex flex-col gap-3 sm:gap-4',
         align === 'center' ? 'items-center text-center' : 'items-start',
         className,
       )}

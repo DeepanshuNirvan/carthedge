@@ -1,6 +1,6 @@
 /* CartHedge materials.
    Glass is reserved for things that float over content: navigation, tab bars,
-   sheets, menus, toasts, sticky headers and the marketing counter. Content
+   sheets, menus, toasts and sticky headers. Content
    sits on .panel, which is opaque and cheap and carries the same rim light,
    so the two read as one family. This follows iOS, which keeps glass for
    chrome; a page of blurred cards is decoration and costs real frames
@@ -47,6 +47,13 @@
   backdrop-filter: blur(var(--blur-lg)) saturate(var(--glass-sat)) brightness(var(--glass-bright));
   -webkit-backdrop-filter: blur(var(--blur-lg)) saturate(var(--glass-sat)) brightness(var(--glass-bright));
   box-shadow: var(--lens), var(--shadow-soft);
+}
+
+/* the same pane where only the plain ground sits behind it: there is nothing to
+   blur, and blurring it anyway costs frames on every scroll */
+.glass-still {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
 }
 
 /* a bar pinned to an edge: only the inner edge gets a line */
@@ -134,16 +141,37 @@
     rgb(var(--field) / var(--field-a));
 }
 
-/* ---------- marketing light: the lane's lamps, named so pages compose them ----------
-   Every pool is anchored to an edge like a lamp just out of frame. */
-.lane-wash {
-  background: radial-gradient(110% 55% at 50% -8%, rgb(var(--bulb) / 0.13), transparent 62%);
+/* ---------- marketing light ----------
+   One still picture: a stall lamp just off the right edge, the wash from the
+   strand overhead, and shade gathering at the edges. One layer, so scrolling
+   over it costs nothing. */
+.marketing-light {
+  background:
+    radial-gradient(42vw 48vh at 100% 62%, rgb(var(--bulb) / calc(0.16 * var(--lamp-a))), transparent 72%),
+    radial-gradient(110% 66vh at 50% -10vh, rgb(var(--bulb) / 0.13), transparent 62%),
+    radial-gradient(140% 100% at 50% 30%, transparent 55%, rgb(var(--ink-950) / var(--edge-shade-a)) 100%),
+    rgb(var(--bg));
 }
-.lane-vignette {
-  background: radial-gradient(140% 100% at 50% 30%, transparent 55%, rgb(var(--ink-950) / 0.22) 100%);
+
+/* depth on scroll: a piece slides by its own --drift while it crosses the screen.
+   The browser runs it with the scroll itself, no script; where that is not
+   supported, or motion is reduced, the piece simply stays put. */
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .drift {
+      animation: drift linear both;
+      animation-timeline: view();
+      will-change: translate;
+    }
+  }
 }
-.lamp-warm {
-  background: radial-gradient(55% 48% at 100% 62%, rgb(var(--bulb) / 0.2), transparent 72%);
+@keyframes drift {
+  from {
+    translate: 0 var(--drift);
+  }
+  to {
+    translate: 0 calc(var(--drift) * -1);
+  }
 }
 
 /* Instagram's own avatar ring colours, for the sample DMs */
@@ -214,7 +242,7 @@
 
 /* ---------- film grain: fixed layer, never on scrolling content ---------- */
 .grain > main section[id] {
-  scroll-margin-top: 96px;
+  scroll-margin-top: 64px;
 }
 
 /* ---------- accent ink (was a gradient; emphasis now comes from colour + weight) ---------- */

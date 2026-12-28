@@ -1,38 +1,10 @@
-import { motion, useReducedMotion, useScroll, useTransform } from 'framer-motion';
-
 /**
- * The lane at night (or by day): one warm wash falling from the strand
- * overhead, and lamps from the stalls either side. No floating blobs: every
- * light is anchored to an edge like a real lamp just out of frame.
- * The overhead wash drifts a few pixels with scroll. The side lamps trade
- * strength as the page goes by, as if walking past lit stalls, so no
- * stretch of the page goes flat. Opacity and transform only.
+ * The lane at night (or by day): warm light falling from the strand overhead and
+ * one stall lamp off the right edge. Painted once and never moved: a full-screen
+ * light that changes with scroll redraws the whole window on every frame, and
+ * everything blurred above it with it. As tall as the phone screen gets, so a
+ * collapsing address bar does not repaint it either.
  */
 export function MarketingBackground() {
-  const reduced = useReducedMotion();
-  const { scrollY, scrollYProgress } = useScroll();
-  const y = useTransform(scrollY, [0, 1200], [0, -60]);
-  // both stay low through the hero, which has the strand overhead, then take turns
-  const right = useTransform(scrollYProgress, [0, 0.07, 0.3, 0.55, 0.8, 1], [0.15, 1, 0.5, 1, 0.55, 0.9]);
-  const drift = useTransform(scrollYProgress, [0, 1], ['6vh', '-6vh']);
-
-  return (
-    <div aria-hidden className="pointer-events-none fixed inset-0 -z-10 overflow-hidden bg-bg">
-      <motion.div
-        style={reduced ? undefined : { y }}
-        className="absolute inset-x-0 top-0 h-[120vh] will-change-transform"
-      >
-        <div className="absolute inset-0 lane-wash" />
-      </motion.div>
-      <div className="absolute inset-0 lane-vignette" />
-      {/* the side lamps sit above the edge shading; --lamp-a dims them by day */}
-      <div className="absolute inset-0 opacity-[var(--lamp-a)]">
-        {/* a warm stall lamp off the right edge, lighting mid to low */}
-        <motion.div
-          style={reduced ? { opacity: 0.8 } : { opacity: right, y: drift }}
-          className="absolute inset-y-0 right-0 w-[75vw] lamp-warm"
-        />
-      </div>
-    </div>
-  );
+  return <div aria-hidden className="marketing-light pointer-events-none fixed inset-x-0 top-0 -z-10 h-lvh" />;
 }

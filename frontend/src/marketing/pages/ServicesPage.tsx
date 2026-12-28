@@ -8,8 +8,8 @@ import { Tilt } from '@/ui/Tilt';
 import { MarketingBackground } from '../MarketingBackground';
 import { MarketingNav } from '../MarketingNav';
 import { Footer } from '../Footer';
-import { FaqList } from '../FaqList';
-import { Reveal, RevealGroup, RevealItem, SectionHead } from '../Section';
+import { Reveal, RevealGroup, RevealItem, Section, SectionHead } from '../Section';
+import { FaqWithMore } from '../sections/FaqWithMore';
 import { ServiceChat } from '../sections/ServiceChat';
 import { Steps } from '../sections/TrustAndGuides';
 import { FinalCta } from '../sections/FinalCta';
@@ -17,7 +17,6 @@ import { FinalCta } from '../sections/FinalCta';
 const ease = [0.16, 1, 0.3, 1] as const;
 /** Signup opens already set to services, so the first screen a visitor sees matches this page. */
 const signup = '/app/register?sells=services';
-const section = 'relative mx-auto w-full max-w-6xl px-5 py-12 sm:px-8 sm:py-20';
 
 // title, description and the FAQ schema match what the server injects for
 // crawlers (internal/web servicesMeta); the questions are the ones rendered below
@@ -40,7 +39,7 @@ export default function ServicesPage() {
       <MarketingBackground />
       <MarketingNav />
       <main>
-        <section className="relative mx-auto w-full max-w-6xl px-5 pb-6 pt-[calc(8.5rem+env(safe-area-inset-top))] sm:px-8 lg:pt-36">
+        <section className="relative mx-auto w-full max-w-6xl px-5 pb-4 pt-[calc(8.5rem+env(safe-area-inset-top))] sm:px-8 lg:pt-36">
           <h1 className="max-w-[20ch] text-hero font-semibold">
             {[hero.title, hero.titleAccent].map((line, i) => (
               <span key={line} className="block overflow-hidden pb-1">
@@ -76,22 +75,22 @@ export default function ServicesPage() {
           <p className="mt-4 text-note text-low">{homeHero.trial}</p>
         </section>
 
-        <section id="demo" className={cn(section, 'scroll-mt-20')}>
+        <Section id="demo">
           <SectionHead title={demo.title} sub={demo.sub} />
           <Reveal>
             <ServiceChat />
           </Reveal>
-        </section>
+        </Section>
 
-        <section className={section}>
+        <Section>
           <SectionHead title={steps.title} />
           <Steps items={steps.items} />
-        </section>
+        </Section>
 
-        <section className={section}>
+        <Section>
           <SectionHead title={never.title} sub={never.sub} />
           {/* a ledger, not a row of cards: four plain promises under one rule */}
-          <RevealGroup className="grid gap-x-10 gap-y-8 border-t pt-10 sm:grid-cols-2">
+          <RevealGroup className="grid gap-x-10 gap-y-7 border-t pt-8 sm:grid-cols-2">
             {never.items.map((item) => (
               <RevealItem key={item.title}>
                 <h3 className="text-base font-semibold tracking-snug text-hi">{item.title}</h3>
@@ -99,25 +98,16 @@ export default function ServicesPage() {
               </RevealItem>
             ))}
           </RevealGroup>
-        </section>
+        </Section>
 
-        <section className={section}>
-          <Reveal className="grid gap-6 lg:grid-cols-[1fr_1.1fr] lg:gap-16">
+        <Section>
+          <Reveal className="grid gap-4 lg:grid-cols-[1fr_1.1fr] lg:gap-16">
             <h2 className="max-w-[18ch] text-d3 font-semibold text-hi">{fits.title}</h2>
             <p className="max-w-[58ch] text-base leading-relaxed text-mid sm:text-lg">{fits.copy}</p>
           </Reveal>
-        </section>
+        </Section>
 
-        <section className={section}>
-          <div className="grid gap-10 lg:grid-cols-[0.85fr_1.15fr] lg:gap-16">
-            <Reveal>
-              <h2 className="max-w-[16ch] text-d3 font-semibold text-hi">{faqTitle}</h2>
-            </Reveal>
-            <Reveal delay={0.08}>
-              <FaqList faqs={faqs} />
-            </Reveal>
-          </div>
-        </section>
+        <FaqWithMore title={faqTitle} faqs={faqs} here="/services" />
 
         <FinalCta title={final.title} sub={final.sub} cta={final.cta} to={signup} />
       </main>

@@ -7,7 +7,7 @@ import { cn } from '@/lib/cn';
 import { initials } from '@/lib/initials';
 import { Tabs } from '@/ui/Tabs';
 import { Badge } from '@/ui/Badge';
-import { Reveal, SectionHead } from '../Section';
+import { Reveal, Section, SectionHead } from '../Section';
 
 const { demo } = services;
 type Trade = (typeof demo.trades)[number]['value'];
@@ -109,18 +109,18 @@ export function ServiceChat() {
 /** The home page's word on services: the same demo, and the way to the full page. */
 export function ServicesTeaser() {
   return (
-    <section id="services" className="relative mx-auto w-full max-w-6xl px-5 py-12 sm:px-8 sm:py-20">
+    <Section id="services">
       <SectionHead title={services.home.title} sub={services.home.sub} />
       <Reveal>
         <ServiceChat />
       </Reveal>
       <Link
         to="/services"
-        className="group mt-6 inline-flex min-h-11 items-center gap-1.5 text-copy font-semibold text-jade-ink underline-offset-4 hover:underline"
+        className="group mt-4 inline-flex min-h-11 items-center gap-1.5 text-copy font-semibold text-jade-ink underline-offset-4 hover:underline"
       >
         {services.home.link}
         <ArrowRight className="size-4 transition-transform duration-std ease-spring group-hover:translate-x-0.5" aria-hidden />
       </Link>
-    </section>
+    </Section>
   );
 }

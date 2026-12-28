@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { AnimatePresence, motion, useMotionValueEvent, useScroll } from 'framer-motion';
+import { AnimatePresence, motion } from 'framer-motion';
 import { Menu, X } from 'lucide-react';
 import { nav } from '@/strings/marketing';
 import { useSite } from '@/api/site';
@@ -12,9 +12,11 @@ import { ThemeToggle } from '@/ui/ThemeToggle';
 import { IconButton } from '@/ui/Button';
 import { Wordmark } from './Wordmark';
 import { SectionLink } from './SectionLink';
+import { useMarketingScroll } from './useMarketingScroll';
 
 /** A floating glass capsule. Transparent over the hero, frosted once the page moves under it. */
 export function MarketingNav() {
+  useMarketingScroll();
   const announcement = useSite().data?.site.announcement?.trim();
   const [scrolled, setScrolled] = useState(false);
   const [open, setOpen] = useState(false);
@@ -23,8 +25,12 @@ export function MarketingNav() {
   const wide = useMediaQuery('(min-width: 1024px)');
   useScrollLock(open && !wide);
 
-  const { scrollY } = useScroll();
-  useMotionValueEvent(scrollY, 'change', (v) => setScrolled(v > 20));
+  useEffect(() => {
+    const onScroll = () => setScrolled(window.scrollY > 20);
+    onScroll();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
 
   const linkCls =
     'relative isolate rounded-full px-3.5 py-2 text-ui font-medium text-mid transition-colors duration-micro hover:text-hi';
@@ -41,20 +47,20 @@ export function MarketingNav() {
   return (
     <header className="pointer-events-none fixed inset-x-0 top-0 z-50 flex flex-col items-center gap-2 px-3 [&>*]:pointer-events-auto pt-[calc(0.75rem+env(safe-area-inset-top))] sm:px-4">
       {/* set by CartHedge staff in the admin console; empty hides it */}
-      {/* folds away once the page moves, so it never sits on top of content */}
-      <AnimatePresence initial={false}>
-        {announcement && !scrolled && (
-          <motion.p
-            initial={{ opacity: 0, height: 0 }}
-            animate={{ opacity: 1, height: 'auto' }}
-            exit={{ opacity: 0, height: 0, marginBottom: -8 }}
-            transition={{ duration: 0.25, ease: [0.16, 1, 0.3, 1] }}
-            className="glass-nav line-clamp-2 max-w-3xl overflow-hidden rounded-full px-4 py-1.5 text-center text-xs font-medium leading-snug text-gold-ink"
-          >
-            {announcement}
-          </motion.p>
+      {/* folds away once the page moves, so it never sits on top of content. In CSS on purpose:
+          framer measures an auto height by calling window.scrollTo, which cuts off the scroll that folded it */}
+      <div
+        className={cn(
+          'glass-nav grid max-w-3xl overflow-hidden rounded-full transition-[grid-template-rows,opacity,margin] duration-std ease-enter',
+          announcement && !scrolled ? 'grid-rows-[1fr]' : '-mb-2 grid-rows-[0fr] opacity-0',
         )}
-      </AnimatePresence>
+      >
+        <div className="min-h-0">
+          <p className="px-4 py-1.5 text-center text-xs font-medium leading-snug text-gold-ink">
+            <span className="line-clamp-2">{announcement}</span>
+          </p>
+        </div>
+      </div>
       <nav
         aria-label="Main"
         className={cn(
@@ -98,8 +104,6 @@ export function MarketingNav() {
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.2 }}
-            // the page behind is locked: keep Lenis's wheel from scrolling it anyway
-            data-lenis-prevent
             className="glass-bar fixed inset-0 z-40 flex flex-col overflow-y-auto overscroll-contain pb-[calc(2rem+env(safe-area-inset-bottom))] pt-[calc(5.5rem+env(safe-area-inset-top))] lg:hidden"
           >
             <div className="flex flex-col px-6">

@@ -1,9 +1,9 @@
 import { useEffect, useRef } from 'react';
-import { animate, motion, useInView, useReducedMotion, useScroll, useTransform } from 'framer-motion';
+import { animate, motion, useInView, useReducedMotion } from 'framer-motion';
 import { Instagram, MessageCircle } from 'lucide-react';
 import { problem } from '@/strings/marketing';
 import { useSite } from '@/api/site';
-import { Reveal } from '../Section';
+import { Reveal, Section } from '../Section';
 
 function CountUp({ to }: { to: number }) {
   const ref = useRef<HTMLSpanElement>(null);
@@ -27,24 +27,16 @@ export function Problem() {
   // only numbers the owner entered in admin: an unsourced stat reads as made up
   const stats = useSite().data?.stats ?? [];
   const reduced = useReducedMotion();
-  const pileRef = useRef<HTMLDivElement>(null);
-  const { scrollYProgress } = useScroll({ target: pileRef, offset: ['start end', 'end start'] });
-  const drift = useTransform(scrollYProgress, [0, 1], [40, -40]);
 
   return (
-    <section
-      id="problem"
-      className="relative mx-auto w-full max-w-6xl px-5 pb-12 pt-10 sm:px-8 sm:pb-20 sm:pt-12"
-    >
-      <div className="grid items-center gap-14 lg:grid-cols-[1.05fr_0.95fr] lg:gap-16">
+    <Section id="problem">
+      <div className="grid items-center gap-10 lg:grid-cols-[1.05fr_0.95fr] lg:gap-16">
         <Reveal>
           <h2 className="max-w-[16ch] text-d2 font-semibold text-hi">{problem.title}</h2>
-          <p className="mt-6 max-w-[46ch] text-lg leading-relaxed text-mid">{problem.copy}</p>
+          <p className="mt-4 max-w-[46ch] text-lg leading-relaxed text-mid">{problem.copy}</p>
         </Reveal>
 
         <motion.div
-          ref={pileRef}
-          style={reduced ? undefined : { y: drift }}
           className="relative mx-auto flex w-full max-w-sm flex-col gap-2"
           initial={reduced ? false : 'hidden'}
           whileInView="shown"
@@ -64,7 +56,7 @@ export function Problem() {
                   transition: { type: 'spring', stiffness: 260, damping: 24 },
                 },
               }}
-              className="glass-nav sheen flex items-center gap-3 rounded-lg p-3"
+              className="glass-nav sheen flex items-center gap-3 rounded-lg p-3 glass-still"
               style={{ marginLeft: `${(i % 3) * 10}px`, marginRight: `${((i + 1) % 3) * 8}px` }}
             >
               {/* a phone number wrote on WhatsApp, a handle on Instagram */}
@@ -91,7 +83,7 @@ export function Problem() {
 
       {/* the cost, said as sentences rather than a row of big numbers */}
       {stats.length > 0 && (
-        <ul className="mt-16 grid gap-x-10 gap-y-4 border-t pt-8 md:grid-cols-3">
+        <ul className="mt-12 grid gap-x-10 gap-y-4 border-t pt-8 md:grid-cols-3">
           {stats.map((stat, i) => (
             <Reveal key={stat.label} delay={i * 0.06}>
               <li className="text-title leading-relaxed text-mid">
@@ -105,6 +97,6 @@ export function Problem() {
           ))}
         </ul>
       )}
-    </section>
+    </Section>
   );
 }

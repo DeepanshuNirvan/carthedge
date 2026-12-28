@@ -87,8 +87,8 @@ spacing:
   page-x-phone: "16px"
   page-x: "24px"
   card-pad: "20px"
-  section-y-phone: "80px"
-  section-y: "96px"
+  section-y-phone: "72px"
+  section-y: "112px"
 components:
   button-primary:
     backgroundColor: "{colors.jade}"
@@ -219,7 +219,7 @@ A cool-neutral ground lit by two signal hues: jade for what is settled, bulb-gol
 
 ## Layout
 
-The seller app and console content column fills the width beside the sidebar (no centred cap, which left side voids on wide screens), with 16px gutters on phones and 24px from sm up. Pages whose content is naturally narrow split into two columns from xl (Settings, Insights) instead of capping. It clears a bottom glass tab bar on phones (6.75rem plus the safe area) and uses a sidebar from lg up. Marketing sections are centred at max-w-6xl (72rem) with 20px/32px gutters and 64px/80px vertical padding (about 160px between blocks on desktop). The pinned order journey centres itself in the viewport, so the sections either side of it drop their adjoining padding from md up. Section heads are left-aligned by default.
+The seller app and console content column fills the width beside the sidebar (no centred cap, which left side voids on wide screens), with 16px gutters on phones and 24px from sm up. Pages whose content is naturally narrow split into two columns from xl (Settings, Insights) instead of capping. It clears a bottom glass tab bar on phones (6.75rem plus the safe area) and uses a sidebar from lg up. Marketing sections are centred at max-w-6xl (72rem) with 20px/32px gutters. The distance between two sections is one value everywhere: 72px on phones, 96px on tablets, 112px on desktop, half of it on each side (`rhythm` in `marketing/Section.tsx`); never set a section's own vertical padding. The pinned order journey holds only the board's own height in the middle of the screen, so its neighbours keep that same distance; below 768px wide or 600px tall it is a plain list. Section heads are left-aligned by default.
 
 Page headers stack on phones, and their actions grow to full width so nothing gets squeezed. Horizontal chip and card rails scroll without a visible bar and contain overscroll. Touch targets are 44px on touch and 40px where a cursor can aim (IconButton and tabs). Fields use 16px text below sm so iOS does not zoom.
 
@@ -239,7 +239,7 @@ The system is layered. Depth comes from three materials plus a cool ambient shad
 - **Glow / Glow-gold** (`0 18px 40px -18px` jade-500 or gold-400 at 55%): a lit pane casts light downward like a lamp.
 
 ### Named Rules
-**The Chrome-Only Glass Rule.** Glass (`.glass`, `.glass-nav`, `.glass-bar`) is for floating chrome: nav, tab bars, sheets, menus, toasts, sticky headers and the hero counter. Content cards are opaque panels. A card uses glass only when it floats over imagery. The floating desktop header in the app and console adds `.glass-float` (thinner fill `--glass-clear-a`, lit top edge, sheen ring) so the lamp strand reads through it; below `lg` it stays a plain edge bar.
+**The Chrome-Only Glass Rule.** Glass (`.glass`, `.glass-nav`, `.glass-bar`) is for floating chrome: nav, tab bars, sheets, menus, toasts and sticky headers. Content cards are opaque panels, on the landing page too: a blur is repainted on every frame of a scroll. The hero counter keeps the glass look without the blur (`.glass-still`). A card uses glass only when it floats over imagery. The floating desktop header in the app and console adds `.glass-float` (thinner fill `--glass-clear-a`, lit top edge, sheen ring) so the lamp strand reads through it; below `lg` it stays a plain edge bar.
 
 **The Lift-Is-A-Target Rule.** Only cards that are themselves a click target get the pointer-lit jade spotlight edge and the 2px lift.
 
@@ -287,11 +287,13 @@ Thick glass-nav material with sheen and the Float shadow, at a 28px radius. On p
 - **Bulb:** a circle on bulb-off. When lit, it turns gold with a 3px halo and a downward light cast. When done, it turns jade with a halo.
 - **BulbString:** a short sagging wire with hung bulbs. Unlit, it marks empty or waiting states, such as an empty list or lane.
 - **LaneGround:** a fixed ground with nine lit lamps on a two-sag wire (`LampStrand`), warm fall-off, and a jade and gold reflection pool. The same `LampStrand` hangs across the top of the landing page. Hovering or tapping a lamp swells the bulb and its halo.
-- **Side lamps (landing):** two edge-anchored lights, warm from the right (mid to low) and jade low on the left, that trade strength with scroll like walking past lit stalls. Opacity only; `--lamp-a` dims them by day.
+- **Side lamps (landing):** two edge-anchored lights, warm from the right (mid to low) and jade low on the left, painted once on a single still layer (`.marketing-light`) that the page scrolls over. `--lamp-a` dims them by day.
 - **Typing dots:** three bulbs taking turns, used only for "assistant is replying".
 
 ### Motion
 Exponential ease-out throughout: enter is `cubic-bezier(0.16,1,0.3,1)` and spring is `cubic-bezier(0.22,1,0.36,1)`. Durations are 140ms (micro), 260ms (standard), 520ms (expressive) and 760ms (cinematic). Sheets and pills use physical springs. Under reduced motion, every animation collapses. The hero renders its final state and the sticky order journey becomes a plain list.
+
+**The Native Scroll Rule.** The browser scrolls the page, never a script: no smooth-scroll library, no wheel or touch listener that is not passive. Depth on scroll is the CSS `.drift` class (a view timeline, still where unsupported). Do not animate `height: auto` with framer-motion on anything that opens or folds because of scrolling: it calls `window.scrollTo` to measure, which stops the scroll in progress.
 
 ## Do's and Don'ts
 

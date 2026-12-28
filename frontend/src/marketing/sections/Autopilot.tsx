@@ -4,7 +4,7 @@ import { Bell, ClipboardCheck, Hand, MessageCircleReply, ScanText, ShieldCheck, 
 import { autopilot } from '@/strings/marketing';
 import { cn } from '@/lib/cn';
 import { Switch } from '@/ui/Switch';
-import { Reveal, SectionHead } from '../Section';
+import { Reveal, Section, SectionHead } from '../Section';
 
 const icons = {
   reply: MessageCircleReply,
@@ -91,7 +91,7 @@ export function Autopilot() {
   );
 
   return (
-    <section id="autopilot" className="relative mx-auto w-full max-w-6xl px-5 py-12 sm:px-8 sm:py-20 md:pb-0">
+    <Section id="autopilot">
       <SectionHead title={autopilot.title} sub={autopilot.sub} />
 
       <Reveal>
@@ -150,6 +150,6 @@ export function Autopilot() {
           </div>
         </div>
       </Reveal>
-    </section>
+    </Section>
   );
 }

@@ -20,14 +20,14 @@ export default function LegalPage({ doc }: { doc: LegalDocId }) {
       <Seo title={seoTitle} description={description} path={path} />
       <MarketingBackground />
       <MarketingNav />
-      <main className="mx-auto w-full max-w-5xl px-5 pb-12 pt-[calc(8.5rem+env(safe-area-inset-top))] sm:px-8 sm:pb-24">
+      <main className="mx-auto w-full max-w-5xl px-5 pb-10 pt-[calc(8.5rem+env(safe-area-inset-top))] sm:px-8 lg:pb-14">
         <header className="max-w-[68ch]">
           <h1 className="text-d2 font-semibold text-hi">{title}</h1>
           <p className="mt-4 text-lg leading-relaxed text-mid">{intro}</p>
           <p className="mt-3 text-ui text-low">Last updated {updated}</p>
         </header>
 
-        <div className="mt-12 grid gap-10 lg:grid-cols-[13rem_1fr] lg:gap-14">
+        <div className="mt-9 grid gap-10 lg:grid-cols-[13rem_1fr] lg:gap-14">
           <nav aria-label="Contents" className="hidden lg:block">
             <ol className="sticky top-28 flex flex-col gap-1 border-l text-ui">
               {sections.map((section) => (
@@ -48,10 +48,10 @@ export default function LegalPage({ doc }: { doc: LegalDocId }) {
               <section
                 key={section.heading}
                 id={slug(section.heading)}
-                className={i > 0 ? 'mt-10 scroll-mt-28 border-t pt-10' : 'scroll-mt-28'}
+                className={i > 0 ? 'mt-8 scroll-mt-28 border-t pt-8' : 'scroll-mt-28'}
               >
                 <h2 className="text-d4 font-semibold text-hi">{section.heading}</h2>
-                <div className="mt-4 grid gap-4">
+                <div className="mt-3 grid gap-3">
                   {section.body.map((para) => (
                     <p key={para} className="text-title leading-relaxed text-mid">
                       {para.replace(CONTACT, email)}

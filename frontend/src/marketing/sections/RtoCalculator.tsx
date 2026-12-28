@@ -3,7 +3,7 @@ import { motion, useSpring, useTransform } from 'framer-motion';
 import { calculator } from '@/strings/marketing';
 import { formatPaise } from '@/lib/money';
 import { usePriceList } from '@/api/plans';
-import { Reveal } from '../Section';
+import { Reveal, Section } from '../Section';
 
 const CARTHEDGE_RTO = 8; // refusal rate assumed after COD confirmation
 const GROWTH_FALLBACK_PAISE = 176882; // ₹1,499 + 18% GST, while the live price list loads
@@ -79,7 +79,7 @@ export function RtoCalculator() {
   const maxBar = Math.max(lossNow, 1);
 
   return (
-    <section id="calculator" className="relative mx-auto w-full max-w-4xl px-5 py-12 sm:px-8 sm:py-20">
+    <Section id="calculator">
       <Reveal className="mb-8">
         <h2 className="text-d3 font-semibold text-hi">{calculator.title}</h2>
         <p className="mt-3 max-w-[52ch] text-base leading-relaxed text-mid">{calculator.sub}</p>
@@ -134,6 +134,6 @@ export function RtoCalculator() {
           </div>
         </div>
       </Reveal>
-    </section>
+    </Section>
   );
 }

@@ -1,19 +1,15 @@
 import { useEffect, useState } from 'react';
-import { motion, useReducedMotion, useScroll, useSpring } from 'framer-motion';
 import { strand } from '@/strings/marketing';
 import { cn } from '@/lib/cn';
 
 /**
  * The page's strand of lights, hung down the left margin on wide screens.
  * One bulb per stop of the story; a bulb lights once you have reached its
- * section and the current one carries the warm light. The wire fills with
- * scroll. It is navigation, not decoration: every bulb is a link. Only the
+ * section and the current one carries the warm light. The wire fills down to
+ * the bulb you have reached. It is navigation, not decoration: every bulb is a link. Only the
  * bulbs take the pointer: the labels lie over the page's left column on a laptop.
  */
 export function Strand() {
-  const reduced = useReducedMotion();
-  const { scrollYProgress } = useScroll();
-  const fill = useSpring(scrollYProgress, { stiffness: 140, damping: 30, mass: 0.4 });
   const [reached, setReached] = useState(-1);
 
   useEffect(() => {
@@ -41,10 +37,10 @@ export function Strand() {
       <div className="relative flex flex-col items-start gap-7 py-1">
         {/* the wire: a dim strand, and the lit length riding on top of it */}
         <span aria-hidden className="absolute bottom-2 left-[4.5px] top-2 w-px bg-wire/15" />
-        <motion.span
+        <span
           aria-hidden
-          style={{ scaleY: reduced ? 1 : fill }}
-          className="absolute bottom-2 left-[4.5px] top-2 w-px origin-top bg-bulb/60"
+          style={{ transform: `scaleY(${Math.max(reached, 0) / (strand.length - 1)})` }}
+          className="absolute bottom-2 left-[4.5px] top-2 w-px origin-top bg-bulb/60 transition-transform duration-expr ease-enter"
         />
         {strand.map((s, i) => {
           const lit = i <= reached;
@@ -59,7 +55,7 @@ export function Strand() {
               <span
                 className={cn(
                   'whitespace-nowrap text-note font-medium transition-[opacity,transform,color] duration-std ease-enter',
-                  'glass-nav rounded-full px-2.5 py-1',
+                  'panel rounded-full px-2.5 py-1',
                   now ? 'text-hi opacity-0 2xl:opacity-100' : 'text-low opacity-0 -translate-x-1',
                   'group-hover:translate-x-0 group-hover:opacity-100 group-focus-visible:opacity-100',
                 )}

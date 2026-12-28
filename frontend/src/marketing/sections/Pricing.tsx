@@ -11,7 +11,7 @@ import { Skeleton } from '@/ui/Skeleton';
 import { Tilt } from '@/ui/Tilt';
 import { packValidity } from '@/lib/packs';
 import { cn } from '@/lib/cn';
-import { Reveal, SectionHead } from '../Section';
+import { Reveal, Section, SectionHead } from '../Section';
 
 // live prices from GET /api/v1/plans (before GST); static fallback keeps the page whole offline
 const fallback: PriceList = {
@@ -45,7 +45,7 @@ function Replaces() {
   const ref = useRef<HTMLParagraphElement>(null);
   const inView = useInView(ref, { once: true, margin: '-80px' });
   return (
-    <Reveal className="mb-10 sm:mb-12">
+    <Reveal className="mb-8 lg:mb-10">
       <p ref={ref} className="max-w-[60ch] text-base leading-relaxed text-mid sm:text-lg">
         <span className="font-medium text-hi">{pricing.replacesLead} </span>
         {pricing.replaces.map((r, i) => (
@@ -81,12 +81,12 @@ export function Pricing() {
   );
 
   return (
-    <section id="pricing" className="relative mx-auto w-full max-w-6xl px-5 py-12 sm:px-8 sm:py-20">
-      <SectionHead title={pricing.title} sub={pricing.sub} className="mb-6 sm:mb-8" />
+    <Section id="pricing">
+      <SectionHead title={pricing.title} sub={pricing.sub} className="mb-5" />
       <Replaces />
 
       <Reveal>
-        <div className="glass sheen overflow-hidden rounded-xl">
+        <div className="panel overflow-hidden rounded-xl">
           {isLoading && !data ? (
             <div className={cn('grid gap-px', columnsFor(4))}>
               {Array.from({ length: 4 }, (_, i) => (
@@ -210,6 +210,6 @@ export function Pricing() {
           </div>
         </div>
       </Reveal>
-    </section>
+    </Section>
   );
 }

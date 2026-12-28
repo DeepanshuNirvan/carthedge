@@ -1,6 +1,5 @@
 import { Link } from 'react-router-dom';
 import { motion, useReducedMotion } from 'framer-motion';
-import { ArrowUpRight } from 'lucide-react';
 import { Seo } from '@/lib/seo';
 import { hero as homeHero } from '@/strings/marketing';
 import solutions from '@/strings/solutions.json';
@@ -10,8 +9,8 @@ import { Tilt } from '@/ui/Tilt';
 import { MarketingBackground } from '../MarketingBackground';
 import { MarketingNav } from '../MarketingNav';
 import { Footer } from '../Footer';
-import { FaqList } from '../FaqList';
-import { Reveal, RevealGroup, RevealItem, SectionHead } from '../Section';
+import { Reveal, RevealGroup, RevealItem, Section, SectionHead } from '../Section';
+import { FaqWithMore } from '../sections/FaqWithMore';
 import { Steps } from '../sections/TrustAndGuides';
 import { FinalCta } from '../sections/FinalCta';
 
@@ -32,7 +31,6 @@ type Solution = {
 const solutionPages = solutions.pages as Solution[];
 
 const ease = [0.16, 1, 0.3, 1] as const;
-const section = 'relative mx-auto w-full max-w-6xl px-5 py-12 sm:px-8 sm:py-20';
 
 // One page per search phrase sellers type. Title, description and FAQ schema
 // match what the server injects for crawlers (internal/web solutionMeta), both
@@ -40,10 +38,6 @@ const section = 'relative mx-auto w-full max-w-6xl px-5 py-12 sm:px-8 sm:py-20';
 export default function SolutionPage({ slug }: { slug: string }) {
   const page = solutionPages.find((p) => p.slug === slug)!;
   const reduced = useReducedMotion();
-  const related = [
-    ...solutionPages.filter((p) => p.slug !== page.slug).map((p) => ({ href: `/${p.slug}`, label: p.label })),
-    { href: '/services', label: 'For service businesses' },
-  ];
 
   return (
     <div className="grain relative">
@@ -60,7 +54,7 @@ export default function SolutionPage({ slug }: { slug: string }) {
       <MarketingBackground />
       <MarketingNav />
       <main>
-        <section className="relative mx-auto w-full max-w-6xl px-5 pb-6 pt-[calc(8.5rem+env(safe-area-inset-top))] sm:px-8 lg:pt-36">
+        <section className="relative mx-auto w-full max-w-6xl px-5 pb-4 pt-[calc(8.5rem+env(safe-area-inset-top))] sm:px-8 lg:pt-36">
           <h1 className="max-w-[20ch] text-hero font-semibold">
             {[page.hero.title, page.hero.titleAccent].map((line, i) => (
               <span key={line} className="block overflow-hidden pb-1">
@@ -92,9 +86,9 @@ export default function SolutionPage({ slug }: { slug: string }) {
         </section>
 
         {page.sections.map((block) => (
-          <section key={block.title} className={section}>
+          <Section key={block.title}>
             {block.kind === 'text' ? (
-              <Reveal className="grid gap-6 lg:grid-cols-[1fr_1.1fr] lg:gap-16">
+              <Reveal className="grid gap-4 lg:grid-cols-[1fr_1.1fr] lg:gap-16">
                 <h2 className="max-w-[18ch] text-d3 font-semibold text-hi">{block.title}</h2>
                 <p className="max-w-[58ch] text-base leading-relaxed text-mid sm:text-lg">{block.copy}</p>
               </Reveal>
@@ -105,7 +99,7 @@ export default function SolutionPage({ slug }: { slug: string }) {
                   <Steps items={block.items} />
                 ) : (
                   // a ledger, not a row of cards: plain promises under one rule
-                  <RevealGroup className="grid gap-x-10 gap-y-8 border-t pt-10 sm:grid-cols-2">
+                  <RevealGroup className="grid gap-x-10 gap-y-7 border-t pt-8 sm:grid-cols-2">
                     {block.items.map((item) => (
                       <RevealItem key={item.title}>
                         <h3 className="text-base font-semibold tracking-snug text-hi">{item.title}</h3>
@@ -116,38 +110,10 @@ export default function SolutionPage({ slug }: { slug: string }) {
                 )}
               </>
             )}
-          </section>
+          </Section>
         ))}
 
-        <section className={section}>
-          <div className="grid gap-10 lg:grid-cols-[0.85fr_1.15fr] lg:gap-16">
-            <Reveal>
-              <h2 className="max-w-[16ch] text-d3 font-semibold text-hi">{solutions.faqTitle}</h2>
-            </Reveal>
-            <Reveal delay={0.08}>
-              <FaqList faqs={page.faqs} />
-            </Reveal>
-          </div>
-        </section>
-
-        <section className={section}>
-          <nav aria-label={solutions.relatedTitle} className="grid gap-6 border-t pt-10 lg:grid-cols-[0.85fr_1.15fr] lg:gap-16">
-            <h2 className="text-base font-semibold tracking-snug text-hi">{solutions.relatedTitle}</h2>
-            <ul className="flex flex-col">
-              {related.map((r) => (
-                <li key={r.href} className="flex border-b last:border-b-0">
-                  <Link
-                    to={r.href}
-                    className="group flex min-h-12 flex-1 items-center justify-between gap-4 text-copy text-mid transition-colors hover:text-hi"
-                  >
-                    {r.label}
-                    <ArrowUpRight className="size-4 text-low transition-colors group-hover:text-jade-ink" aria-hidden />
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          </nav>
-        </section>
+        <FaqWithMore title={solutions.faqTitle} faqs={page.faqs} here={`/${page.slug}`} />
 
         <FinalCta />
       </main>
