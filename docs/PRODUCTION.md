@@ -335,7 +335,7 @@ The UPI path is a real NPCI `upi://pay` intent with `am` (amount) and `tr` (orde
 - **What you must do:** create a Meta app with the WhatsApp product, complete **business verification**, and pass **app review** for `whatsapp_business_messaging`. Budget **2–4 weeks**. Start it the same week you start DLT.
 - **Free for testing:** Meta gives every app a **free test phone number** and lets you message up to **5 verified test recipients** with no cost and no review. The entire integration can be built and demoed on this.
 - **Open source:** none that is legitimate. Unofficial libraries that drive WhatsApp Web (`whatsapp-web.js`, Baileys) exist and **will get seller numbers banned** — they violate WhatsApp's terms. Do not ship them. This is a hard line.
-- **Env:** `META_APP_ID`, `META_APP_SECRET`, `META_VERIFY_TOKEN`, `META_GRAPH_VERSION`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_TOKEN` (CartHedge's own number), `WHATSAPP_SELLER_CHANNEL` (off until sellers can connect WhatsApp; see [WHATSAPP-INSTAGRAM-GO-LIVE.md](WHATSAPP-INSTAGRAM-GO-LIVE.md)).
+- **Env:** `META_APP_ID`, `META_APP_SECRET`, `META_VERIFY_TOKEN`, `META_GRAPH_VERSION`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_TOKEN` (CartHedge's own number), `WHATSAPP_SELLER_CHANNEL` (`on` since 31 Dec 2026: sellers connect their own number), with `META_WA_CONFIG_ID`, `META_WA_SOLUTION_ID`, `YCLOUD_API_KEY`, `YCLOUD_WEBHOOK_SECRET`, `WHATSAPP_MAX_SELLERS` (see [YCLOUD-SETUP.md](YCLOUD-SETUP.md)).
 
 ### 8.5 Instagram — DM capture
 

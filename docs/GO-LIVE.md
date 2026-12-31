@@ -9,6 +9,14 @@ This file has two halves:
 
 Tick the boxes as you go. Items marked **🔴 today** are live problems on `carthedge.in` right now, not launch prep.
 
+### Status on 31 Dec 2026: WhatsApp works on sellers' own numbers
+
+- [x] First real number connected on live through Meta's popup and YCloud; Settings shows "Connected · CartHedge pays Meta".
+- [x] The assistant's replies arrive on WhatsApp (owner's test).
+- [ ] Still to test on it: the assistant going quiet after a hand-typed reply, a full order, one real broadcast (A0c point 4), disconnect and reconnect.
+
+Seller steps and traps: [YCLOUD-SETUP.md](YCLOUD-SETUP.md). The WhatsApp lines in the 8 Nov status below are history.
+
 ### Status on 8 Nov 2026 (after Meta approval)
 
 Checked on the Meta dashboard, the live site and the production database (read-only):
@@ -145,7 +153,7 @@ Full steps: [WHATSAPP-INSTAGRAM-GO-LIVE.md](WHATSAPP-INSTAGRAM-GO-LIVE.md) → "
 - [ ] Create and get approved the three templates, **names and placeholder order exactly**: `carthedge_code` (Authentication, copy-code button), `order_update` (Utility: `Order update from {{1}}: {{2}}`), `seller_alert` (Utility: `CartHedge alert: {{1}} / {{2}} / Open it here: {{3}}`), language `en`.
 - [ ] Create a **System User** token with `whatsapp_business_messaging` (never-expiring), add a payment method to the WhatsApp account (auth/utility messages are charged: about ₹0.115 each in India).
 - [ ] **Register the number with Cloud API** (API only; WhatsApp Manager cannot do it, and an unregistered number sends nothing): `POST https://graph.facebook.com/v25.0/<PHONE_NUMBER_ID>/register` with `{"messaging_product":"whatsapp","pin":"<6 digits>"}` and the System User token. The PIN becomes the number's two-step PIN; keep it in the password manager. Max 10 tries per 72 h.
-- [ ] Render env: `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_TOKEN` (both or neither — boot checks). Leave `WHATSAPP_SELLER_CHANNEL` off until Phase 2.
+- [ ] Render env: `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_TOKEN` (both or neither — boot checks). `WHATSAPP_SELLER_CHANNEL=on` since phase 2 went live (31 Dec 2026).
 - [ ] Test: sign up a seller with your own phone; place a buyer order on your store; check the code and the order update arrive.
 
 ### A4. Instagram: Meta app review (approved)

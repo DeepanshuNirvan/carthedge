@@ -297,6 +297,8 @@ Nothing here is per-seller configuration on your side. One app, one webhook, one
 
 Be honest with yourself about this: **Instagram is the channel small Indian sellers will actually connect.** WhatsApp Cloud API asks them to give up the number they run their business on. Build and sell Instagram first; treat WhatsApp as the upgrade for sellers big enough to have a second number.
 
+> **Out of date since 31 December 2026:** sellers now connect WhatsApp through Embedded Signup and keep the WhatsApp Business app on the same number. See [YCLOUD-SETUP.md](YCLOUD-SETUP.md). The two paragraphs around this note describe the old state.
+
 There is also a constraint on your side: onboarding sellers' own WhatsApp Business Accounts through your app properly requires **WhatsApp Embedded Signup**, which needs Meta *Tech Provider* status and Advanced Access. The current OAuth code uses the plain Facebook login dialog, which works for a seller who **already has** a WABA but does not create one for them.
 
 #### G. Two gaps in the current code, worth knowing before real sellers arrive

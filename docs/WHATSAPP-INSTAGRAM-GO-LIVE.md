@@ -26,6 +26,8 @@ Related files: [META-SETUP-STATUS.md](META-SETUP-STATUS.md) (what was clicked in
 
 So a small seller costs CartHedge roughly ₹15 a month in WhatsApp fees and a busy one roughly ₹650 through YCloud (₹150 and ₹1,360 through Gupshup; section 4). Plans need a WhatsApp allowance and offer credits so a heavy seller can never cost more than they pay.
 
+> **Update, 31 December 2026: sellers' own WhatsApp is live and working.** The first real number was connected on carthedge.in through Meta's popup and YCloud (CartHedge's own store). Settings shows "Connected · CartHedge pays Meta", and the owner messaged the number and got the assistant's replies on WhatsApp. So phase 2 below is switched on, and the "assisted WhatsApp" table in Phase 1 no longer describes live. WhatsApp offers are still off (`OFFERS_ENABLED`). Screens and traps: [YCLOUD-SETUP.md](YCLOUD-SETUP.md).
+
 **Order of work:**
 
 1. Production basics first (section 8). Real domain, a paid always-on server, database in the same region, paid AI key. Without these, nothing below works reliably.
@@ -36,7 +38,7 @@ So a small seller costs CartHedge roughly ₹15 a month in WhatsApp fees and a b
 
 ---
 
-## Phase 1 (live in code since 4 Oct 2026): Instagram automatic, WhatsApp assisted
+## Phase 1 (4 Oct to Dec 2026, replaced by phase 2): Instagram automatic, WhatsApp assisted
 
 Owner decision, 4 Oct 2026: launch without sellers connecting WhatsApp. CartHedge is still a Tech Provider (Instagram needs it), but requests no WhatsApp permissions, signs no partner and builds no WhatsApp onboarding yet. Everything below phase 2 in this file stays the plan for later.
 
@@ -106,7 +108,7 @@ Until step 6 is done, production sends nothing (codes are never written to logs)
 
 **What it costs CartHedge**: ₹0.115 + GST per message (authentication and utility). A storefront order is about 4 to 5 messages (code, placed or COD confirm, shipped, delivered, sometimes paid) ≈ ₹0.60 + GST. Orders from an Instagram chat are told on that chat, free. Seller alerts cost the same per message; web push and email alerts are free, so suggest sellers keep WhatsApp alerts for what is urgent.
 
-**Turning on phase 2 (sellers connect their own WhatsApp).** The code is split so this is additive:
+**Turning on phase 2 (sellers connect their own WhatsApp). Done, live since 31 Dec 2026.** The steps as planned:
 
 1. Do sections 4A and 5 (partner, WhatsApp App Review, Embedded Signup configuration).
 2. Build section 6 items 1 to 5 and 7 to 10.

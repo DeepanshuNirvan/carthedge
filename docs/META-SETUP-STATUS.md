@@ -45,7 +45,7 @@ What was missing was not code — it was:
 
 Items 1–3 are now **fixed and live**. Item 4 is the only thing blocking you, and only you can do it.
 
-**WhatsApp is a completely separate track and is not started.** See section 8.
+**WhatsApp was a separate track and is now live (31 Dec 2026).** Sellers connect their own number and CartHedge pays Meta through YCloud. See [YCLOUD-SETUP.md](YCLOUD-SETUP.md); section 8 is the August view.
 
 ---
 
@@ -586,7 +586,9 @@ Expect **3–10 working days**, and budget for one rejection.
 
 ---
 
-## 8. WhatsApp — why it is not connected
+## 8. WhatsApp — why it was not connected (August 2026)
+
+> **Out of date since 31 December 2026.** WhatsApp works on sellers' own numbers through YCloud, with Coexistence and no card for the seller. Nothing below describes the product today; use [YCLOUD-SETUP.md](YCLOUD-SETUP.md).
 
 This is the question you asked, and the honest answer is: **WhatsApp was never started, and
 it is a much bigger job than Instagram.**

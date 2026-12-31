@@ -6,13 +6,44 @@ Background and the reasons for this route: [WHATSAPP-INSTAGRAM-GO-LIVE.md](WHATS
 
 ---
 
-## Status on 19 December 2026 (read this first)
+## Status on 31 December 2026: working (read this first)
+
+The first real number is connected on carthedge.in and the assistant's replies arrive on WhatsApp. Settings shows **Connected · CartHedge pays Meta**. The setup steps below are done; they are kept for the record.
+
+**Not tested yet on the real number:** the assistant going quiet after the seller replies by hand from the phone, a full order placed over WhatsApp, broadcasts and other offers (`OFFERS_ENABLED`), and disconnect then reconnect.
+
+### What the seller really sees (screens of 31 Dec 2026)
+
+Before starting: the number is active in the **WhatsApp Business** app (2.24.17 or newer), the phone is in hand, and the seller has a normal Facebook login. No Page, card or developer account.
+
+1. CartHedge → **Settings → Store → Connect WhatsApp**. Log in to Facebook if asked.
+2. "Seamlessly connect your account to Carthedge and YCloud" → **Continue** (accepts Meta's WhatsApp terms).
+3. "Add your WhatsApp phone number": leave "Create a new one", change **US +1 to IN +91**, type the number → **Next**. There is no separate "connect existing app" choice: Meta recognises the number by itself.
+4. "Verify your account details" shows the WhatsApp Business profile → **Next**. If Meta asks for an SMS or call code instead, stop: it is treating the number as new, not as a Business app number.
+5. "Business portfolio": pick the seller's own, or create one → **Next**.
+6. "Complete your business profile": name, country, website → **Next**. (Seen with a new portfolio.)
+7. "Import contacts and chat history" shows a **QR code**. On the phone, open the message from the official Facebook Business Account and tap **Connect** (or Menu/Settings → Account → Business Platform), choose whether to share history (CartHedge does not import it), and scan. "Use an access code instead" is under the QR code.
+8. Finish the popup and keep the CartHedge tab open until it says Connected.
+
+### Traps found
+
+| What you see | Cause and fix |
+|---|---|
+| The portfolio box is grey and locked | The number already sits in that portfolio as a "WhatsApp Business App" account. Business settings → Accounts → Messaging accounts → pick the account with **that number** → ⋯ → **Remove from business portfolio**, then start again. It was removed without a confirmation screen, so check the ID first. |
+| "This Meta Business Account owns the app" | Only CartHedge's own portfolio (`1253149296869307`). It can never connect as a seller, so CartHedge's store uses a second portfolio, `CartHedge Store` (`2979465812426501`). Other sellers never meet this. |
+| "You've reached the limit for business portfolios" | That Facebook login cannot create more. Use an existing portfolio. |
+
+Never remove messaging account `1838681260500701` from the Carthedge portfolio: it is the other WhatsApp account there, has the card on it, and is most likely CartHedge's own sending number.
+
+---
+
+## Setup record, 19 December 2026
 
 Done, checked in both dashboards:
 
 | Thing | Value |
 |---|---|
-| YCloud Tech Partner | **Approved**, Free plan, 0 / 20 channels. Menu is now **Partners** (not "Partner → Tech Partner") |
+| YCloud Tech Partner | **Approved**, Free plan, 20 channels (0 used on 19 Dec; first one connected 31 Dec). Menu is now **Partners** (not "Partner → Tech Partner") |
 | Meta partner solution | `CartHedge` with YCloud app `2892949377516980`, **Solution ID `1832922721304254`**, status **Active** (checked 20 Dec) |
 | YCloud → Partners → Self-Hosted Embedded Signup → Solution ID | `1832922721304254` saved |
 | Meta configuration | Template "WhatsApp Embedded Signup Configuration With 60 Expiration Token", **Configuration ID `1171510469079258`** (the manual wizard only offers "General", so the template is the way) |
@@ -21,7 +52,7 @@ Done, checked in both dashboards:
 
 Code (19 Dec): sellers only ever see "CartHedge pays" when the Solution ID is set; one WhatsApp number and one Instagram account can belong to one store only (checked before anything is billed, and a database rule under it); every paid plan includes WhatsApp (`waManaged`, migration 0021); a second route `/webhooks/ycloud` receives buyer messages from YCloud as well, in case Meta does not deliver a partner seller's messages to CartHedge's own webhook.
 
-**Left to do, in order:**
+**The steps that switched it on (done by 31 Dec):**
 
 1. ~~YCloud accepts the solution.~~ Done: Meta → Partner Solutions shows **Active** (20 Dec). Never click "Cancel request".
 2. **YCloud webhook** (5 minutes):
@@ -231,7 +262,7 @@ If something fails:
 | Connected, but the buyer's message never reaches CartHedge | This is the one part never proven: receiving on CartHedge's own webhook when only the partner may send. Check Render logs for `/webhooks/meta`, then ask YCloud (Part A question 6). The fix would be receiving through YCloud's webhook instead, which is new code. |
 | Assistant's reply does not arrive | Check the YCloud balance, then Render logs for `ycloud request failed`. |
 
-This path has been built and unit-tested but **never run against real Meta or YCloud**. Expect the first connection to surface something.
+This path ran against real Meta and YCloud for the first time on 31 Dec 2026 and works. The current screens and the traps found are at the top of this file; where Part E differs, the top wins.
 
 ---
 

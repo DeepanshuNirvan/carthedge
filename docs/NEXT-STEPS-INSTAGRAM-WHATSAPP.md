@@ -2,12 +2,14 @@
 
 Written 10 October 2026. This is the to-do list. The background, prices and sources are in [WHATSAPP-INSTAGRAM-GO-LIVE.md](WHATSAPP-INSTAGRAM-GO-LIVE.md) (checked 4 Oct 2026). What was already clicked in Meta is in [META-SETUP-STATUS.md](META-SETUP-STATUS.md). I re-checked Meta's App Review and Tech Provider pages today and nothing has changed since 4 Oct.
 
+> **Update, 31 December 2026: sellers' own WhatsApp is live and working.** The first real number was connected on carthedge.in through Meta's popup and YCloud (CartHedge's own store). Settings shows "Connected · CartHedge pays Meta", and the owner messaged the number and got the assistant's replies on WhatsApp. Screens and traps: [YCLOUD-SETUP.md](YCLOUD-SETUP.md). The WhatsApp row below is updated; the rest of this file is the October plan.
+
 **Where things stand**
 
 | | Code | Meta setup | What a real seller gets today |
 |---|---|---|---|
 | Instagram | Done: login, token refresh, webhooks, the DM assistant, deauthorize and data-deletion callbacks | Business verification passed (1 Oct). Not done yet: become a Tech Provider, publish the app, URLs, webhook, testers, App Review | Nothing yet. Only test accounts can connect until App Review approves the app |
-| WhatsApp | Phase 1 done: CartHedge's own number sends codes, order updates and seller alerts | Phase 1 Meta steps (number plus 3 templates) not done. Phase 2 (sellers' own numbers) not started | The seller replies by hand from their WhatsApp Business app |
+| WhatsApp | Done: sellers' own numbers through YCloud (phase 2), and CartHedge's own number for codes, order updates and seller alerts (phase 1) | Phase 2 done and live 31 Dec 2026: Tech Provider, YCloud solution, signup configuration, webhooks | The seller connects their own number in Settings and the assistant replies on WhatsApp. CartHedge pays Meta |
 
 **IDs you will need:** Meta app `1701370170936187` · Instagram app `1761433421775292` · Business portfolio `1253149296869307` · YCloud partner app `2892949377516980` (confirm with YCloud).
 
