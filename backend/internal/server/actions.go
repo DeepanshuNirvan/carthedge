@@ -35,6 +35,7 @@ var actions = map[string]string{
 	"POST /api/v1/products/bulk":           "product.bulk",
 	"POST /api/v1/products/import":         "product.import",
 	"GET /api/v1/products/export":          "product.export",
+	"GET /api/v1/export":                   "data.export",
 	"PUT /api/v1/products/{id}":            "product.update",
 	"DELETE /api/v1/products/{id}":         "product.delete",
 	"PATCH /api/v1/products/{id}/stock":    "product.stock",

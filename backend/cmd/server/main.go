@@ -26,6 +26,7 @@ import (
 	"carthedge/internal/database"
 	"carthedge/internal/enquiry"
 	"carthedge/internal/events"
+	"carthedge/internal/export"
 	"carthedge/internal/invoice"
 	"carthedge/internal/jobs"
 	"carthedge/internal/link"
@@ -195,6 +196,7 @@ func main() {
 		Orders:     order.NewHandler(orderSvc),
 		Customers:  customer.NewHandler(customerSvc),
 		Enquiries:  enquiry.NewHandler(enquirySvc),
+		Export:     export.NewHandler(pool, customerSvc, orderSvc),
 		Analytics:  analytics.NewHandler(pool, rdb),
 		Broadcasts: broadcast.NewHandler(broadcastSvc),
 		Invoices:   invoice.NewHandler(pool),

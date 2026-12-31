@@ -8,6 +8,7 @@ import { useOrderBoard, useOrderList, useOrderMutations, useOrders } from '@/api
 import { useReturns } from '@/api/aftersale';
 import { useAccess } from '@/api/team';
 import { PageHeader } from '../shell/PageHeader';
+import { DownloadExcel } from '../exports/DownloadExcel';
 import { OrderDrawer } from './OrderDrawer';
 import { BulkBar, DroppedView, ReturnsView } from './OrdersExtras';
 import { toast } from '@/store/ui';
@@ -228,6 +229,20 @@ export default function OrdersPage() {
     }
   };
 
+  // the download follows what the board or list shows; the returns tab filters nothing
+  const byStatus = view === 'table' ? (statusFilter as OrderStatus | '') : '';
+  const listed = view === 'board' || view === 'table';
+  const downloadFilters = {
+    send: listed ? { search, status: byStatus, ...(payment === 'risk' ? { risk: 'true' } : { payment }) } : {},
+    words: listed
+      ? [
+          search && `“${search}”`,
+          byStatus && columnTitles[byStatus],
+          { cod: 'COD', prepaid: 'Prepaid', risk: 'COD at risk' }[payment],
+        ].filter((w): w is string => !!w)
+      : [],
+  };
+
   return (
     <>
       <PageHeader
@@ -268,6 +283,7 @@ export default function OrdersPage() {
                 </Select>
               </>
             )}
+            {view === 'dropped' ? <DownloadExcel key="leads" start="leads" /> : <DownloadExcel key="orders" start="orders" filters={downloadFilters} />}
             <Tabs
               tabs={[
                 { value: 'board', label: 'Board' },

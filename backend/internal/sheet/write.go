@@ -18,12 +18,15 @@ type Column struct {
 	Wrap     bool     // long text
 	Hint     string   // shown when a cell is picked
 	Choices  []string // offered as a dropdown
+	Date     bool     // in a report: values are 2006-01-02 and become real dates
 }
 
 type Out struct {
 	Name    string
 	Columns []Column
 	Rows    [][]string
+	Report  bool   // made to be read, not filled in and sent back: see report.go
+	Empty   string // what a report with no rows says
 }
 
 // the cell styles in styles.xml, by position
@@ -33,10 +36,17 @@ const (
 	styleNumber
 	styleHead
 	styleRequired
+	styleReportHead
+	styleReportHeadNumber
+	styleReportText
+	styleReportNumber
+	styleReportMoney
+	styleReportDate
+	styleReportEmpty
 )
 
 const styleSheet = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="3"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><color rgb="FF0C1214"/><name val="Calibri"/></font><font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font></fonts><fills count="4"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFE8ECED"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FF046C40"/></patternFill></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="6"><xf xfId="0"/><xf xfId="0" numFmtId="49" applyNumberFormat="1" applyAlignment="1"><alignment vertical="top"/></xf><xf xfId="0" numFmtId="49" applyNumberFormat="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf><xf xfId="0" applyAlignment="1"><alignment vertical="top"/></xf><xf xfId="0" fontId="1" fillId="2" applyFont="1" applyFill="1"/><xf xfId="0" fontId="2" fillId="3" applyFont="1" applyFill="1"/></cellXfs></styleSheet>`
+<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="3"><numFmt numFmtId="164" formatCode="[&gt;=10000000]##\,##\,##\,##0;[&gt;=100000]##\,##\,##0;##,##0"/><numFmt numFmtId="165" formatCode="[&gt;=10000000]##\,##\,##\,##0.00;[&gt;=100000]##\,##\,##0.00;##,##0.00"/><numFmt numFmtId="166" formatCode="dd mmm yyyy"/></numFmts><fonts count="6"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><color rgb="FF0C1214"/><name val="Calibri"/></font><font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font><font><b/><sz val="11"/><color rgb="FF0A5A3A"/><name val="Calibri"/></font><font><sz val="11"/><color rgb="FF1F2A2E"/><name val="Calibri"/></font><font><sz val="11"/><color rgb="FF6B777B"/><name val="Calibri"/></font></fonts><fills count="5"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFE8ECED"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FF046C40"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFE6F1EC"/></patternFill></fill></fills><borders count="3"><border/><border><left/><right/><top/><bottom style="thin"><color rgb="FFA9CBBB"/></bottom><diagonal/></border><border><left/><right/><top/><bottom style="thin"><color rgb="FFE3E8E9"/></bottom><diagonal/></border></borders><cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="13"><xf xfId="0"/><xf xfId="0" numFmtId="49" applyNumberFormat="1" applyAlignment="1"><alignment vertical="top"/></xf><xf xfId="0" numFmtId="49" applyNumberFormat="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf><xf xfId="0" applyAlignment="1"><alignment vertical="top"/></xf><xf xfId="0" fontId="1" fillId="2" applyFont="1" applyFill="1"/><xf xfId="0" fontId="2" fillId="3" applyFont="1" applyFill="1"/><xf xfId="0" numFmtId="0" fontId="3" fillId="4" borderId="1" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment vertical="center" horizontal="left" indent="1"/></xf><xf xfId="0" numFmtId="0" fontId="3" fillId="4" borderId="1" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment vertical="center" horizontal="right" indent="1"/></xf><xf xfId="0" numFmtId="49" fontId="4" fillId="0" borderId="2" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment vertical="center" horizontal="left" indent="1" wrapText="1"/></xf><xf xfId="0" numFmtId="164" fontId="4" fillId="0" borderId="2" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment vertical="center" horizontal="right" indent="1"/></xf><xf xfId="0" numFmtId="165" fontId="4" fillId="0" borderId="2" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment vertical="center" horizontal="right" indent="1"/></xf><xf xfId="0" numFmtId="166" fontId="4" fillId="0" borderId="2" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment vertical="center" horizontal="left" indent="1"/></xf><xf xfId="0" numFmtId="0" fontId="5" fillId="0" borderId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment vertical="center" horizontal="left" indent="1"/></xf></cellXfs></styleSheet>`
 
 // Write makes an .xlsx that opens in Excel, Google Sheets and WPS. Text cells
 // are formatted as text, so sizes like 6-7 and codes like 007 stay as typed.
@@ -59,7 +69,11 @@ func Write(tabs []Out) ([]byte, error) {
 		{"xl/styles.xml", styleSheet},
 	}
 	for i, t := range tabs {
-		parts = append(parts, [2]string{fmt.Sprintf("xl/worksheets/sheet%d.xml", i+1), head + worksheet(t)})
+		body := worksheet
+		if t.Report {
+			body = report
+		}
+		parts = append(parts, [2]string{fmt.Sprintf("xl/worksheets/sheet%d.xml", i+1), head + body(t)})
 	}
 	for _, p := range parts {
 		w, err := zw.Create(p[0])

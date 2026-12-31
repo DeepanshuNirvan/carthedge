@@ -10,6 +10,8 @@ const count = (n: unknown, one: string, many: string) => `${text(n) || 0} ${n ==
 /** What it was done to, when the server could name it. */
 const on = (l: ActivityLine, before: string, otherwise: string) =>
   l.target ? `${before} ${l.target}` : otherwise;
+/** "customers, leads and orders" */
+const listOf = (names: unknown[]) => names.join(', ').replace(/, ([^,]*)$/, ' and $1');
 const channelName = (l: ActivityLine) =>
   ({ whatsapp: 'WhatsApp', instagram: 'Instagram' })[l.target ?? ''] ?? 'a channel';
 
@@ -57,6 +59,7 @@ const did: Record<string, Words> = {
   'product.bulk': 'added products in bulk',
   'product.import': 'imported a product file',
   'product.export': 'downloaded the product list',
+  'data.export': (l) => `downloaded ${Array.isArray(l.detail.sheets) ? listOf(l.detail.sheets) : 'a list'} in Excel`,
   'product.update': (l) => on(l, 'edited the product', 'edited a product'),
   'product.delete': (l) => on(l, 'deleted the product', 'deleted a product'),
   'product.stock': (l) => on(l, 'changed the stock of', 'changed stock'),

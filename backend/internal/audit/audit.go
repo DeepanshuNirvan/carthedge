@@ -248,7 +248,7 @@ var groups = map[string][]string{
 	"orders":   {"order.", "return.", "link.", "draft.", "enquiry."},
 	"money":    {"payment.", "refund.", "invoice.", "billing."},
 	"catalog":  {"product.", "offer."},
-	"buyers":   {"customer.", "chat.", "broadcast."},
+	"buyers":   {"customer.", "chat.", "broadcast.", "data."},
 	"settings": {"settings.", "channel."},
 	"team":     {"team.", "login.", "account."},
 }

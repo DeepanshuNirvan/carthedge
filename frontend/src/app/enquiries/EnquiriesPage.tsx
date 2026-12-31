@@ -9,6 +9,7 @@ import { formatDateTime, timeAgo } from '@/lib/date';
 import { formatPaise, paiseToRupees, rupeesToPaise } from '@/lib/money';
 import { cn } from '@/lib/cn';
 import { PageHeader } from '../shell/PageHeader';
+import { DownloadExcel } from '../exports/DownloadExcel';
 import { Tabs } from '@/ui/Tabs';
 import { Badge, StatusChip } from '@/ui/Badge';
 import { Button } from '@/ui/Button';
@@ -376,9 +377,12 @@ export default function EnquiriesPage() {
         title="Enquiries"
         subtitle="People who asked about your services, with what they need. Reply, quote a price, and mark how it went."
         actions={
-          <Button icon={<Plus className="size-4" />} onClick={() => setAdding(true)}>
-            Add enquiry
-          </Button>
+          <>
+            <DownloadExcel start="leads" />
+            <Button className="sm:h-10" icon={<Plus className="size-4" />} onClick={() => setAdding(true)}>
+              Add enquiry
+            </Button>
+          </>
         }
       />
 

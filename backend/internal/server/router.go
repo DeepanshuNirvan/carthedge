@@ -19,6 +19,7 @@ import (
 	"carthedge/internal/customer"
 	"carthedge/internal/enquiry"
 	"carthedge/internal/events"
+	"carthedge/internal/export"
 	"carthedge/internal/httpx"
 	"carthedge/internal/invoice"
 	"carthedge/internal/link"
@@ -52,6 +53,7 @@ type Deps struct {
 	Orders     *order.Handler
 	Customers  *customer.Handler
 	Enquiries  *enquiry.Handler
+	Export     *export.Handler
 	Analytics  *analytics.Handler
 	Broadcasts *broadcast.Handler
 	Invoices   *invoice.Handler
@@ -224,6 +226,9 @@ func New(d Deps) http.Handler {
 	handle("GET "+middleware.SSEPath, func(w http.ResponseWriter, r *http.Request) {
 		d.Events.Stream(w, r, middleware.BusinessID(r.Context()))
 	}, anyone, active)
+
+	// customers, leads and orders as one Excel file; each sheet asks for its own switches
+	handle("GET /api/v1/export", d.Export.Download, can("customers", "orders", "payments"), active, byBusiness("exportSheets", 60, time.Hour))
 
 	// customers
 	handle("GET /api/v1/customers", d.Customers.List, can("customers"), active)

@@ -15,6 +15,7 @@ import { useAccess } from '@/api/team';
 import { toast } from '@/store/ui';
 import { formatDate, formatDateTime, timeAgo } from '@/lib/date';
 import { PageHeader } from '../shell/PageHeader';
+import { DownloadExcel } from '../exports/DownloadExcel';
 import { Input, Select, Field } from '@/ui/Input';
 import { Table, Td, Th, Tr } from '@/ui/Table';
 import { MoneyText } from '@/ui/MoneyText';
@@ -287,6 +288,15 @@ export default function CustomersPage() {
               <Switch checked={riskOnly} onChange={setRiskOnly} label="Risk only" />
               Risk only
             </span>
+            <DownloadExcel
+              start="customers"
+              filters={{
+                send: { customerSearch: search, segment, customerRisk: riskOnly ? 'true' : undefined },
+                words: [search && `“${search}”`, segment === 'reseller' ? 'Reseller' : segment && 'Retail', riskOnly && 'Risk only'].filter(
+                  (w): w is string => !!w,
+                ),
+              }}
+            />
           </>
         }
       />
